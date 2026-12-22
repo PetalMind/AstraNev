@@ -13,6 +13,10 @@ nonisolated enum NaviAstraColorPalette {
     static let navigationActiveNight: UInt32 = 0x5AA2FF
     static let routeAlternativeDay: UInt32 = 0x8592A0
     static let routeAlternativeNight: UInt32 = 0x5D6B78
+    /// Linia propozycji w podglądzie: ta sama rodzina co wybrana trasa, lecz spokojniejsza.
+    static let routeOptionDay: UInt32 = 0x6C8CD9
+    static let routeOptionNight: UInt32 = 0x4F74B8
+    static let routeEdgeDay: UInt32 = 0x123E9C
     static let walkingRouteDay: UInt32 = 0x3F4E5C
     static let walkingRouteNight: UInt32 = 0xB5C2CD
     static let cyclingRouteDay: UInt32 = 0x00A37A
@@ -34,15 +38,23 @@ nonisolated enum NaviAstraColorPalette {
     static let mapBackgroundNight: UInt32 = 0x171C24
     static let mapBuildingDay: UInt32 = 0xE4E2DE
     static let mapBuildingNight: UInt32 = 0x272F39
-    static let mapParkDay: UInt32 = 0xD8E8CD
+    static let mapParkDay: UInt32 = 0xCFE6C3
     static let mapParkNight: UInt32 = 0x253D32
     static let mapWaterDay: UInt32 = 0xBFD9DE
     static let mapWaterNight: UInt32 = 0x223A46
+    static let mapLocalRoadDay: UInt32 = 0xFFFFFF
     static let mapLocalRoadNight: UInt32 = 0x36414D
-    static let mapMainRoadNightExploration: UInt32 = 0x536170
-    static let mapMainRoadNightNavigation: UInt32 = 0x465565
-    static let mapMainRoadDay: UInt32 = 0xFFF0C2
-    static let mapMainRoadOutlineDay: UInt32 = 0xD5D2CC
+    static let mapLocalRoadOutlineDay: UInt32 = 0xD8D5CF
+    static let mapMainRoadNightExploration: UInt32 = 0x5A6979
+    static let mapMainRoadNightNavigation: UInt32 = 0x4C5B6B
+    static let mapMainRoadDay: UInt32 = 0xFFE9AE
+    static let mapMainRoadOutlineDay: UInt32 = 0xE3CD94
+    static let mapRoadOutlineNight: UInt32 = 0x0F1319
+    /// Z bliska drogi przechodzą w asfalt, na którym widać białe oznakowanie.
+    static let mapAsphaltDay: UInt32 = 0xD5DAE1
+    static let mapAsphaltNight: UInt32 = 0x3A4552
+    static let mapAsphaltOutlineDay: UInt32 = 0xBDC2C9
+    static let mapAsphaltOutlineNight: UInt32 = 0x4C5763
     static let mapLabelDay: UInt32 = 0x35414C
     static let mapLabelNight: UInt32 = 0xD8E0E8
 

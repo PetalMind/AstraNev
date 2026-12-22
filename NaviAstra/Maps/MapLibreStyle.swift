@@ -140,8 +140,8 @@ final class NaviAstraMapStyle {
         let lightPosition = MLNSphericalPositionMake(1.15, dark ? 220 : 225, dark ? 55 : 50)
         light.anchor = NSExpression(forConstantValue: "map")
         light.position = NSExpression(forConstantValue: NSValue(mlnSphericalPosition: lightPosition))
-        light.intensity = NSExpression(forConstantValue: dark ? 0.30 : 0.52)
-        light.color = NSExpression(forConstantValue: color(dark ? 0xC3D2E2 : 0xFFF3E4))
+        light.intensity = NSExpression(forConstantValue: dark ? 0.26 : 0.38)
+        light.color = NSExpression(forConstantValue: color(dark ? 0xC3D2E2 : 0xFFF6EA))
         light.positionTransition = MLNTransition(duration: transitionDuration, delay: 0)
         light.intensityTransition = MLNTransition(duration: transitionDuration, delay: 0)
         light.colorTransition = MLNTransition(duration: transitionDuration, delay: 0)
@@ -150,13 +150,19 @@ final class NaviAstraMapStyle {
         let text = color(dark ? NaviAstraColorPalette.mapLabelNight : NaviAstraColorPalette.mapLabelDay)
         let muted = color(dark ? NaviAstraColorPalette.routeAlternativeNight : NaviAstraColorPalette.routeAlternativeDay)
         let water = color(dark ? NaviAstraColorPalette.mapWaterNight : NaviAstraColorPalette.mapWaterDay)
-        let majorRoad = color(dark
-            ? (activelyNavigating ? NaviAstraColorPalette.mapMainRoadNightNavigation
-                                  : NaviAstraColorPalette.mapMainRoadNightExploration)
-            : NaviAstraColorPalette.mapMainRoadDay)
-        let minorRoad = color(dark ? 0x26282D : 0xE8E9EC)
-        let roadOutline = color(dark ? NaviAstraColorPalette.mapBackgroundNight
-                                     : NaviAstraColorPalette.mapMainRoadOutlineDay)
+        let mainRoadNight = activelyNavigating ? NaviAstraColorPalette.mapMainRoadNightNavigation
+                                               : NaviAstraColorPalette.mapMainRoadNightExploration
+        let asphalt = dark ? NaviAstraColorPalette.mapAsphaltNight : NaviAstraColorPalette.mapAsphaltDay
+        let majorRoad = roadColor(far: dark ? mainRoadNight : NaviAstraColorPalette.mapMainRoadDay,
+                                  close: dark ? mainRoadNight : asphalt)
+        let minorRoad = roadColor(far: dark ? NaviAstraColorPalette.mapLocalRoadNight
+                                            : NaviAstraColorPalette.mapLocalRoadDay, close: asphalt)
+        let nearOutline = dark ? NaviAstraColorPalette.mapRoadOutlineNight
+                               : NaviAstraColorPalette.mapAsphaltOutlineDay
+        let majorOutline = roadColor(far: dark ? NaviAstraColorPalette.mapRoadOutlineNight
+                                               : NaviAstraColorPalette.mapMainRoadOutlineDay, close: nearOutline)
+        let minorOutline = roadColor(far: dark ? NaviAstraColorPalette.mapRoadOutlineNight
+                                               : NaviAstraColorPalette.mapLocalRoadOutlineDay, close: nearOutline)
 
         for layer in style.layers {
             if layer.identifier.hasPrefix("naviastra-weather-") { continue }
@@ -248,21 +254,23 @@ final class NaviAstraMapStyle {
                     let rail = id.contains("rail")
                     let main = id.contains("motorway") || id.contains("trunk") || id.contains("primary")
                     let path = id.contains("path") || id.contains("pedestrian")
-                    let pathFocus = settings.context == .walking || settings.context == .cycling
-                    let roadColor: UIColor = rail ? color(dark ? NaviAstraColorPalette.routeAlternativeNight
-                                                               : NaviAstraColorPalette.routeAlternativeDay) :
-                        (casing ? roadOutline :
-                            (path && settings.context == .cycling
-                                ? color(dark ? NaviAstraColorPalette.cyclingRouteNight
-                                             : NaviAstraColorPalette.cyclingRouteDay)
-                                : (main ? majorRoad : minorRoad)))
-                    layer.lineColor = NSExpression(forConstantValue: roadColor)
-                    layer.lineOpacity = NSExpression(forConstantValue: navigating && !main && !pathFocus ? 0.48 : 1.0)
+                    let railColor = color(dark ? NaviAstraColorPalette.routeAlternativeNight
+                                               : NaviAstraColorPalette.routeAlternativeDay)
+                    if casing {
+                        layer.lineColor = main ? majorOutline : minorOutline
+                    } else if path && settings.context == .cycling {
+                        layer.lineColor = NSExpression(forConstantValue: color(
+                            dark ? NaviAstraColorPalette.cyclingRouteNight : NaviAstraColorPalette.cyclingRouteDay))
+                    } else {
+                        layer.lineColor = main ? majorRoad : minorRoad
+                    }
+                    // Przecznice prowadzą kierowcę tak samo jak trasa, więc nie blakną w czasie jazdy.
+                    layer.lineOpacity = NSExpression(forConstantValue: 1.0)
                     if rail {
                         layer.lineOpacity = NSExpression(forConstantValue: settings.overlays.transit || settings.context == .transit ? 1.0 : 0.35)
                         layer.lineColor = NSExpression(forConstantValue: settings.overlays.transit
                             ? color(dark ? RouteColorPalette.alternativeDark : RouteColorPalette.alternativeLight)
-                            : roadColor)
+                            : railColor)
                     }
                 } else if source == "waterway" {
                     layer.lineColor = NSExpression(forConstantValue: water)
@@ -281,7 +289,7 @@ final class NaviAstraMapStyle {
                     layer.lineOpacity = NSExpression(forConstantValue: navigating ? 0.2 : 0.5)
                 } else if source == "aeroway" {
                     layer.lineColor = NSExpression(forConstantValue: color(dark ? NaviAstraColorPalette.mapMainRoadNightExploration
-                                                                              : NaviAstraColorPalette.mapMainRoadOutlineDay))
+                                                                              : NaviAstraColorPalette.mapLocalRoadOutlineDay))
                 } else if source == "park" {
                     layer.lineColor = NSExpression(forConstantValue: color(dark ? NaviAstraColorPalette.mapParkNight
                                                                               : NaviAstraColorPalette.mapParkDay))
@@ -313,7 +321,7 @@ final class NaviAstraMapStyle {
                     layer.textHaloColor = NSExpression(forConstantValue: water.withAlphaComponent(0.65))
                     layer.textHaloWidth = NSExpression(forConstantValue: 0.6)
                 } else if id.contains("highway-name-minor") || id.contains("highway-name-path") {
-                    layer.textOpacity = NSExpression(forConstantValue: navigating && settings.context == .driving ? 0.4 : 1.0)
+                    layer.textOpacity = NSExpression(forConstantValue: navigating && settings.context == .driving ? 0.75 : 1.0)
                 } else if source == "place" {
                     layer.textOpacity = NSExpression(forConstantValue: navigating ? 0.6 : 1.0)
                 }
@@ -414,13 +422,7 @@ final class NaviAstraMapStyle {
             if let layer = layer as? MLNLineStyleLayer, layer.sourceLayerIdentifier == "transportation",
                !layer.identifier.contains("rail"), !layer.identifier.contains("hatching") {
                 let id = layer.identifier
-                let major = id.contains("motorway") || id.contains("trunk") || id.contains("primary")
-                let secondary = id.contains("secondary") || id.contains("tertiary")
-                let path = id.contains("path") || id.contains("pedestrian")
-                let casing: Double = id.contains("casing") ? 1.5 : 0
-                let width: Double = major ? 11 : (secondary ? 8 : (path ? 3 : 5))
-                layer.lineWidth = NSExpression(mglJSONObject: ["interpolate", ["exponential", 1.4], ["zoom"],
-                    10, (major ? 1.5 : 0.4) + casing * 0.3, 15, width * 0.45 + casing, 18, width + casing])
+                layer.lineWidth = roadWidth(for: id)
             }
         }
         installVegetationPatternLayers(in: style)
@@ -447,6 +449,42 @@ final class NaviAstraMapStyle {
             numbers.textAllowsOverlap = NSExpression(forConstantValue: false)
             style.addLayer(numbers)
         }
+    }
+
+    /// Szerokość jezdni rośnie z powiększeniem, ale pozostaje węższa od rzeczywistej,
+    /// aby szczegółowy asfalt przykrywał ją bez wystających brzegów.
+    private func roadWidth(for id: String) -> NSExpression {
+        // Szerokości dla zoomu 10, 15, 17, 18 i 20.
+        let widths: [Double]
+        if id.contains("path") || id.contains("pedestrian") {
+            widths = [0.4, 1.35, 2.2, 3, 5]
+        } else if id.contains("service") || id.contains("track") {
+            widths = [0.2, 1.6, 5.5, 10, 28]
+        } else if id.contains("link") {
+            widths = [0.6, 3.8, 11, 19, 54]
+        } else if id.contains("motorway") || id.contains("trunk") || id.contains("primary") {
+            widths = [1.5, 6.5, 20, 34, 96]
+        } else if id.contains("secondary") || id.contains("tertiary") {
+            widths = [0.5, 4.6, 14, 25, 72]
+        } else {
+            widths = [0.4, 3, 10, 18, 52]
+        }
+        let outline: [Double] = id.contains("casing") ? [0.4, 1.5, 2, 2.4, 3] : [0, 0, 0, 0, 0]
+        var stops: [Any] = ["interpolate", ["exponential", 1.4], ["zoom"]]
+        for (index, zoom) in [10, 15, 17, 18, 20].enumerated() {
+            stops += [zoom, widths[index] + outline[index]]
+        }
+        return NSExpression(mglJSONObject: stops)
+    }
+
+    /// Z daleka droga ma kolor swojej klasy, a z bliska kolor asfaltu.
+    private func roadColor(far: UInt32, close: UInt32) -> NSExpression {
+        func rgb(_ value: UInt32) -> [Any] {
+            ["rgb", (value >> 16) & 0xFF, (value >> 8) & 0xFF, value & 0xFF]
+        }
+        return NSExpression(mglJSONObject: [
+            "interpolate", ["linear"], ["zoom"], 15.4, rgb(far), 16.6, rgb(close)
+        ])
     }
 
     private func installBuildingFacadeLayer(in style: MLNStyle) {

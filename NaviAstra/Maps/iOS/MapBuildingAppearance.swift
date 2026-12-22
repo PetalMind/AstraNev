@@ -6,10 +6,10 @@ import MapLibre
 /// Neutral variants remain decorative when classification is unavailable.
 enum MapBuildingAppearance {
     static let cornerDistance = 0.25
-    static let dayFacades: [UInt32] = [0xD8CEBF, 0xECE8DF, 0xCCD4D5, 0xB9CDD5, 0xD9C6B7, 0xC9CCCA]
-    static let nightFacades: [UInt32] = [0x403E3B, 0x41464B, 0x34434C, 0x304755, 0x443B3A, 0x343F43]
-    static let dayRoofs: [UInt32] = [0xA89F94, 0xB8B8B0, 0x929FA7, 0x829AA7, 0xA4887B, 0x8B9293]
-    static let nightRoofs: [UInt32] = [0x303033, 0x2C333C, 0x283640, 0x243541, 0x383031, 0x2B3438]
+    static let dayFacades: [UInt32] = [0xE6E1D8, 0xEDEAE4, 0xDEE1E2, 0xD8DFE3, 0xE6DBD1, 0xDDDEDC]
+    static let nightFacades: [UInt32] = [0x2B313A, 0x2E343D, 0x28323C, 0x26333F, 0x302F36, 0x29323A]
+    static let dayRoofs: [UInt32] = [0xCFC8BC, 0xD6D3CB, 0xC3CACD, 0xBAC6CD, 0xCFBFB2, 0xC2C6C5]
+    static let nightRoofs: [UInt32] = [0x242931, 0x262C35, 0x212A34, 0x1F2B36, 0x29282F, 0x222A32]
 
     static func variant(heightKey: String, count: Int) -> [Any] {
         // Buildings has unique IDs at native z14/15, which are retained while

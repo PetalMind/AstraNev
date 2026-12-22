@@ -208,6 +208,59 @@ struct NavigationCameraCriticalTests {
         #expect((restored.animationDuration ?? 0) > 0)
         #expect((restored.animationDuration ?? 10) <= 1)
 
+        // Arrival settles gradually: the state itself must not change the view.
+        let finish = self.geometry([point(), point(north: 1_500)])
+        let arrivalEngine = NavigationCameraEngine()
+        arrivalEngine.setRouteGeometry(finish)
+        var lastArrival: CameraIntent?
+        for step in 0...200 {
+            let distance = 960 + Double(step) * 2.6
+            let intent = try #require(arrivalEngine.update(input(finish, distance: distance, speed: 13,
+                time: Double(step) * 0.2, maneuverDistance: 1_500 - distance, angle: 0,
+                state: distance > 1_000 ? .approachingDestination : .followNavigation)))
+            expectUsable(intent)
+            if let lastArrival {
+                #expect(abs(intent.zoom - lastArrival.zoom) < 0.06)
+                #expect(abs(intent.pitch - lastArrival.pitch) < 1.2, "Dojazd nie może gwałtownie kłaść mapy")
+            }
+            lastArrival = intent
+        }
+        #expect((lastArrival?.pitch ?? 90) < 30, "Przy celu mapa ma pokazywać otoczenie z góry")
+
+        // Sparse, noisy fixes: the marker neither jumps back nor changes speed abruptly.
+        let puck = NavigationPuckEngine()
+        let puckRoute = NavigationRoute(coordinates: finish.coordinates, distance: finish.length,
+                                        expectedTravelTime: 100, maneuvers: [])
+        let start = Date(timeIntervalSinceReferenceDate: 1_000)
+        let noise = [0.0, 3, -3, 2, -4, 4, -2, 1]
+        var shown: Double?, shownSpeed: Double?
+        for frame in 0...(60 * 30) {
+            let time = Double(frame) / 60
+            let now = start.addingTimeInterval(time)
+            if frame % 60 == 0 {
+                let along = max(0, 20 + time * 12 + noise[frame / 60 % noise.count])
+                let coordinate = finish.coordinate(at: along) ?? point()
+                let fix = NavigationLocation(coordinate: coordinate, speed: 12, course: 0, accuracy: 6,
+                    timestamp: now, speedAccuracy: 0.5, courseAccuracy: 5)
+                let projection = RouteProjection(coordinate: coordinate, distanceFromRoute: 0,
+                                                 alongRoute: along, segment: 0)
+                puck.update(location: fix, route: puckRoute, isNavigating: true,
+                    matchedRoute: NavigationRouteMatch(routeID: puckRoute.id, locationTimestamp: now,
+                        match: RouteMatch(projection: projection, confidence: 0.9)), at: now)
+            }
+            let progress = try #require(puck.frame(at: now)?.routeProgress)
+            if let shown {
+                let speed = (progress - shown) * 60
+                #expect(speed >= -1e-6, "Strzałka nie może cofać się przez szum GPS")
+                if let shownSpeed, time > 1 {
+                    #expect(abs(speed - shownSpeed) < 1.5, "Próbka GPS nie może szarpnąć strzałką")
+                }
+                shownSpeed = speed
+            }
+            #expect(abs(progress - (20 + time * 12)) < 9)
+            shown = progress
+        }
+
         engine.clearRoute()
         #expect(engine.update(restoredInput) == nil)
         engine.setRouteGeometry(geometry)
@@ -268,6 +321,47 @@ struct NavigationCameraCriticalTests {
         let turningWide = turning.fittingViewport(padding, width: 780, height: 844)
         #expect(turningWide.zoom > turningPortrait.zoom,
                 "Kadrowanie musi uwzględniać rzeczywistą szerokość mapy")
+
+        // The overview computes one destination camera. Every point, also after
+        // rotation, tilt and at the 180° meridian, must land outside the panels.
+        let local = [point(), point(east: 900, north: 2_400), point(east: -300, north: 5_200)]
+        let dateline = [Coordinate(latitude: 52, longitude: 179.98), Coordinate(latitude: 52.03, longitude: -179.98)]
+        for viewport in viewports.prefix(3) {
+            for (bearing, pitch) in [(0.0, 0.0), (0, 12), (70, 12), (215, 45)] {
+                for route in [local, dateline] {
+                    guard let fit = RouteOverviewFit(route, bearing: bearing, pitch: pitch,
+                        padding: viewport.padding, width: viewport.width, height: viewport.height) else {
+                        Issue.record("Brak kadru całej trasy")
+                        continue
+                    }
+                    let metersPerPoint = 78_271.51696 * cos(fit.center.latitude * .pi / 180) / pow(2, fit.zoom)
+                    let distance = viewport.height * 1.5
+                    let centerX = (viewport.padding.left + viewport.width - viewport.padding.right) / 2
+                    let centerY = (viewport.padding.top + viewport.height - viewport.padding.bottom) / 2
+                    var closestEdge = Double.infinity
+                    for place in route {
+                        var longitude = place.longitude - fit.center.longitude
+                        if longitude > 180 { longitude -= 360 }
+                        if longitude < -180 { longitude += 360 }
+                        let east = longitude * 111_319.49 * cos(fit.center.latitude * .pi / 180) / metersPerPoint
+                        let north = (place.latitude - fit.center.latitude) * 111_319.49 / metersPerPoint
+                        let heading = bearing * .pi / 180, tilt = pitch * .pi / 180
+                        let forward = north * cos(heading) + east * sin(heading)
+                        let scale = distance / (distance + forward * sin(tilt))
+                        let x = centerX + (east * cos(heading) - north * sin(heading)) * scale
+                        let y = centerY - forward * cos(tilt) * scale
+                        closestEdge = min(closestEdge, x - viewport.padding.left,
+                            viewport.width - viewport.padding.right - x, y - viewport.padding.top,
+                            viewport.height - viewport.padding.bottom - y)
+                    }
+                    #expect(closestEdge > -1.5, "Trasa nie może wchodzić pod panele")
+                    #expect(closestEdge < 25, "Podgląd nie może niepotrzebnie oddalać mapy")
+                }
+            }
+        }
+        #expect(RouteOverviewFit([point()], bearing: 0, pitch: 12, padding: padding,
+                                 width: 390, height: 844)?.zoom == 17)
+        #expect(RouteOverviewFit([], bearing: 0, pitch: 12, padding: padding, width: 390, height: 844) == nil)
     }
 
     @Test func postViewportRenderingStaysContinuousWithSparseFixesAndPanelChanges() {

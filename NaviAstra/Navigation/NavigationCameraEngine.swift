@@ -43,6 +43,7 @@ final class NavigationCameraEngine {
     private var smoother = NavigationCameraIntentSmoother()
     private var recenterPending = false
     private var attention = 0.0
+    private var junctionZoomGain = 0.45
     private var filteredSpeed: Double?
     private var previousTimestamp: TimeInterval?
     private var previousManeuverIndex: Int?
@@ -125,13 +126,13 @@ final class NavigationCameraEngine {
         var lookAhead = baseLookAhead * (1 - 0.55 * attention)
         if let maneuverDistance, maneuverDistance < approachRange * 1.35, complexity > 0.25 {
             // Include the exit road, and retain a close second decision in the same frame.
-            var contextEnd = maneuverDistance + clamp(25 + speed * 2, minimum: 35, maximum: 80)
+            var contextEnd = maneuverDistance + clamp(18 + speed * 1.5, minimum: 28, maximum: 80)
             if let following = input.followingManeuverDistance, following.isFinite,
                following > maneuverDistance,
                input.connectsRoundaboutEntryAndExit || following - maneuverDistance < max(65, speed * 6) {
                 // Prepare the curve before entering it, even when the exit is
                 // farther than the ordinary close-maneuver threshold.
-                contextEnd = following + 35
+                contextEnd = following + 24
             }
             // Introduce the exit context before the approach threshold. A hard
             // switch here used to add half a roundabout in a single GPS fix,
@@ -141,7 +142,12 @@ final class NavigationCameraEngine {
                 minimum: 0, maximum: 1))
             lookAhead += max(0, min(maneuverLookAhead, contextEnd) - lookAhead) * contextBlend
         }
-        if input.cameraState == .approachingDestination { lookAhead = 45 }
+        // The arrival view settles in over the last few hundred meters instead of
+        // switching the scale and pitch in one step when the state changes.
+        let remainingDistance = max(0, routeGeometry.length - input.routeDistance)
+        let arrival = input.cameraState == .approachingDestination
+            ? smoothstep(clamp((450 - remainingDistance) / 330, minimum: 0, maximum: 1)) : 0
+        lookAhead += (45 - lookAhead) * arrival
         if input.cameraState == .weakGPS { lookAhead = min(lookAhead, 120) }
         let center = routeGeometry.coordinate(at: input.routeDistance + lookAhead)
             ?? input.matchedCoordinate
@@ -159,22 +165,28 @@ final class NavigationCameraEngine {
             (0, 18.0), (20, 17.8), (40, 17.55), (60, 17.25),
             (90, 16.8), (120, 16.4), (150, 16.1)
         ])
-        let zoom = input.cameraState == .approachingDestination ? 17.7 :
-            clamp(speedZoom + attention * 0.65 - (input.cameraState == .weakGPS ? 0.25 : 0),
-                  minimum: 14.8, maximum: 18.2)
+        // A roundabout needs its whole outline, so the camera does not move closer
+        // there only to back out again. The choice holds until attention fades.
+        if input.isRoundabout { junctionZoomGain = 0 }
+        else if attention < 0.2 { junctionZoomGain = 0.45 }
+        let drivingZoom = clamp(
+            speedZoom + attention * junctionZoomGain - (input.cameraState == .weakGPS ? 0.25 : 0),
+            minimum: 14.8, maximum: 18.2)
+        let zoom = drivingZoom + (17.7 - drivingZoom) * arrival
 
         let speedPitch = interpolate(speedKPH, through: [
             (0, 52), (20, 54), (40, 56), (60, 58),
             (90, 60), (120, 60), (150, 60)
         ])
-        let pitch = input.cameraState == .approachingDestination ? 22 :
-            clamp(speedPitch - attention * 14, minimum: 38, maximum: 60)
+        let drivingPitch = clamp(speedPitch - attention * 14, minimum: 38, maximum: 60)
+        let pitch = drivingPitch + (22 - drivingPitch) * arrival
+        let drivingAnchor = 0.82 - attention * 0.10
 
         var desired = CameraIntent(target: center, zoom: zoom, pitch: pitch,
             bearing: (desiredBearing.truncatingRemainder(dividingBy: 360) + 360)
                 .truncatingRemainder(dividingBy: 360), padding: input.viewportPadding,
             followCoordinate: input.matchedCoordinate,
-            anchorFraction: input.cameraState == .approachingDestination ? 0.62 : 0.82 - attention * 0.10)
+            anchorFraction: drivingAnchor + (0.62 - drivingAnchor) * arrival)
         desired.framingCoordinates = (0...12).compactMap {
             routeGeometry.coordinate(at: input.routeDistance + lookAhead * Double($0) / 12)
         }
@@ -195,6 +207,7 @@ final class NavigationCameraEngine {
 
     private func resetSmoothing() {
         smoother.reset()
+        junctionZoomGain = 0.45
         attention = 0
         filteredSpeed = nil
         previousTimestamp = nil

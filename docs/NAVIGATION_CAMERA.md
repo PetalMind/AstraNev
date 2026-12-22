@@ -16,6 +16,31 @@ sesję testową. Testy kamery nie zostały wykonane. Symulator uruchomił scenar
 ale mapa nie została poprawnie narysowana; częściowa telemetria i zrzuty
 w `build/camera-qa/chase-view/` nie potwierdzają pełnej jakości wizualnej profilu.
 
+## Zmiany w iOS 1.1.189
+
+- **Kadr w perspektywie.** Dopasowanie liczy skrót pochylonej mapy, a nie rzut z góry. Kamera nie oddala się już bez potrzeby.
+- **Znacznik bez szarpnięć.** Próbka GPS przesuwa cel sprężyny, a nie samą strzałkę. Szum i hamowanie nie cofają jej na trasie.
+- **Jedna sprężyna we wszystkich trybach.** Ruch pieszy, rowerowy i transport publiczny korzystają z tego samego filtra co samochód.
+- **Podgląd trasy jednym ruchem.** `RouteOverviewFit` liczy środek i zoom, więc obrót i pochylenie nie przeskakują przed animacją.
+- **Łagodny dojazd.** Widok celu narasta od 450 do 120 m przed końcem trasy.
+
+Porównanie na Linuksie, 22 grudnia 2026: kod planera, znacznika i sprężyn
+uruchomiono w syntetycznym przejeździe miejskim (188 s, 60 klatek/s, GPS 1 Hz
+z szumem 2,2 m, ekran 390 × 844 pt).
+
+| Miara | 1.1.188 | 1.1.189 |
+| --- | --- | --- |
+| Klatki z cofnięciem znacznika | 397 | 0 |
+| Największa różnica prędkości znacznika i pojazdu | 62,7 m/s | 4,5 m/s |
+| Średni błąd położenia znacznika | 2,5 m | 2,5 m |
+| Średnie oddalenie względem planu | 0,80 poziomu | 0,02 poziomu |
+| Największe wyjście kontekstu poza kadr | 10 pt | 35 pt |
+
+Ostatni wiersz dotyczy krótkiej chwili przy wjeździe na małe rondo. To koszt
+bliższego kadru. Cztery zbiorcze testy kamery przeszły w tym samym środowisku.
+Część testu dotycząca paneli iOS nie została tam uruchomiona. Aplikacji nie
+zbudowano w Xcode, a ruchu nie sprawdzono na urządzeniu.
+
 ## Audyt wcześniejszego zachowania
 
 Wcześniejszy `NavigationCameraEngine` wyznaczał punkt przed samochodem z wzoru
@@ -115,9 +140,9 @@ Słaby GPS zachowuje ostatnią filtrowaną wartość. Od wersji 1.1.163 bazowy z
 `50 m + prędkość × 6 s`, ograniczony do 60–270 m. Krótszy korytarz pozwala
 utrzymać bliższy widok zza pojazdu również po dopasowaniu do paneli. Uwaga
 skraca go maksymalnie o 55%. W oknie istotnego manewru uwzględniany jest także odcinek za nim:
-`25 m + prędkość × 2 s`, ograniczony do 35–80 m. Drugi manewr odległy od
+`18 m + prędkość × 1,5 s`, ograniczony do 28–80 m. Drugi manewr odległy od
 pierwszego o mniej niż `max(65 m, prędkość × 6 s)` rozszerza ten kontekst
-o kolejne 35 m. Para wjazd na rondo–zjazd jest łączona również poza progiem
+o kolejne 24 m. Para wjazd na rondo–zjazd jest łączona również poza progiem
 bliskich manewrów, aby wcześniej przygotować widok łuku; wyjątek nie dotyczy
 wyjazdu i kolejnego zakrętu za rondem. Dla manewrów pozostaje szerszy limit
 `70 m + prędkość × 9 s`, ograniczony do 80–380 m, aby zbliżenie podczas
@@ -152,13 +177,15 @@ Wartości między punktami tabeli są interpolowane liniowo.
 | 120 | 16,4 | 60° |
 | 150 | 16,1 | 60° |
 
-Uwaga dodaje do zoomu maksymalnie 0,65 i odejmuje od pochylenia do 14°.
+Uwaga dodaje do zoomu maksymalnie 0,45 i odejmuje od pochylenia do 14°.
+Przy rondzie nie przybliża mapy, aby zmieścić cały jego obrys.
 Planer ogranicza zoom do 14,8–18,2, a pochylenie jazdy do 38–60°.
 Kamera zachowuje perspektywę zza pojazdu także przy skręcie; mały obszar
 między panelami nadal może ją spłaszczyć. Wybrany przez użytkownika tryb 2D
 pozostaje płaski, a podgląd całej trasy zachowuje dotychczasowe kadrowanie. Przy słabym GPS
 odejmuje 0,25 zoomu i ogranicza zasięg do 120 m. Stan dojazdu do celu wyznacza
-45 m zasięgu, zoom 17,7, pochylenie 22° oraz kotwicę 62%.
+45 m zasięgu, zoom 17,7, pochylenie 22° oraz kotwicę 62%. Widok przechodzi do
+tych wartości funkcją `smoothstep` od 450 do 120 m przed końcem trasy.
 
 | Wielkość | Stała czasowa filtra | Limit zmiany w planerze |
 | --- | --- | --- |
@@ -190,10 +217,15 @@ Odroczenie dotyczy tylko startu z pozycją śledzenia i gotowym viewportem.
 Plan przekazuje 13 próbek od pozycji do końca horyzontu oraz dokładny punkt
 manewru, jeżeli mieści się on w tym horyzoncie. `fittingViewport` analizuje
 odchylenia boczne, drogę przed użytkownikiem i ewentualny fragment za nim.
-Wykorzystuje 42% dostępnej szerokości na każdą stronę, 78% miejsca przed kotwicą
+Wykorzystuje 46% dostępnej szerokości na każdą stronę, 78% miejsca przed kotwicą
 i 65% miejsca za nią. Przeliczenie skali uwzględnia świat o kaflu 512 pt używany
 przez [MapLibre](https://maplibre.org/maplibre-native/docs/book/design/coordinate-system.html).
 Dopasowanie może obniżyć zoom, minimalnie do 10.
+
+Od 1.1.189 warunki są liczone w perspektywie MapLibre. Punkt odległy o `f`
+pikseli przed znacznikiem leży na ekranie `f·cosθ / (1 + f·sinθ / d)` nad nim,
+gdzie `θ` to pochylenie, a `d` = 1,5 wysokości widoku (pole widzenia 36,87°).
+Przekształcenie wzoru daje warunek liniowy, więc skala nie wymaga iteracji.
 
 Przy małej wysokości obszaru pochylenie jest dodatkowo ograniczone do
 `max(0, (wysokość − 80 pt) × 0,22)`. Wybrany przez użytkownika płaski tryb
@@ -204,7 +236,7 @@ W ciągłym śledzeniu kamera i znacznik dostają pozycję z tej samej klatki
 `NavigationPuckEngine`. Częstotliwość istniejącego `CADisplayLink` wynika z polityki energii:
 zwykle 60 klatek/s w nawigacji, 30 przy ograniczeniach energii lub temperatury,
 z wstrzymaniem w tle. Nie jest to gwarancja rzeczywistej wydajności urządzenia.
-Perspektywa samochodowa korzysta po dopasowaniu kadru ze sprężyny drugiego
+Perspektywa we wszystkich trybach korzysta po dopasowaniu kadru ze sprężyny drugiego
 rzędu z tłumieniem krytycznym. Nowa próbka GPS zmienia cel sprężyny i zachowuje
 jej prędkość. Nie kończy obrotu po 0,85 s przed kolejną próbką GPS 1 Hz.
 Limity renderera to 0,45 poziomu zoomu/s, 14° pochylenia/s i 55° obrotu/s;
@@ -224,7 +256,8 @@ z callbacków zakończenia zmiany regionu i bezczynności do co 1 s.
 Podczas animacji panelu `NavigationCameraViewportTransition` odtwarza jego
 prezentację niezależnie od próbek GPS. Dopasowanie jest przeliczane dla tej
 geometrii i pozycji znacznika w bieżącej klatce. Dodatkowy limit zoomu bierze
-pod uwagę aktualny kierunek kamery, zanim sprężyna osiągnie kierunek docelowy.
+pod uwagę aktualny kierunek i pochylenie kamery, zanim sprężyna osiągnie cel.
+Ma zapas 0,3 poziomu, ponieważ obrót zaraz zwolni miejsce w kadrze.
 Oba dopasowania poprzedzają limiter perspektywy, więc nie powodują skokowego
 zoomu. Przy niezmienionym panelu przesunięcie kotwicy jest interpolowane.
 Zegar kamery respektuje politykę renderowania i stan aplikacji.
@@ -232,6 +265,24 @@ Zegar kamery respektuje politykę renderowania i stan aplikacji.
 Indeks geograficzny używany do rozmieszczania modeli 3D nie jest już
 przebudowywany przez zmianę kąta lub pochylenia kamery. Zachowuje klucz
 pozycji, zoomu i tożsamości źródeł oraz dotychczasowe odświeżanie co 2 s.
+
+### Znacznik pozycji
+
+`NavigationPuckEngine` prowadzi znacznik z prędkością próbki przez 1,5 s,
+a przez następną sekundę wygasza ruch. Łączna predykcja nie przekracza 2 s.
+Różnicę względem nowej próbki wygasza sprężyna z tłumieniem krytycznym
+(częstość 3/s), która zaczyna od pokazanej pozycji i prędkości. Różnica do
+10 m wchodzi w 60%, a od 30 m w całości; dodatkowo działa waga dokładności GPS.
+Cofnięcie na trasie mniejsze niż 8 m nie jest pokazywane.
+
+### Podgląd trasy i przejścia poza prowadzeniem
+
+`RouteOverviewFit` rzutuje trasę na obrócony układ mapy i wyznacza największy
+zoom, przy którym mieści się ona między panelami, najwyżej 17. Uwzględnia
+pochylenie i południk 180°. Nad trasą zostaje do 40 pt na pinezkę, a pod nią
+do 20 pt. Czas przejścia wynosi 0,45–1,1 s zależnie od drogi na ekranie
+i zmiany zoomu. Przeciąganie panelu aktualizuje kadr od razu. Przy włączonej
+redukcji ruchu przejście bez narzuconego czasu jest natychmiastowe.
 
 ## Ograniczenia i weryfikacja
 

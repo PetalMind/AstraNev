@@ -13,18 +13,34 @@ enum MapLibreCameraAnimator {
         if !validBounds.isEmpty,
            state == .destinationPreview || state == .routeOverview || state == .arrived ||
             state.usesNavigationPerspective {
+            // Pinezka celu potrzebuje miejsca nad punktem, a linia trasy oddechu przy panelach.
+            var padding = intent.padding
+            let freeHeight = Double(map.bounds.height) - padding.top - padding.bottom
+            padding.top += min(40, max(0, freeHeight * 0.12))
+            padding.bottom += min(20, max(0, freeHeight * 0.06))
+            let insets = map.contentInset
+            let covered = CameraPadding(top: padding.top + Double(insets.top),
+                                        left: padding.left + Double(insets.left),
+                                        bottom: padding.bottom + Double(insets.bottom),
+                                        right: padding.right + Double(insets.right))
+            let pitch = min(60, max(0, intent.pitch))
+            guard let fit = RouteOverviewFit(validBounds, bearing: intent.bearing, pitch: pitch,
+                                             padding: covered, width: Double(map.bounds.width),
+                                             height: Double(map.bounds.height)) else { return false }
+            let altitude = MLNAltitudeForZoomLevel(fit.zoom, CGFloat(pitch), fit.center.latitude,
+                                                   map.bounds.size)
+            guard altitude.isFinite else { return false }
+            // Środek, skala, obrót i pochylenie zmieniają się razem, w jednym ruchu.
             let camera = map.camera
-            camera.pitch = CGFloat(intent.pitch)
-            camera.heading = intent.bearing
-            map.setCamera(camera, withDuration: 0, animationTimingFunction: nil)
-            let lats = validBounds.map(\.latitude), lons = validBounds.map(\.longitude)
-            let bounds = MLNCoordinateBounds(sw: CLLocationCoordinate2D(latitude: lats.min()!, longitude: lons.min()!),
-                                             ne: CLLocationCoordinate2D(latitude: lats.max()!, longitude: lons.max()!))
-            let animated = intent.animationDuration.map { $0 > 0 } ?? true
-            map.setVisibleCoordinateBounds(bounds,
-                edgePadding: UIEdgeInsets(top: CGFloat(intent.padding.top), left: CGFloat(intent.padding.left),
-                                          bottom: CGFloat(intent.padding.bottom), right: CGFloat(intent.padding.right)),
-                animated: animated, completionHandler: completionHandler)
+            camera.centerCoordinate = fit.center.cl
+            camera.pitch = CGFloat(pitch)
+            camera.heading = intent.bearing.truncatingRemainder(dividingBy: 360)
+            camera.altitude = altitude
+            map.setCamera(camera, withDuration: travelTime(for: intent, on: map, to: fit.center, zoom: fit.zoom),
+                          animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut),
+                          edgePadding: UIEdgeInsets(top: CGFloat(padding.top), left: CGFloat(padding.left),
+                                                    bottom: CGFloat(padding.bottom), right: CGFloat(padding.right)),
+                          completionHandler: completionHandler)
             return true
         }
         let camera = map.camera
@@ -42,7 +58,7 @@ enum MapLibreCameraAnimator {
         case .leavingManeuver: 0.7
         case .approachingManeuver: 0.4
         case .followNavigation, .rerouting, .weakGPS: 0.28
-        default: 0.45
+        default: travelTime(for: intent, on: map, to: intent.target, zoom: intent.zoom)
         }
         let duration = intent.animationDuration ?? defaultDuration
         // The policy already smooths the navigation intent. Easing every GPS
@@ -53,6 +69,18 @@ enum MapLibreCameraAnimator {
                                                 bottom: intent.padding.bottom, right: intent.padding.right),
                       completionHandler: completionHandler)
         return true
+    }
+
+    /// Dalszy cel dostaje dłuższy ruch, a przy redukcji ruchu mapa pokazuje go od razu.
+    private static func travelTime(for intent: CameraIntent, on map: MLNMapView,
+                                 to center: Coordinate, zoom: Double) -> TimeInterval {
+        if let duration = intent.animationDuration { return duration }
+        guard !UIAccessibility.isReduceMotionEnabled else { return 0 }
+        let start = map.camera.centerCoordinate
+        return RouteOverviewFit.travelDuration(
+            from: Coordinate(latitude: start.latitude, longitude: start.longitude), zoom: map.zoomLevel,
+            to: center, zoom: zoom,
+            viewportSide: Double(min(map.bounds.width, map.bounds.height)))
     }
 
     private static func isValid(_ coordinate: Coordinate) -> Bool {

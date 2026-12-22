@@ -2,6 +2,8 @@
 
 Natywna aplikacja nawigacyjna dla iOS w SwiftUI. Mapa używa MapLibre Native i kafli OpenFreeMap.
 
+W iOS 1.1.189 (191) mapa ma czytelniejsze ulice w dzień i w nocy, a kamera i strzałka poruszają się płynniej we wszystkich trybach. Podgląd całej trasy otwiera się jednym ruchem. [Kamera nawigacji](docs/NAVIGATION_CAMERA.md), [paleta barw](docs/COLORS.md).
+
 W iOS 1.1.188 (190) cały interfejs powstał od nowa w stylu Liquid Glass: ekran mapy, wyszukiwanie, miejsca, planowanie i prowadzenie, komunikacja, historia, energia, plany podróży, ustawienia oraz Live Activity. Funkcje i zapis danych pozostały bez zmian. [System Astra Glass](docs/ASTRA_GLASS.md).
 
 Przegląd architektury i interfejsu iOS wprowadza wspólne karty i nagłówki, wyszukiwanie ustawień oraz wydzielone komponenty planów, miejsc i tras. Układy dostosowują się do dużego tekstu; widżet jawnie pokazuje brak aktualnej pozycji. [Zakres zmian i weryfikacja](docs/IOS_ARCHITECTURE_AND_UI_REVIEW.md).
