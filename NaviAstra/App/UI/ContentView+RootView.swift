@@ -290,7 +290,7 @@ extension ContentView {
     private func drivingMapDock(maximumAlertsHeight: CGFloat, screenHeight: CGFloat) -> some View {
         VStack(spacing: drivingRoadAlertsHeight > 0 ? 10 : 0) {
             ScrollView(.vertical) {
-                VStack(alignment: .leading) { navigationRoadSafetyBanner }
+                drivingAlertBanners
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: {
                         drivingRoadAlertsHeight = $0

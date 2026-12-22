@@ -92,6 +92,71 @@ private struct RouteCongestionSummary {
     }
 }
 
+/// Wypadek lub zamknięcie na trasie, dla paska nad prędkościomierzem.
+/// Zamknięcia pochodzą z tych samych danych, które uruchamiają objazd.
+nonisolated struct RouteHazard: Identifiable, Sendable {
+    /// Stała odległość, żeby pasek nie znikał przy hamowaniu.
+    static let warningDistance = 5_000.0
+
+    var incident: TrafficIncident
+    var start: Double
+    var end: Double
+    let isClosure: Bool
+
+    var id: String { incident.id }
+    var category: TrafficIncidentCategory { isClosure ? .roadClosed : .accident }
+
+    static func all(in snapshot: TrafficSnapshot, on route: NavigationRoute, at now: Date) -> [Self] {
+        let geometry = RouteProgressGeometry(route)
+        func hazard(_ incident: TrafficIncident, isClosure: Bool) -> Self? {
+            guard let first = RouteTrafficMonitor.incidentProjection(incident, geometry: geometry,
+                                                                     route: route, at: now) else { return nil }
+            // Trasa może drugi raz przejść obok zdarzenia, więc koniec nie wykracza poza jego długość.
+            let length = zip(incident.geometry, incident.geometry.dropFirst())
+                .reduce(0.0) { $0 + $1.0.distance(to: $1.1) }
+            let last = incident.geometry.compactMap { point -> Double? in
+                guard let match = geometry.project(point), match.distanceFromRoute <= 20,
+                      match.alongRoute <= first.alongRoute + length + 50 else { return nil }
+                return match.alongRoute
+            }.max() ?? first.alongRoute
+            return Self(incident: incident, start: first.alongRoute,
+                        end: max(first.alongRoute, last), isClosure: isClosure)
+        }
+
+        let reported = Set(snapshot.incidents.map(\.id))
+        var closures: [Self] = []
+        for next in ConfirmedRoadClosure.evidence(in: snapshot, route: route, now: now)
+            .compactMap({ hazard($0.incident, isClosure: true) }).sorted(by: { $0.start < $1.start }) {
+            // Pomiar przepływu i zgłoszenie tego samego zamknięcia tworzą jeden pasek.
+            if let last = closures.indices.last, next.start <= closures[last].end + 30 {
+                closures[last].end = max(closures[last].end, next.end)
+                if !reported.contains(closures[last].id), reported.contains(next.id) {
+                    closures[last].incident = next.incident
+                }
+            } else {
+                closures.append(next)
+            }
+        }
+
+        let accidents = snapshot.incidentDataAvailable ? snapshot.incidents.compactMap { incident -> Self? in
+            guard !incident.isRoadClosure, incident.cause != .policeCheckpoint,
+                  incident.category == .accident || incident.cause == .accident
+                    || incident.events.contains(where: { $0.category == .accident }),
+                  (-5...120).contains(now.timeIntervalSince(incident.observedAt ?? snapshot.updatedAt)) else { return nil }
+            return hazard(incident, isClosure: false)
+        } : []
+        return (closures + accidents).sorted { $0.start < $1.start }
+    }
+
+    static func nearest(in hazards: [Self], after traveled: Double) -> Self? {
+        hazards.filter { $0.end > traveled && $0.start <= traveled + warningDistance }
+            .min { left, right in
+                let a = max(traveled, left.start), b = max(traveled, right.start)
+                return a == b ? left.isClosure && !right.isClosure : a < b
+            }
+    }
+}
+
 /// Podsumowanie wymaga przejścia całej trasy, a panel odświeża się przy każdej klatce
 /// przeciągania. Wynik zmienia się dopiero z danymi o ruchu, pozycją lub upływem czasu.
 final class RouteCongestionCache {
@@ -105,6 +170,8 @@ final class RouteCongestionCache {
 
     fileprivate var key: Key?
     fileprivate var summary = RouteCongestionSummary()
+    fileprivate var hazardKey: Key?
+    fileprivate var hazards: [RouteHazard] = []
 }
 
 extension ContentView {
@@ -117,6 +184,24 @@ extension ContentView {
         guard let delay = summary.routeDelay, delay >= 60 else { return nil }
         let minutes = Int((delay / 60).rounded())
         return ("+\(minutes) min korki", "Ruch wydłuża trasę o około \(minutes) min", .astraWarning)
+    }
+
+    /// Najbliższy wypadek lub zamknięcie przed autem.
+    var upcomingRouteHazard: RouteHazard? {
+        let state = navigationStore.state
+        guard isNavigating, isOnRoadDrivingLeg, let route = state.route,
+              state.routeMatch?.routeID == route.id, let traffic = state.traffic else { return nil }
+        let now = Date()
+        // Położenie zdarzeń na trasie nie zależy od pozycji auta, dlatego lista jest liczona rzadziej.
+        let key = RouteCongestionCache.Key(
+            routeID: route.id, trafficUpdatedAt: traffic.updatedAt,
+            segmentCounts: [traffic.routeFlowSegments.count, traffic.incidents.count],
+            distanceStep: 0, timeStep: Int(now.timeIntervalSinceReferenceDate / 15))
+        if routeCongestionCache.hazardKey != key {
+            routeCongestionCache.hazards = RouteHazard.all(in: traffic, on: route, at: now)
+            routeCongestionCache.hazardKey = key
+        }
+        return RouteHazard.nearest(in: routeCongestionCache.hazards, after: state.roadAlertRouteDistance)
     }
 
     private func congestionSummary(at date: Date) -> RouteCongestionSummary? {

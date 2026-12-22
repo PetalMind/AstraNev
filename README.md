@@ -2,6 +2,8 @@
 
 Natywna aplikacja nawigacyjna dla iOS w SwiftUI. Mapa używa MapLibre Native i kafli OpenFreeMap.
 
+W iOS 1.1.198 (200) wypadek lub zamknięcie drogi przed autem ma własny czerwony pasek na ekranie jazdy, widoczny od 5 km. [Pasek wypadku i zamknięcia](docs/ROAD_EVENTS.md#pasek-wypadku-i-zamknięcia).
+
 W iOS 1.1.197 (199) przyciski mapy podczas jazdy stoją pionowo przy prawej krawędzi i są większe. Zgłoszenie zdarzenia i podgląd całej trasy są dostępne jednym stuknięciem. [Przyciski podczas jazdy](docs/ASTRA_GLASS.md#przyciski-podczas-jazdy).
 
 W iOS 1.1.196 (198) dolny panel pokazuje pełny czas i dystans, a zwinięty panel jazdy także korki. Można go unieść za całą powierzchnię i zostaje na miejscu podczas liczenia trasy. [Dolny panel mapy](docs/ASTRA_GLASS.md#dolny-panel-mapy).

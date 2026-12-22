@@ -84,7 +84,10 @@ extension ContentView {
     // This dock belongs to the measured map panel, so the camera keeps the route above it.
     var navigationRoadAlertsPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
+#if !os(iOS)
+            // W iOS znak lub kontrola ma pasek nad panelem.
             navigationRoadSafetyBanner
+#endif
             navigationTrafficIncidentBanner
 #if !os(iOS)
             navigationRoadDataFooter
@@ -92,6 +95,42 @@ extension ContentView {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+
+#if os(iOS)
+    /// Ostrzeżenia widoczne przez całą jazdę, w kolejności napotkania na trasie.
+    var drivingAlertBanners: some View {
+        let hazard = upcomingRouteHazard
+        let traveled = navigationStore.state.roadAlertRouteDistance
+        // Komunikat o wjeździe do strefy trwa kilka sekund i dotyczy bieżącego miejsca.
+        let showsZone = Date() < navigationStore.state.roadZoneNoticeExpiresAt ?? .distantPast
+        let signDistance = showsZone ? 0 : nextNavigationRoadSafetyAlert?.distanceAlongRoute ?? .infinity
+        let hazardIsFirst = hazard.map { max(traveled, $0.start) <= max(traveled, signDistance) } ?? false
+
+        return VStack(alignment: .leading, spacing: 8) {
+            ForEach(hazardIsFirst ? [true, false] : [false, true], id: \.self) { showsHazard in
+                if !showsHazard {
+                    navigationRoadSafetyBanner
+                } else if let hazard {
+                    routeHazardBanner(hazard, distanceAhead: max(0, hazard.start - traveled))
+                }
+            }
+        }
+    }
+
+    private func routeHazardBanner(_ hazard: RouteHazard, distanceAhead: Double) -> some View {
+        NavigationAlertDisclosure(
+            title: hazard.category.mapLabel,
+            distanceText: distanceAhead < 10 ? "tutaj" : distance(distanceAhead),
+            distance: distanceAhead,
+            details: trafficIncidentDetails(hazard.incident),
+            tint: .astraDanger,
+            cornerRadius: AstraGlass.Radius.tile,
+            symbol: AstraIconTile(symbol: hazard.category.mapSymbolName, tint: .astraDanger,
+                                  size: 34, filled: true),
+            isCritical: true)
+            .id("\(navigationStore.state.route?.id.uuidString ?? "no-route")-\(hazard.id)")
+    }
+#endif
 
     @ViewBuilder
     var navigationTrafficIncidentBanner: some View {
@@ -166,9 +205,16 @@ extension ContentView {
               let progress = navigationStore.state.progress,
               progress.geometryRouteID == route.id else { return nil }
         let traveledDistance = progress.traveledDistance
+#if os(iOS)
+        // To zdarzenie ma już własny pasek nad panelem.
+        let presentedHazardID = upcomingRouteHazard?.id
+#else
+        let presentedHazardID: String? = nil
+#endif
         return SafetyAlertEngine.alerts(in: navigationStore.state.traffic?.incidents ?? [])
             .filter { incident in
-                guard incident.visualAlert != nil, let distance = incident.distanceAlongRoute else { return false }
+                guard incident.id != presentedHazardID, incident.visualAlert != nil,
+                      let distance = incident.distanceAlongRoute else { return false }
                 return distance > traveledDistance && distance <= traveledDistance + 12_000
             }
             .min { ($0.distanceAlongRoute ?? .infinity) < ($1.distanceAlongRoute ?? .infinity) }
@@ -1117,6 +1163,8 @@ struct NavigationAlertDisclosure<Symbol: View>: View {
     let tint: Color
     let cornerRadius: CGFloat
     let symbol: Symbol
+    /// Wypadek i zamknięcie zachowują czerwień w każdej odległości.
+    var isCritical = false
 
     @State private var isExpanded = false
 
@@ -1128,7 +1176,7 @@ struct NavigationAlertDisclosure<Symbol: View>: View {
     }
 
     private var stageTint: Color {
-        if proximityStage >= 3 { .astraDanger }
+        if isCritical || proximityStage >= 3 { .astraDanger }
         else if proximityStage >= 2 { .astraWarning }
         else { tint }
     }

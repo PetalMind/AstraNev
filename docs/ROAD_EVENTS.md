@@ -19,6 +19,18 @@ kategorię o szczegółowy opis.
 Zamknięcie drogi wymaga dotychczasowego dopasowania geometrii do używanej drogi;
 sam punkt obok trasy nie stanowi podstawy objazdu.
 
+## Pasek wypadku i zamknięcia
+
+W iOS najbliższy wypadek lub zamknięcie drogi na trasie samochodowej ma czerwony
+pasek nad prędkościomierzem (`RouteHazard` w `ContentView+TrafficCongestion.swift`).
+
+- Pasek pojawia się 5 km przed zdarzeniem. Odległość nie zależy od prędkości, więc nie znika przy hamowaniu.
+- Pokazuje rodzaj zdarzenia i odległość, a w jego obrębie napis „tutaj”. Znika po minięciu końca zdarzenia. Stuknięcie odsłania szczegóły i źródło.
+- Zamknięcia pochodzą z `ConfirmedRoadClosure`, czyli z danych, które uruchamiają objazd. Pomiar przepływu i zgłoszenie tego samego zamknięcia tworzą jeden pasek.
+- Wypadek musi leżeć na trasie. Dane o zdarzeniu są ważne 120 s, a zamknięcie z pomiaru przepływu 240 s.
+- Znak lub kontrola prędkości zachowuje osobny pasek. Wyżej stoi to, co kierowca napotka wcześniej.
+- Pozostałe zdarzenia, w tym roboty i zamknięty pas, są na mapie i w rozwiniętym panelu.
+
 `RoadEventCause` oddziela przyczynę od kategorii ikony. Kontrola policyjna ma
 etykietę informacyjną i nie powoduje kary ETA ani omijania drogi, nawet gdy
 zdarzenie ma opóźnienie lub kategorię zamknięcia.
