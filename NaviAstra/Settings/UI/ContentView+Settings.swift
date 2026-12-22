@@ -11,12 +11,13 @@ extension ContentView {
 #endif
                     trafficCard
                 }
-                .padding()
+                .padding(18)
             }
+                .astraSheet()
                 .navigationTitle("Ruch na żywo")
                 .toolbar {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button("Zamknij") { appRouter.dismiss(.trafficDetails) }
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Zamknij", systemImage: "xmark") { appRouter.dismiss(.trafficDetails) }
                     }
                 }
         }
@@ -30,7 +31,7 @@ extension ContentView {
                 .navigationTitle("Ustawienia")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Zamknij") { appRouter.dismiss(.settings) }
+                        Button("Zamknij", systemImage: "xmark") { appRouter.dismiss(.settings) }
                     }
                 }
         }
@@ -189,7 +190,7 @@ extension ContentView {
         case .transit: settingsPage("Komunikacja publiczna") { settingsTransitSection }
         case .advanced:
             settingsPage("Narzędzia tras") {
-                Section("Planowanie") {
+                AstraFormSection("Planowanie", symbol: "point.topleft.down.to.point.bottomright.curvepath") {
                     NavigationLink("Zasięg i obszary omijane") {
                         ValhallaToolsView(endpoint: URL(string: serverAddress),
                             origin: navigationStore.state.location?.coordinate,
@@ -200,8 +201,8 @@ extension ContentView {
             }
         case .privacy:
             settingsPage("Dane i prywatność") {
-                Section("Dostępność i dane") { settingsDisclaimer }
-                Section("Źródła mapy i licencje") {
+                AstraFormSection("Dostępność i dane", symbol: "lock.shield") { settingsDisclaimer }
+                AstraFormSection("Źródła mapy i licencje", symbol: "doc.text") {
                     SatelliteMapCredits()
                     Link("OpenFreeMap · mapa bazowa", destination: URL(string: "https://openfreemap.org")!)
                     Link("OpenStreetMap · autorzy i licencja ODbL", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
@@ -210,11 +211,11 @@ extension ContentView {
                     if MapTilerEnvironmentStyle.configuredURL != nil {
                         Link("MapTiler · szczegóły otoczenia", destination: URL(string: "https://www.maptiler.com/copyright/")!)
                         Text("Symbole przejść nie określają pierwszeństwa.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                     }
                 }
                 settingsShopLogoCredits
-                Section("Ikonografia nawigacji") {
+                AstraFormSection("Ikonografia nawigacji", symbol: "arrow.triangle.turn.up.right.diamond") {
                     Link("Mapbox Directions Icons · CC0 1.0", destination: URL(string: "https://github.com/mapbox/directions-icons")!)
                 }
             }
@@ -249,26 +250,8 @@ extension ContentView {
         @ViewBuilder destination: () -> Destination
     ) -> some View {
         NavigationLink(destination: destination()) {
-            HStack(spacing: 14) {
-                Image(systemName: icon)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 38, height: 38)
-                    .background(Color.accentColor.opacity(0.10),
-                                in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title)
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(Color.naviTextPrimary)
-                    Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(Color.naviTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.vertical, 6)
+            AstraRow(title, subtitle: subtitle, symbol: icon) { EmptyView() }
+                .padding(.vertical, 4)
         }
     }
 
@@ -278,6 +261,7 @@ extension ContentView {
         Form { content() }
             .environment(\.locale, PolishRegionalFormat.locale)
             .formStyle(.grouped)
+            .astraScreen()
             .navigationTitle(title)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -291,7 +275,7 @@ extension ContentView {
             settingsCameraSection
             settingsWeatherSection
             settingsMapDetailsSection
-            Section("Miejsca i punkty drogowe") {
+            AstraFormSection("Miejsca i punkty drogowe", symbol: "mappin.and.ellipse") {
                 settingsCategory("Kategorie miejsc",
                                  subtitle: mapStore.mapPOIVisible ? "Parkingi, paliwo, restauracje i inne miejsca" : "Miejsca na mapie są ukryte",
                                  icon: "mappin.and.ellipse") {
@@ -321,17 +305,14 @@ extension ContentView {
             settingsRoutingSection
             settingsElectricVehicleSection
             if routePlanningStore.draftPreferences.evPlanningEnabled {
-                Section {
+                AstraFormSection("Złącza ładowania", symbol: "ev.plug.dc.ccs2",
+                                 footer: "Zaznaczone złącza filtrują stacje. Pusty wybór dopuszcza wszystkie znane typy.") {
                     evConnectorToggle("ccs", title: "CCS")
                     evConnectorToggle("type2", title: "Type 2")
                     evConnectorToggle("chademo", title: "CHAdeMO")
-                } header: {
-                    Text("Złącza ładowania")
-                } footer: {
-                    Text("Zaznaczone złącza filtrują stacje. Pusty wybór dopuszcza wszystkie znane typy.")
                 }
             }
-            Section {
+            AstraFormSection {
                 Text("Zmiany zapisują się automatycznie i będą użyte przy kolejnym wyznaczeniu lub przeliczeniu trasy.")
                     .font(.footnote)
                     .foregroundStyle(Color.naviTextSecondary)
@@ -340,7 +321,7 @@ extension ContentView {
     }
 
     private var settingsMapTypeSection: some View {
-        Section("Rodzaj mapy") {
+        AstraFormSection("Rodzaj mapy", symbol: "map") {
             Picker("Mapa bazowa", selection: supportedBaseMap) {
                 ForEach(BaseMap.allCases) { value in
                     Text(value.title).tag(value.rawValue)
@@ -363,7 +344,7 @@ extension ContentView {
     }
 
     private var settingsAppearanceSection: some View {
-        Section("Wygląd") {
+        AstraFormSection("Wygląd", symbol: "circle.lefthalf.filled") {
             Picker("Wygląd", selection: $mapStore.mapAppearance) {
                 ForEach(MapAppearance.allCases) { value in Text(value.title).tag(value.rawValue) }
             }
@@ -376,7 +357,7 @@ extension ContentView {
     }
 
     private var settingsCameraSection: some View {
-        Section("Perspektywa i budynki") {
+        AstraFormSection("Perspektywa i budynki", symbol: "view.3d") {
             Picker("Kamera", selection: $mapStore.mapDimension) {
                 ForEach(MapDimension.allCases) { value in Text(value.title).tag(value.rawValue) }
             }
@@ -391,7 +372,7 @@ extension ContentView {
     }
 
     private var settingsMapDetailsSection: some View {
-        Section("Szczegóły mapy") {
+        AstraFormSection("Szczegóły mapy", symbol: "square.3.layers.3d") {
             if mapCapabilities.supportsTrafficOverlay {
                 Toggle("Ruch drogowy", isOn: $mapStore.mapTrafficVisible)
             } else {
@@ -417,14 +398,13 @@ extension ContentView {
 
     private var settingsPOISection: some View {
         Group {
-            Section {
+            AstraFormSection("Wygląd sklepów", symbol: "cart",
+                             footer: "Pokazuj loga zamiast ikon sklepów po zbliżeniu mapy.") {
                 Toggle("Loga sklepów", isOn: $mapStore.shopLogosEnabled)
-            } header: {
-                Text("Wygląd sklepów")
-            } footer: {
-                Text("Pokazuj loga zamiast ikon sklepów po zbliżeniu mapy.")
             }
-            Section {
+            AstraFormSection("Kategorie miejsc na mapie", symbol: "mappin.circle",
+                             footer: mapStore.mapPOIVisible ? "Podczas nawigacji widoczne są wybrane miejsca przydatne w podróży."
+                : "Kategorie są nieaktywne, ponieważ miejsca na mapie są ukryte. Włącz je w sekcji Szczegóły mapy.") {
                 ForEach(MapPOICategory.allCases) { category in
                     Toggle(category.title, isOn: Binding(
                         get: { mapStore.mapPOICategories & category.mask != 0 },
@@ -434,20 +414,12 @@ extension ContentView {
                         }))
                 }
                 .disabled(!mapStore.mapPOIVisible)
-            } header: {
-                Text("Kategorie miejsc na mapie")
-            } footer: {
-                if !mapStore.mapPOIVisible {
-                    Text("Kategorie są nieaktywne, ponieważ miejsca na mapie są ukryte. Włącz je w sekcji Szczegóły mapy.")
-                }
-                Text("Podczas nawigacji widoczne są wybrane miejsca przydatne w podróży.")
-                    .font(.footnote).foregroundStyle(Color.naviTextSecondary)
             }
         }
     }
 
     private var settingsShopLogoCredits: some View {
-        Section("Logotypy sklepów") {
+        AstraFormSection("Logotypy sklepów", symbol: "building.2") {
             Text("Dane sklepów: OpenStreetMap. Logotypy: Wikidata i Wikimedia Commons. Znaki towarowe należą do ich właścicieli.")
                 .font(.footnote).foregroundStyle(Color.naviTextSecondary)
             Link("OpenStreetMap · źródło danych", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
@@ -459,11 +431,11 @@ extension ContentView {
             ForEach(ShopPOILogoStore.shared.credits) { credit in
                 VStack(alignment: .leading, spacing: 4) {
                     Link(credit.name, destination: credit.sourcePageURL)
-                    Text(credit.attribution).font(.caption).foregroundStyle(Color.naviTextSecondary)
+                    Text(credit.attribution).font(.footnote).foregroundStyle(Color.naviTextSecondary)
                     if let licenseURL = credit.licenseURL {
-                        Link(credit.licenseName ?? "Licencja", destination: licenseURL).font(.caption)
+                        Link(credit.licenseName ?? "Licencja", destination: licenseURL).font(.footnote)
                     } else if let license = credit.licenseName {
-                        Text(license).font(.caption).foregroundStyle(Color.naviTextSecondary)
+                        Text(license).font(.footnote).foregroundStyle(Color.naviTextSecondary)
                     }
                 }
             }
@@ -472,15 +444,12 @@ extension ContentView {
 
     private var settingsSafetyPOISection: some View {
         Group {
-            Section {
+            AstraFormSection("Szczegóły drogowe", symbol: "light.beacon.max",
+                             footer: "Szczegóły zobaczysz po zbliżeniu mapy. Podczas jazdy wyświetlamy ostrzeżenia dotyczące Twojej trasy.") {
                 Toggle("Znaki drogowe", isOn: $mapStore.mapRoadSignsVisible)
                 settingsSafetyCategoryToggles
-            } header: {
-                Text("Szczegóły drogowe")
-            } footer: {
-                Text("Szczegóły zobaczysz po zbliżeniu mapy. Podczas jazdy wyświetlamy ostrzeżenia dotyczące Twojej trasy.")
             }
-            Section("Dane drogowe") {
+            AstraFormSection("Dane drogowe", symbol: "info.circle") {
                 #if !os(iOS)
                 roadPOIStatusLabel
                 #endif
@@ -529,25 +498,22 @@ extension ContentView {
                 .font(.footnote).foregroundStyle(Color.naviTextSecondary)
         case .partial(let count, let message):
             Label("\(count) punktów · \(message)", systemImage: "exclamationmark.triangle")
-                .font(.footnote).foregroundStyle(Color(naviHex: NaviAstraColorPalette.warning))
+                .font(.footnote).foregroundStyle(Color.astraWarning)
         case .unavailable:
             Label("Dane punktów drogowych są niedostępne", systemImage: "exclamationmark.triangle")
-                .font(.footnote).foregroundStyle(Color(naviHex: NaviAstraColorPalette.warning))
+                .font(.footnote).foregroundStyle(Color.astraWarning)
         }
     }
 
     private var settingsGuidanceSection: some View {
-        Section {
+        AstraFormSection("Ostrzeżenia o prędkości", symbol: "gauge.with.dots.needle.67percent",
+                         footer: "Limity prędkości mają charakter informacyjny. Zawsze stosuj się do znaków drogowych.") {
             Toggle("Ostrzegaj o przekroczeniu limitu", isOn: $speedWarningsEnabled)
-        } header: {
-            Text("Ostrzeżenia o prędkości")
-        } footer: {
-            Text("Limity prędkości mają charakter informacyjny. Zawsze stosuj się do znaków drogowych.")
         }
     }
 
     private var settingsVoiceSection: some View {
-        Section("Komunikaty głosowe") {
+        AstraFormSection("Komunikaty głosowe", symbol: "speaker.wave.2.fill") {
             Toggle("Komunikaty głosowe", isOn: voiceEnabledBinding)
             Picker("Szczegółowość komunikatów", selection: voiceVerbosityBinding) {
                 ForEach(VoiceVerbosity.allCases) { value in
@@ -573,20 +539,19 @@ extension ContentView {
     }
 
     private var settingsRoutingSection: some View {
-        Section {
+        AstraFormSection("Preferencje dróg", symbol: "road.lanes",
+                         footer: "Trasa może uwzględniać te drogi, gdy nie ma rozsądnej alternatywy.") {
             Toggle("Unikaj dróg płatnych", isOn: routePreferenceBinding(\.avoidTolls))
             Toggle("Unikaj autostrad", isOn: routePreferenceBinding(\.avoidHighways))
             Toggle("Unikaj promów", isOn: routePreferenceBinding(\.avoidFerries))
             Toggle("Unikaj dróg gruntowych", isOn: routePreferenceBinding(\.avoidUnpaved))
-        } header: {
-            Text("Preferencje dróg")
-        } footer: {
-            Text("Trasa może uwzględniać te drogi, gdy nie ma rozsądnej alternatywy.")
         }
     }
 
     private var settingsElectricVehicleSection: some View {
-        Section {
+        AstraFormSection("Pojazd elektryczny", symbol: "bolt.car.fill",
+                         footer: routePlanningStore.draftPreferences.evPlanningEnabled
+            ? "Czas ładowania jest szacunkowy. Zajętość ładowarek nie jest sprawdzana na żywo." : nil) {
             Toggle("Uwzględnij zasięg EV", isOn: routePreferenceBinding(\.evPlanningEnabled))
             if routePlanningStore.draftPreferences.evPlanningEnabled {
                 TextField("Zasięg przy pełnej baterii (km)", value: routePreferenceBinding(\.evRangeKilometers),
@@ -602,38 +567,29 @@ extension ContentView {
                 EVBatteryStatusView(navigation: navigationStore,
                     enteredPercent: routePlanningStore.draftPreferences.evBatteryPercent)
             }
-        } header: {
-            Text("Pojazd elektryczny")
-        } footer: {
-            if routePlanningStore.draftPreferences.evPlanningEnabled {
-                Text("Czas ładowania jest szacunkowy. Zajętość ładowarek nie jest sprawdzana na żywo.")
-            }
         }
     }
 
     private var settingsDefaultRouteSection: some View {
-        Section {
+        AstraFormSection("Nowa trasa", symbol: "arrow.triangle.turn.up.right.diamond",
+                         footer: "Ten środek transportu będzie wybierany przy rozpoczęciu nowej trasy. Możesz go zmienić w podglądzie trasy.") {
             Picker("Środek transportu", selection: $defaultTransportMode) {
                 ForEach(TransportMode.allCases) { mode in
                     Text(mode.title).tag(mode.rawValue)
                 }
             }
-        } header: {
-            Text("Nowa trasa")
-        } footer: {
-            Text("Ten środek transportu będzie wybierany przy rozpoczęciu nowej trasy. Możesz go zmienić w podglądzie trasy.")
-                .font(.footnote)
-                .foregroundStyle(Color.naviTextSecondary)
         }
     }
 
     private var settingsTrafficSection: some View {
-        Section("Ruch i zdarzenia drogowe") {
+        AstraFormSection("Ruch i zdarzenia drogowe", symbol: "car.2.fill") {
             NavigationLink {
-                ScrollView { trafficCard.padding() }
+                ScrollView { trafficCard.padding(18).astraReadableColumn() }
+                    .astraScreen()
                     .navigationTitle("Ruch na żywo")
             } label: {
-                Label("Bieżące warunki", systemImage: "car.side")
+                AstraRow("Bieżące warunki", subtitle: "Korki i utrudnienia w okolicy", symbol: "car.side.fill",
+                         tint: .astraWarning) { EmptyView() }
             }
             Text("Zgłoszenia zapisane lokalnie są widoczne tylko na tym urządzeniu.")
                 .font(.footnote)
@@ -642,7 +598,7 @@ extension ContentView {
     }
 
     private var settingsValhallaSection: some View {
-        Section {
+        AstraFormSection {
             DisclosureGroup("Własny serwer tras") {
                 TextField("Adres serwera (https://…)", text: $serverAddress)
                     .autocorrectionDisabled()
@@ -665,36 +621,33 @@ extension ContentView {
 
     private var settingsTransitSection: some View {
         Group {
-            Section("Dostępność połączeń") {
+            AstraFormSection("Dostępność połączeń", symbol: "tram.fill") {
                 Text("Pozycje pojazdów na żywo są dostępne dla MPK Łódź. W pozostałych regionach korzystamy z dostępnych rozkładów i odjazdów.")
                     .foregroundStyle(Color.naviTextSecondary)
             }
             #if !os(iOS)
-            Section {
+            AstraFormSection("Kontakt dla usługi Transitous", symbol: "envelope",
+                             footer: "Usługa wymaga adresu kontaktowego twórcy aplikacji.") {
                 TextField("Publiczny e-mail lub URL projektu", text: $transitousContact)
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
                     #endif
                     .autocorrectionDisabled()
-            } header: {
-                Text("Kontakt dla usługi Transitous")
-            } footer: {
-                Text("Usługa wymaga adresu kontaktowego twórcy aplikacji.")
             }
             #else
             if TransitousClientConfiguration().userAgent == nil {
-                Section("Przywróć dostęp do połączeń") {
+                AstraFormSection("Przywróć dostęp do połączeń", symbol: "arrow.counterclockwise") {
                     Text("Zapisana konfiguracja komunikacji publicznej jest nieprawidłowa.")
                         .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                     Button("Przywróć ustawienia domyślne") { transitousContact = "" }
                 }
             }
             #endif
-            Section("Prywatność") {
+            AstraFormSection("Prywatność", symbol: "hand.raised.fill") {
                 Text("Zapytania o połączenia i przystanki oraz widoczny obszar mapy są wysyłane do Transitous.")
                     .font(.footnote).foregroundStyle(Color.naviTextSecondary)
             }
-            Section("Źródła i zasady usług") {
+            AstraFormSection("Źródła i zasady usług", symbol: "doc.text") {
                 Link("Transitous · zasady API", destination: URL(string: "https://transitous.org/api/")!)
                 Link("Transitous · źródła danych", destination: URL(string: "https://transitous.org/sources/")!)
                 Link("MPK Łódź · otwarte dane", destination: transitStore.region.dataPortalURL)
@@ -716,7 +669,7 @@ extension ContentView {
         let mode = navigationStore.state.transportMode
         return NavigationStack {
             Form {
-                Section {
+                AstraFormSection {
                     NavigationLink("Profile, dostępność i preferencje") {
                         ValhallaPreferencesView(navigation: navigationStore)
                     }
@@ -727,7 +680,7 @@ extension ContentView {
                     }
                 }
                 if supportsActiveTripRoadPreferences {
-                    Section("Preferencje trasy") {
+                    AstraFormSection("Preferencje trasy", symbol: "road.lanes") {
                         Toggle("Unikaj dróg płatnych", isOn: routePreferenceBinding(\.avoidTolls))
                         Toggle("Unikaj autostrad", isOn: routePreferenceBinding(\.avoidHighways))
                         Toggle("Unikaj promów", isOn: routePreferenceBinding(\.avoidFerries))
@@ -736,7 +689,7 @@ extension ContentView {
                 }
 
                 if mode == .car {
-                    Section("Pojazd elektryczny") {
+                    AstraFormSection("Pojazd elektryczny", symbol: "bolt.car.fill") {
                         Toggle("Uwzględnij zasięg EV", isOn: routePreferenceBinding(\.evPlanningEnabled))
                         if routePlanningStore.draftPreferences.evPlanningEnabled {
                             TextField("Zasięg przy pełnej baterii (km)", value: routePreferenceBinding(\.evRangeKilometers),
@@ -758,7 +711,7 @@ extension ContentView {
                     }
                 }
 
-                Section {
+                AstraFormSection {
                     Text("Zmiany zapisują się automatycznie. W podglądzie przeliczają trasę, a podczas nawigacji zostaną użyte przy kolejnym przeliczeniu.")
                         .font(.footnote)
                         .foregroundStyle(Color.naviTextSecondary)
@@ -768,10 +721,11 @@ extension ContentView {
             .environment(\.locale, PolishRegionalFormat.locale)
             .onAppear { routePlanningStore.loadPreferences(from: navigationStore) }
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Zamknij") { appRouter.dismiss(.routeSettings) }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Zamknij", systemImage: "xmark") { appRouter.dismiss(.routeSettings) }
                 }
             }
+            .astraSheet()
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
@@ -815,25 +769,18 @@ extension ContentView {
     }
 
     private var trafficCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label("Ruch na żywo", systemImage: "car.side")
-                    .font(.headline)
-                Spacer()
-                Button {
+        VStack(alignment: .leading, spacing: 14) {
+            AstraSectionHeader("Ruch na żywo", symbol: "car.side.fill") {
+                AstraIconButton("Odśwież ruch", symbol: "arrow.clockwise") {
                     navigationStore.refreshTraffic(force: true)
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .frame(width: 36, height: 36)
-                        .background(Color.primary.opacity(0.06), in: Circle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Odśwież ruch")
             }
 
+            trafficConditions
+
 #if os(iOS)
-            Button { showsRoadReportEditor = true } label: {
-                Label("Zgłoś zdarzenie lub kontrolę", systemImage: "plus.bubble.fill")
+            AstraActionButton("Zgłoś zdarzenie lub kontrolę", symbol: "plus.bubble.fill", kind: .secondary) {
+                showsRoadReportEditor = true
             }
             .sheet(isPresented: $showsRoadReportEditor) {
                 let location = navigationStore.state.location
@@ -844,64 +791,70 @@ extension ContentView {
                 }
             }
 #endif
-            Text("Dane: TomTom i GDDKiA. Zgłoszenia użytkowników mogą być niepotwierdzone.")
-                .font(.caption).foregroundStyle(Color.naviTextSecondary)
-            switch navigationStore.state.trafficStatus {
-            case .notConfigured:
-                Label("Informacje o ruchu są teraz niedostępne.", systemImage: "wifi.slash")
-                    .foregroundStyle(Color.naviTextSecondary)
-            case .updating:
-                Label("Pobieranie danych o ruchu…", systemImage: "arrow.triangle.2.circlepath")
-                    .foregroundStyle(Color.naviTextSecondary)
-            case .unavailable:
-                Label("Nie udało się odświeżyć informacji o ruchu.", systemImage: "wifi.slash")
-                    .foregroundStyle(Color.naviTextSecondary)
-            case .available:
-                if let flow = navigationStore.state.traffic?.flow {
-                    Label(
-                        flow.roadClosure
-                            ? "Zgłoszone zamknięcie pobliskiego odcinka"
-                            : "Pobliska droga: \(flow.currentSpeedKph) km/h · swobodnie \(flow.freeFlowSpeedKph) km/h",
-                        systemImage: flow.roadClosure ? "exclamationmark.triangle" : "car.side"
-                    )
-                } else {
-                    Text("Brak aktualnego pomiaru ruchu w pobliżu.")
-                        .foregroundStyle(Color.naviTextSecondary)
-                }
-
-                if let incidents = navigationStore.state.traffic?.incidents {
-                    if navigationStore.state.traffic?.incidentDataAvailable == true {
-                        Text(incidents.isEmpty
-                             ? "W dostępnych danych nie znaleziono zgłoszeń dla tego obszaru."
-                             : "Utrudnienia w pobliżu: \(incidents.count)")
-                    } else {
-                        Text("Brak aktualnych danych o zdarzeniach dla tego obszaru.")
-                            .foregroundStyle(Color.naviTextSecondary)
-                    }
-                    ForEach(incidents.prefix(2)) { incident in
-                        Text("• \(incident.description) · \(incident.sources.map(\.title).joined(separator: ", "))")
-                            .lineLimit(2)
-                    }
-                }
-
-                #if !os(iOS)
-                if let partialError = navigationStore.state.traffic?.partialError {
-                    Text(partialError)
-                        .foregroundStyle(Color.naviTextSecondary)
-                }
-                #endif
-
-                if let updatedAt = navigationStore.state.traffic?.updatedAt {
-                    Text("Aktualizacja: \(PolishRegionalFormat.time(updatedAt))")
-                        .font(.caption)
-                        .foregroundStyle(Color.naviTextSecondary)
-                }
-            }
+            AstraFootnote("Dane: TomTom i GDDKiA. Zgłoszenia użytkowników mogą być niepotwierdzone.")
         }
         .font(.subheadline)
-        .padding(17)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .astraCard()
+    }
+
+    @ViewBuilder
+    private var trafficConditions: some View {
+        switch navigationStore.state.trafficStatus {
+        case .notConfigured:
+            trafficMessage("Informacje o ruchu są teraz niedostępne.", symbol: "wifi.slash")
+        case .updating:
+            AstraLoadingRow(title: "Pobieranie danych o ruchu…")
+        case .unavailable:
+            trafficMessage("Nie udało się odświeżyć informacji o ruchu.", symbol: "wifi.slash")
+        case .available:
+            if let flow = navigationStore.state.traffic?.flow {
+                if flow.roadClosure {
+                    AstraNotice("Zgłoszone zamknięcie pobliskiego odcinka", symbol: "exclamationmark.triangle.fill",
+                                tint: .astraDanger)
+                } else {
+                    HStack(alignment: .top, spacing: 16) {
+                        AstraMetric(value: "\(flow.currentSpeedKph) km/h", caption: "Prędkość teraz")
+                        AstraMetric(value: "\(flow.freeFlowSpeedKph) km/h", caption: "Ruch swobodny")
+                    }
+                }
+            } else {
+                trafficMessage("Brak aktualnego pomiaru ruchu w pobliżu.", symbol: "gauge.with.dots.needle.33percent")
+            }
+
+            if let incidents = navigationStore.state.traffic?.incidents {
+                if navigationStore.state.traffic?.incidentDataAvailable == true {
+                    Text(incidents.isEmpty
+                         ? "W dostępnych danych nie znaleziono zgłoszeń dla tego obszaru."
+                         : "Utrudnienia w pobliżu: \(incidents.count)")
+                        .font(incidents.isEmpty ? .subheadline : .headline)
+                        .foregroundStyle(Color.naviTextPrimary)
+                } else {
+                    trafficMessage("Brak aktualnych danych o zdarzeniach dla tego obszaru.", symbol: "info.circle")
+                }
+                ForEach(incidents.prefix(2)) { incident in
+                    AstraRow(incident.description,
+                             subtitle: incident.sources.map(\.title).joined(separator: ", "),
+                             symbol: "exclamationmark.triangle.fill", tint: .astraWarning) { EmptyView() }
+                }
+            }
+
+            #if !os(iOS)
+            if let partialError = navigationStore.state.traffic?.partialError {
+                Text(partialError)
+                    .foregroundStyle(Color.naviTextSecondary)
+            }
+            #endif
+
+            if let updatedAt = navigationStore.state.traffic?.updatedAt {
+                AstraFootnote("Aktualizacja: \(PolishRegionalFormat.time(updatedAt))")
+            }
+        }
+    }
+
+    private func trafficMessage(_ text: String, symbol: String) -> some View {
+        Label(text, systemImage: symbol)
+            .foregroundStyle(Color.naviTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
 }
@@ -991,18 +944,23 @@ private struct VoiceSettingsSlider: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text(title)
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).font(.body.weight(.medium))
                 Spacer()
                 Text(String(format: "%.0f%%", draftValue * percentageMultiplier))
-                    .foregroundStyle(Color.naviTextSecondary)
+                    .font(.system(.headline, design: .rounded, weight: .bold))
+                    .foregroundStyle(Color.accentColor)
                     .monospacedDigit()
             }
+            .accessibilityHidden(true)
             Slider(value: $draftValue, in: range) { editing in
                 isEditing = editing
                 if !editing { value = draftValue }
             }
+            .accessibilityLabel(title)
+            .accessibilityValue(String(format: "%.0f%%", draftValue * percentageMultiplier))
         }
+        .padding(.vertical, 4)
         .onChange(of: value) { _, newValue in
             guard !isEditing else { return }
             draftValue = newValue

@@ -25,20 +25,18 @@ struct OfflineMapsView: View {
 
     var body: some View {
         Form {
-            Section {
+            AstraFormSection(footer: "Do wyznaczania tras bez internetu pobierz również dane drogowe dla całej trasy.") {
                 NavigationLink {
                     OfflineRoutingView()
                 } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Label("Dane drogowe i trasy offline", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
-                        Text(routingStore.activePack?.name ?? "Pobierz dane potrzebne do wyznaczania tras")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
+                    AstraRow("Dane drogowe i trasy offline",
+                             subtitle: routingStore.activePack?.name ?? "Pobierz dane potrzebne do wyznaczania tras",
+                             symbol: "point.topleft.down.to.point.bottomright.curvepath") { EmptyView() }
+                        .padding(.vertical, 4)
                 }
-            } footer: {
-                Text("Do wyznaczania tras bez internetu pobierz również dane drogowe dla całej trasy.")
             }
-            Section {
+            AstraFormSection("Nowy obszar", symbol: "plus.viewfinder",
+                             footer: "Większy obszar i więcej szczegółów zajmują więcej miejsca. Pozostaw aplikację otwartą podczas pobierania; po powrocie możesz je wznowić.") {
                 TextField("Nazwa obszaru", text: $name)
                 Picker("Wybór obszaru", selection: $useMapSelection) {
                     Text("Na mapie").tag(true)
@@ -48,10 +46,8 @@ struct OfflineMapsView: View {
                     Button {
                         isSelectingArea = true
                     } label: {
-                        Label(selectedBounds == nil ? "Wybierz obszar na mapie" : "Zmień obszar na mapie", systemImage: "viewfinder")
-                    }
-                    if let selectedBounds {
-                        Text(selectedBounds.dimensions).font(.subheadline)
+                        AstraRow(selectedBounds == nil ? "Wybierz obszar na mapie" : "Zmień obszar na mapie",
+                                 subtitle: selectedBounds?.dimensions, symbol: "viewfinder")
                     }
                 } else {
                     if destination != nil {
@@ -62,7 +58,7 @@ struct OfflineMapsView: View {
                     }
                     if center == nil {
                         Text("Brak pozycji. Wybierz cel podróży albo poczekaj na ustalenie lokalizacji.")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.naviTextSecondary)
                     }
                     Picker("Zasięg wokół miejsca", selection: $radius) {
                         ForEach([2.0, 5, 10, 20], id: \.self) { value in
@@ -75,38 +71,34 @@ struct OfflineMapsView: View {
                     Text("Ulice").tag(14.0)
                     Text("Budynki i miejsca").tag(16.0)
                 }
-                Button {
+                AstraActionButton(store.isCreating ? "Przygotowanie pobierania" : "Pobierz mapę",
+                                  symbol: "arrow.down.circle.fill", busy: store.isCreating) {
                     guard let bounds = downloadBounds else { return }
                     store.download(name: name, bounds: bounds, maximumZoom: maximumZoom)
-                } label: {
-                    if store.isCreating { ProgressView("Przygotowanie pobierania") }
-                    else { Label("Pobierz mapę", systemImage: "arrow.down.circle") }
                 }
+                .padding(.vertical, 6)
                 .disabled(downloadBounds?.isValid != true || store.isCreating || store.isLoading)
-            } header: { Text("Nowy obszar") } footer: {
-                Text("Większy obszar i więcej szczegółów zajmują więcej miejsca. Pozostaw aplikację otwartą podczas pobierania; po powrocie możesz je wznowić.")
             }
             if let error = store.error {
-                Section { Text(error).foregroundStyle(.red) }
+                AstraFormSection {
+                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Color.astraDanger)
+                }
             }
-            Section("Pobrane obszary") {
-                if store.isLoading { ProgressView("Odczytywanie map") }
+            AstraFormSection("Pobrane obszary", symbol: "map.fill",
+                             footer: "Pobrana mapa działa bez internetu w wybranym obszarze i poziomie szczegółowości. Wyszukiwanie, komunikacja publiczna, ruch i pogoda wymagają połączenia.") {
+                if store.isLoading { AstraLoadingRow(title: "Odczytywanie map") }
                 else if store.regions.isEmpty {
-                    ContentUnavailableView("Nie masz jeszcze pobranych map", systemImage: "map",
-                        description: Text("Wybierz obszar powyżej, aby mieć dostęp do mapy bez internetu."))
+                    AstraEmptyState("Nie masz jeszcze pobranych map",
+                                    message: "Wybierz obszar powyżej, aby mieć dostęp do mapy bez internetu.", symbol: "map")
                 }
                 ForEach(store.regions) { region in
                     OfflineMapRegionRow(region: region, isDeleting: store.deletingIDs.contains(region.id),
                         onToggle: { store.toggleDownload(region.id) }, onRemove: { pendingRemoval = region })
                 }
             }
-
-            Section {
-                Text("Pobrana mapa działa bez internetu w wybranym obszarze i poziomie szczegółowości. Wyszukiwanie, komunikacja publiczna, ruch i pogoda wymagają połączenia.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
         }
         .formStyle(.grouped)
+        .astraScreen()
         .navigationTitle("Mapy offline")
         .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)

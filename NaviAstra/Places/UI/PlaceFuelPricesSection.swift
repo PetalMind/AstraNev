@@ -13,23 +13,17 @@ struct PlaceFuelPricesSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label("Ceny paliw", systemImage: "fuelpump.fill")
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(Color.naviTextPrimary)
-                Spacer()
-                Text("zł / litr")
-                    .font(.caption)
-                    .foregroundStyle(Color.naviTextSecondary)
+            AstraSectionHeader("Ceny paliw", subtitle: "Złote za litr", symbol: "fuelpump.fill") {
+                if !isLoading, !failed, quote != nil {
+                    AstraIconButton("Odśwież ceny paliw", symbol: "arrow.clockwise") { retry += 1 }
+                }
             }
 
             if isLoading {
-                ProgressView("Pobieranie cen…")
-                    .font(.caption)
+                AstraLoadingRow(title: "Pobieranie cen…")
             } else if failed {
                 status("Nie udało się pobrać cen paliw.", symbol: "wifi.exclamationmark")
-                Button("Spróbuj ponownie", systemImage: "arrow.clockwise") { retry += 1 }
-                    .font(.caption.weight(.semibold))
+                AstraActionButton("Spróbuj ponownie", symbol: "arrow.clockwise", kind: .secondary) { retry += 1 }
             } else if let quote, quote.isClosed {
                 status("PaliwoMapa oznacza tę stację jako zamkniętą.", symbol: "exclamationmark.triangle")
             } else if let quote, !quote.prices.isEmpty {
@@ -38,32 +32,18 @@ struct PlaceFuelPricesSection: View {
                         priceTile(fuel, price: quote.prices.first { $0.fuel == fuel })
                     }
                 }
-                Text("Ceny zgłaszane przez społeczność. Potwierdź cenę na stacji.")
-                    .font(.caption)
-                    .foregroundStyle(Color.naviTextSecondary)
+                AstraFootnote("Ceny zgłaszane przez społeczność. Potwierdź cenę na stacji.")
             } else {
                 status(quote == nil ? "Brak jednoznacznie dopasowanej stacji w PaliwoMapa."
                        : "Brak zgłoszonych cen dla tej stacji.", symbol: "fuelpump.slash")
             }
 
-            HStack {
-                Link(destination: quote?.sourceURL ?? URL(string: "https://paliwomapa.pl")!) {
-                    Label("PaliwoMapa.pl", systemImage: "arrow.up.right.square")
-                        .font(.caption.weight(.medium))
-                }
-                Spacer()
-                if !isLoading, !failed, quote != nil {
-                    Button("Odśwież", systemImage: "arrow.clockwise") { retry += 1 }
-                        .font(.caption.weight(.medium))
-                }
+            Link(destination: quote?.sourceURL ?? URL(string: "https://paliwomapa.pl")!) {
+                Label("PaliwoMapa.pl", systemImage: "arrow.up.right.square")
+                    .font(.footnote.weight(.semibold))
             }
         }
-        .padding(14)
-        .background(Color.accentColor.opacity(0.055), in: RoundedRectangle(cornerRadius: 16))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(Color.accentColor.opacity(0.12), lineWidth: 1)
-        }
+        .astraCard()
         .task(id: refreshKey) {
             quote = nil
             failed = false
@@ -83,42 +63,34 @@ struct PlaceFuelPricesSection: View {
 
     private func status(_ text: String, symbol: String) -> some View {
         Label(text, systemImage: symbol)
-            .font(.caption)
+            .font(.subheadline)
             .foregroundStyle(Color.naviTextSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 
     private func priceTile(_ fuel: StationFuel, price: StationFuelPrice?) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 5) {
             Text(fuel.title)
-                .font(.caption.weight(.semibold))
+                .font(.footnote.weight(.semibold))
                 .foregroundStyle(Color.naviTextSecondary)
+            Text(price?.amount.formatted(.number.locale(PolishRegionalFormat.locale).precision(.fractionLength(2))) ?? "—")
+                .font(.system(.title2, design: .rounded, weight: .bold))
+                .monospacedDigit()
+                .foregroundStyle(price == nil ? Color.naviTextInactive : Color.naviTextPrimary)
             if let price {
-                Text(price.amount.formatted(.number.locale(Locale(identifier: "pl_PL")).precision(.fractionLength(2))))
-                    .font(.title3.weight(.bold))
-                    .monospacedDigit()
-                    .foregroundStyle(Color.naviTextPrimary)
-                if let date = price.reportedAt {
-                    Text(date.formatted(.dateTime.day().month().year().locale(Locale(identifier: "pl_PL"))))
-                        .font(.caption2)
-                        .foregroundStyle(Color.naviTextSecondary)
-                }
-                Label(price.isRecent ? "Ostatnie 5 dni" : price.reportedAt == nil ? "Brak daty" : "Starsza cena",
-                      systemImage: price.isRecent ? "checkmark.circle" : "clock")
-                    .font(.caption2)
-                    .foregroundStyle(price.isRecent ? Color.naviTextSecondary : Color(naviHex: NaviAstraColorPalette.warning))
+                Label(price.reportedAt?.formatted(.dateTime.day().month().year().locale(PolishRegionalFormat.locale)) ?? "Brak daty",
+                      systemImage: price.isRecent ? "checkmark.circle.fill" : "clock")
+                    .font(.caption)
+                    .foregroundStyle(price.isRecent ? Color.astraSuccess : Color.astraWarning)
+                    .accessibilityValue(price.isRecent ? "Ostatnie 5 dni" : "Starsza cena")
             } else {
-                Text("—")
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(Color.naviTextSecondary)
-                Text("Brak ceny")
-                    .font(.caption2)
-                    .foregroundStyle(Color.naviTextSecondary)
+                Text("Brak ceny").font(.caption).foregroundStyle(Color.naviTextSecondary)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(10)
-        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
+        .padding(12)
+        .background(Color.accentColor.opacity(0.07),
+                    in: RoundedRectangle(cornerRadius: AstraGlass.Radius.small, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }

@@ -125,16 +125,6 @@ extension ContentView {
         quickETAEstimates = estimates
     }
 
-    func quickETAKilometers(_ meters: Double?) -> String {
-        guard let meters, meters.isFinite, meters >= 0 else { return "— km" }
-        let formatter = NumberFormatter()
-        formatter.locale = Locale(identifier: "pl_PL")
-        formatter.minimumFractionDigits = 1
-        formatter.maximumFractionDigits = 1
-        let kilometers = formatter.string(from: NSNumber(value: meters / 1_000)) ?? "—"
-        return "\(kilometers) km"
-    }
-
     var recentDestinations: [Destination] {
         var destinations: [Destination] = []
         for trip in placeStore.trips {
@@ -146,19 +136,8 @@ extension ContentView {
     }
 
     func metric(value: String, caption: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value)
-                .font(.system(size: 21, weight: .bold, design: .rounded).monospacedDigit())
-                .foregroundStyle(Color.naviTextPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            Text(caption)
-                .font(.caption2.weight(.semibold))
-                .tracking(0.6)
-                .foregroundStyle(Color.naviTextSecondary)
-                .lineLimit(1)
-        }
-        .fixedSize(horizontal: false, vertical: true)
+        AstraMetric(value: value, caption: caption)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder
@@ -284,10 +263,7 @@ extension ContentView {
            MapDisplayPriorityEngine.canPresentRouteAlerts(navigationStore.state) {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 if context.date < (navigationStore.state.roadZoneNoticeExpiresAt ?? .distantPast) {
-                    Label(zone.title, systemImage: "signpost.right.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(12)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 15))
+                    AstraNotice(zone.title, symbol: "signpost.right.fill", tint: .astraInfo)
                 } else {
                     upcomingRoadSafetyBanner
                 }
@@ -308,8 +284,8 @@ extension ContentView {
                 distance: remainingDistance,
                 details: [alert.type.isEnforcement ? "Kontrola drogowa" :
                     (alert.type.isTrafficSign ? "Znak drogowy na trasie" : "Zmiana limitu prędkości")],
-                tint: Color(naviHex: NaviAstraColorPalette.warning),
-                cornerRadius: 15,
+                tint: .astraWarning,
+                cornerRadius: AstraGlass.Radius.tile,
                 symbol: roadAlertSymbol(alert))
                 .id("\(navigationStore.state.route?.id.uuidString ?? "no-route")-\(alert.id)")
         } else if let message = navigationStore.state.speedLimitMessage,
@@ -339,60 +315,54 @@ extension ContentView {
 
     @ViewBuilder
     private func roadAlertSymbol(_ alert: RoadSafetyAlert) -> some View {
+        // Znaki zachowują wygląd z drogi; pozostałe ostrzeżenia korzystają z soczewek interfejsu.
         switch alert.type {
         case .stopSign:
             Text("STOP")
-                .font(.system(size: 9, weight: .black, design: .rounded))
+                .font(.system(size: 10, weight: .black))
                 .foregroundStyle(.white)
-                .frame(width: 38, height: 38)
+                .frame(width: 42, height: 42)
                 .background(Color(naviHex: NaviAstraColorPalette.roadSignRed), in: RoadStopSignShape())
                 .overlay(RoadStopSignShape().stroke(.white, lineWidth: 1.5).padding(3))
         case .speedLimitSign:
             Text(alert.signCode?.hasSuffix("B-34") == true
                  ? "KONIEC" : (alert.speedLimitKph.map(String.init) ?? "?"))
-                .font(.system(size: alert.speedLimitKph == nil ? 9 : 13, weight: .bold, design: .rounded))
-                .foregroundStyle(Color(naviHex: NaviAstraColorPalette.roadSignRed))
-                .frame(width: 38, height: 38)
+                .font(.system(size: alert.speedLimitKph == nil ? 9 : 15, weight: .bold))
+                .foregroundStyle(.black)
+                .frame(width: 42, height: 42)
                 .background(.white, in: Circle())
-                .overlay(Circle().strokeBorder(Color(naviHex: NaviAstraColorPalette.roadSignRed), lineWidth: 3))
+                .overlay(Circle().strokeBorder(Color(naviHex: NaviAstraColorPalette.roadSignRed), lineWidth: 4))
         default:
-            Image(systemName: alert.type.symbolName)
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 36, height: 36)
-                .background(
-                    Color(naviHex: NaviAstraColorPalette.warning),
-                    in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            AstraIconTile(symbol: alert.type.symbolName, tint: .astraWarning, size: 42, filled: true)
         }
     }
 
     func errorNotice(_ message: String) -> some View {
-        HStack(spacing: 9) {
-            Image(systemName: "exclamationmark.circle.fill")
-                .foregroundStyle(Color(naviHex: NaviAstraColorPalette.warning))
+        HStack(spacing: 11) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(Color.astraWarning)
+                .accessibilityHidden(true)
             Text(message)
-                .font(.footnote.weight(.medium))
-                .lineLimit(2)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Color.naviTextPrimary)
+                .lineLimit(3)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 10)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(Color(naviHex: NaviAstraColorPalette.warning).opacity(0.15)))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .astraPanel(radius: AstraGlass.Radius.tile)
+        .accessibilityElement(children: .combine)
     }
 
     func circleSurface<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         content()
             .frame(width: 48, height: 48)
-            .modifier(NavigationGlassSurface(radius: 24, interactive: true))
+            .contentShape(Circle())
+            .astraGlass(Circle(), interactive: true)
     }
 
     func sectionHeading(_ title: String) -> some View {
-        Text(title.uppercased())
-            .font(.caption.weight(.semibold))
-            .tracking(0.7)
-            .foregroundStyle(Color.naviTextSecondary)
-            .padding(.top, 3)
+        AstraSectionHeader(title)
     }
 
     func presentSearch() {
@@ -436,7 +406,7 @@ extension ContentView {
         if places.count == 1, let place = places.first {
             presentMapPlace(place)
         } else {
-            withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+            withAnimation(AstraGlass.spring) {
                 selectedMapPlaceDetent = .medium
                 placeStore.selectedMapPlaces = places
             }
@@ -458,7 +428,7 @@ extension ContentView {
         selected.requiresRouteEstimate = true
         selected.travelEstimateStatus = canRequestETA ? .calculating : .unavailable
 
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+        withAnimation(AstraGlass.spring) {
             selectedMapPlaceDetent = .medium
             placeStore.selectedMapPlaces = [selected]
         }
@@ -665,8 +635,8 @@ extension ContentView {
     }
 
     func arrivalTime(_ seconds: TimeInterval) -> String {
-        (navigationStore.state.estimatedArrival ?? Date().addingTimeInterval(max(0, seconds)))
-            .formatted(date: .omitted, time: .shortened)
+        PolishRegionalFormat.time(
+            navigationStore.state.estimatedArrival ?? Date().addingTimeInterval(max(0, seconds)))
     }
 
     func timeAllowingZero(_ seconds: TimeInterval) -> String {

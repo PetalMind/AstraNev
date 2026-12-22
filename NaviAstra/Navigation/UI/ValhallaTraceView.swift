@@ -34,10 +34,11 @@ struct ValhallaTraceView: View {
 
     var body: some View {
         Form {
-            Section("Ślad do analizy") {
+            AstraFormSection("Ślad do analizy", symbol: "point.topleft.down.to.point.bottomright.curvepath",
+                             footer: "Po wybraniu analizy punkty śladu są wysyłane do wybranego serwera tras. Dopasowanie jest interpretacją punktów przez jego sieć dróg. Nie zastępuje pomiaru GPS. Analiza śladu nie stosuje obszarów omijanych ani przyszłej godziny podróży.") {
                 Button("Importuj GPX", systemImage: "square.and.arrow.down") { showsImporter = true }
                 if !traceTrips.isEmpty {
-                    Menu("Wybierz przejazd z historii") {
+                    Menu("Wybierz przejazd z historii", systemImage: "clock.arrow.circlepath") {
                         ForEach(traceTrips) { trip in
                             Button("\(trip.destination.name) · \(TripHistoryFormat.date(trip.startedAt))") {
                                 use(trip.valhallaTraceSegments, name: trip.destination.name)
@@ -52,25 +53,24 @@ struct ValhallaTraceView: View {
                     Text("Rower").tag(TransportMode.bicycle)
                 }
                 if !segments.isEmpty {
-                    Text("\(sourceName) · \(pointCount) punktów · \(segments.count) części")
-                        .font(.caption)
+                    AstraRow(sourceName, subtitle: "Punkty: \(pointCount) · części: \(segments.count)",
+                             symbol: "checkmark", tint: .astraSuccess) { EmptyView() }
                     if segments.contains(where: { $0.count > 1_000 }) {
-                        Text("Długie części są próbkowane do 1000 punktów dla serwera. Oryginalny zapis pozostaje zachowany.")
-                            .font(.caption).foregroundStyle(.secondary)
+                        AstraFootnote("Długie części są próbkowane do 1000 punktów dla serwera. Oryginalny zapis pozostaje zachowany.")
                     }
                     Button("Dopasuj do dróg i pobierz instrukcje", systemImage: "point.topleft.down.curvedto.point.bottomright.up") { match() }
                     Button("Pobierz profil wysokości śladu", systemImage: "mountain.2") { loadHeights() }
                 }
-                Text("Po wybraniu analizy punkty śladu są wysyłane do wybranego serwera tras. Dopasowanie jest interpretacją punktów przez jego sieć dróg. Nie zastępuje pomiaru GPS. Analiza śladu nie stosuje obszarów omijanych ani przyszłej godziny podróży.")
-                    .font(.caption).foregroundStyle(.secondary)
             }.disabled(busy)
-            if busy { ProgressView("Analiza śladu…") }
-            if let error { Text(error).foregroundStyle(.orange) }
+            if busy { AstraFormSection { AstraLoadingRow(title: "Analiza śladu…") } }
+            if let error { AstraFormSection { AstraFootnote(error, tint: .astraWarning) } }
             if !segments.isEmpty {
-                Section("Przebieg śladu") { traceMap }
+                AstraFormSection("Przebieg śladu", symbol: "map") {
+                    traceMap.listRowInsets(EdgeInsets())
+                }
             }
             if !routes.isEmpty {
-                Section("Dopasowane odcinki") {
+                AstraFormSection("Dopasowane odcinki", symbol: "road.lanes") {
                     Button("Eksportuj dopasowany GPX", systemImage: "square.and.arrow.up") { showsExporter = true }
                     ForEach(routes) { route in
                         DisclosureGroup("\(TripHistoryFormat.distance(route.distance)) · szacowany czas \(TripHistoryFormat.duration(route.expectedTravelTime))") {
@@ -86,18 +86,24 @@ struct ValhallaTraceView: View {
                 }
             }
             if !elevations.isEmpty {
-                Section("Profil wysokości terenu") {
+                AstraFormSection("Profil wysokości terenu", symbol: "mountain.2.fill",
+                                 footer: "Profil dotyczy terenu. Luki w śladzie lub danych wysokości nie są łączone; mosty i tunele mogą mieć inny przebieg wysokości.") {
                     if elevationChartPoints.count > 1 {
                         Chart(elevationChartPoints) { point in
                             LineMark(x: .value("Dystans (km)", point.distance / 1000),
                                      y: .value("Wysokość (m)", point.height), series: .value("Część", point.part))
-                        }.chartYAxisLabel("m n.p.m.").chartXAxisLabel("km").frame(height: 200)
-                    } else { Text("Serwer nie udostępnił wystarczającej liczby próbek wysokości.") }
-                    Text("Profil dotyczy terenu. Luki w śladzie lub danych wysokości nie są łączone; mosty i tunele mogą mieć inny przebieg wysokości.")
-                        .font(.caption).foregroundStyle(.secondary)
+                                .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                        }
+                        .chartYAxisLabel("m n.p.m.").chartXAxisLabel("km")
+                        .frame(height: 200)
+                        .padding(.vertical, 8)
+                        .accessibilityLabel("Profil wysokości śladu")
+                    } else { AstraFootnote("Serwer nie udostępnił wystarczającej liczby próbek wysokości.") }
                 }
             }
         }
+        .formStyle(.grouped)
+        .astraScreen()
         .navigationTitle("Analiza śladu GPS")
         .environment(\.locale, TripHistoryFormat.locale)
         .onAppear { if segments.isEmpty && !initialTrace.isEmpty {
@@ -134,17 +140,30 @@ struct ValhallaTraceView: View {
     private var traceMap: some View {
         Map {
             ForEach(segments.indices, id: \.self) { index in
-                MapPolyline(coordinates: segments[index].map(\.cl)).stroke(.gray.opacity(0.6), lineWidth: 3)
+                MapPolyline(coordinates: segments[index].map(\.cl)).stroke(Color.astraLocation.opacity(0.65), lineWidth: 3)
             }
             ForEach(routes) { route in
-                MapPolyline(coordinates: route.coordinates.map(\.cl)).stroke(Color.accentColor, lineWidth: 4)
+                MapPolyline(coordinates: route.coordinates.map(\.cl)).stroke(Color.accentColor, lineWidth: 5)
             }
         }
         .mapControls { MapCompass(); MapScaleView() }
-        .frame(height: 350)
+        .frame(height: 360)
         .overlay(alignment: .bottomLeading) {
-            Text("Szary: GPS · Kolor: dopasowane drogi")
-                .font(.caption2).padding(6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8)).padding(8)
+            HStack(spacing: 12) {
+                legend("Ślad GPS", color: .astraLocation)
+                legend("Dopasowane drogi", color: .accentColor)
+            }
+            .font(.caption.weight(.semibold))
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .astraGlass(Capsule())
+            .padding(10)
+        }
+    }
+
+    private func legend(_ title: String, color: Color) -> some View {
+        HStack(spacing: 6) {
+            Capsule().fill(color).frame(width: 14, height: 4)
+            Text(title)
         }
     }
 

@@ -14,56 +14,122 @@ struct RoadReportEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Nowe zgłoszenie") {
-                    Picker("Rodzaj", selection: $kind) {
-                        ForEach(RoadReportKind.allCases) { kind in Label(kind.title, systemImage: kind.symbol).tag(kind) }
-                    }
-                    Text("Punkt zgłoszenia to Twoja bieżąca pozycja GPS. Zgłoszenie jest niepotwierdzone i wygaśnie po 30 minutach.")
+            ScrollView {
+                VStack(alignment: .leading, spacing: AstraGlass.Space.section) {
+                    kindPicker
                     if coordinate == nil {
-                        Label("Czekam na świeżą, dokładną pozycję GPS.", systemImage: "location.slash")
+                        AstraNotice("Czekam na świeżą, dokładną pozycję GPS.",
+                                    symbol: "location.slash.fill", tint: .astraWarning)
                     }
-                    Button("Zapisz tylko na tym urządzeniu") { save(shared: false) }
-                        .disabled(coordinate == nil || saving)
-                    if SharedRoadReportsClient.endpoint != nil {
-                        Button("Udostępnij zgłoszenie innym") { save(shared: true) }
-                            .disabled(coordinate == nil || saving)
-                        Text("Udostępnisz rodzaj zdarzenia, przybliżony punkt (około 100 m) i czas. Nie wysyłamy historii trasy, danych konta ani identyfikatora urządzenia.")
-                            .font(.caption)
-                    } else {
-                        Text("Wspólne zgłoszenia nie są skonfigurowane. Lokalny zapis jest widoczny wyłącznie na tym urządzeniu.")
-                            .font(.caption)
+                    if let errorMessage {
+                        AstraNotice(errorMessage, symbol: "exclamationmark.triangle.fill", tint: .astraDanger)
                     }
-                    Text("Usunięcie lokalnego zapisu nie usuwa udostępnionego wpisu. Wspólny wpis wygaśnie po 30 minutach.")
-                        .font(.caption)
-                    Text("Zgłoszenie korka jest obserwacją użytkownika, a nie pomiarem prędkości. Nie zmienia czasu przejazdu ani automatycznie trasy.")
-                        .font(.caption)
-                    if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
+                    actions
+                    information
+                    localReports
                 }
-                Section("Moje zgłoszenia lokalne") {
-                    TimelineView(.periodic(from: .now, by: 30)) { context in
-                        let reports = store.reports.filter { $0.expiresAt > context.date }
-                        if reports.isEmpty { Text("Brak aktywnych zgłoszeń") }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 32)
+                .astraReadableColumn()
+            }
+            .astraScreen(tint: .astraWarning)
+            .environment(\.locale, PolishRegionalFormat.locale)
+            .navigationTitle("Zgłoś zdarzenie")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Zamknij", systemImage: "xmark") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private var kindPicker: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 148), spacing: 10)], spacing: 10) {
+            ForEach(RoadReportKind.allCases) { option in
+                let isSelected = option == kind
+                Button { withAnimation(AstraGlass.snappy) { kind = option } } label: {
+                    VStack(alignment: .leading, spacing: 12) {
+                        AstraIconTile(symbol: option.symbol, tint: .astraWarning, size: 44, filled: isSelected)
+                        Text(option.title)
+                            .font(.headline)
+                            .foregroundStyle(Color.naviTextPrimary)
+                            .multilineTextAlignment(.leading)
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, minHeight: 116, alignment: .topLeading)
+                    .astraPlate(radius: AstraGlass.Radius.card, tint: isSelected ? .astraWarning : nil,
+                                selected: isSelected)
+                }
+                .buttonStyle(.astraPress)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Rodzaj zdarzenia")
+        .sensoryFeedback(.selection, trigger: kind)
+    }
+
+    private var actions: some View {
+        VStack(spacing: 10) {
+            if SharedRoadReportsClient.endpoint != nil {
+                AstraActionButton("Udostępnij zgłoszenie innym", symbol: "person.2.wave.2.fill", busy: saving) {
+                    save(shared: true)
+                }
+                AstraActionButton("Zapisz tylko na tym urządzeniu", symbol: "iphone", kind: .secondary, busy: saving) {
+                    save(shared: false)
+                }
+            } else {
+                AstraActionButton("Zapisz tylko na tym urządzeniu", symbol: "checkmark", busy: saving) {
+                    save(shared: false)
+                }
+            }
+        }
+        .disabled(coordinate == nil || saving)
+    }
+
+    private var information: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Punkt zgłoszenia to Twoja bieżąca pozycja GPS. Zgłoszenie jest niepotwierdzone i wygaśnie po 30 minutach.")
+            Text(SharedRoadReportsClient.endpoint != nil
+                 ? "Udostępnisz rodzaj zdarzenia, przybliżony punkt (około 100 m) i czas. Nie wysyłamy historii trasy, danych konta ani identyfikatora urządzenia."
+                 : "Wspólne zgłoszenia nie są skonfigurowane. Lokalny zapis jest widoczny wyłącznie na tym urządzeniu.")
+            Text("Usunięcie lokalnego zapisu nie usuwa udostępnionego wpisu. Wspólny wpis wygaśnie po 30 minutach.")
+            Text("Zgłoszenie korka jest obserwacją użytkownika, a nie pomiarem prędkości. Nie zmienia czasu przejazdu ani automatycznie trasy.")
+        }
+        .font(.footnote)
+        .foregroundStyle(Color.naviTextSecondary)
+        .fixedSize(horizontal: false, vertical: true)
+        .astraCard()
+    }
+
+    private var localReports: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            AstraSectionHeader("Moje zgłoszenia lokalne")
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                let reports = store.reports.filter { $0.expiresAt > context.date }
+                if reports.isEmpty {
+                    Text("Brak aktywnych zgłoszeń")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.naviTextSecondary)
+                } else {
+                    VStack(spacing: 0) {
                         ForEach(reports) { report in
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    Label(report.kind.title, systemImage: report.kind.symbol)
-                                    Text("Wygasa o " + report.expiresAt.formatted(.dateTime.locale(Locale(identifier: "pl_PL")).hour().minute()))
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Button("Usuń lokalnie", role: .destructive) {
+                            AstraRow(report.kind.title,
+                                     subtitle: "Wygasa o \(PolishRegionalFormat.time(report.expiresAt))",
+                                     symbol: report.kind.symbol, tint: .astraWarning) {
+                                AstraIconButton("Usuń lokalnie", symbol: "trash", tint: .astraDanger, size: 38) {
                                     do { try store.remove(report.id); onChange() }
                                     catch { self.errorMessage = RoadReportError.storage.errorDescription }
                                 }
                             }
+                            .padding(.vertical, 8)
+                            if report.id != reports.last?.id { AstraRowDivider() }
                         }
                     }
+                    .padding(.horizontal, 14)
+                    .astraPlate(radius: AstraGlass.Radius.card)
                 }
             }
-            .environment(\.locale, Locale(identifier: "pl_PL"))
-            .navigationTitle("Zgłoś zdarzenie")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Zamknij") { dismiss() } } }
         }
     }
 

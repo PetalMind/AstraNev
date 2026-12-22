@@ -1,12 +1,12 @@
 # Paleta barw NaviAstra — Slate & Signal
 
-Dokument opisuje semantyczny system kolorów aplikacji oraz kartografię MapLibre. Wartości pochodzą ze wspólnych tokenów i odpowiadają stanowi kodu na 30 września 2026 r.
+Dokument opisuje semantyczny system kolorów aplikacji oraz kartografię MapLibre. Wartości pochodzą ze wspólnych tokenów i odpowiadają stanowi kodu na 22 grudnia 2026 r.
 
 ## Zasady systemu
 
 - **Mapa jest neutralna.** Niska saturacja i różnice jasności budują obraz bazowy; kolor sygnalizuje trasę, wybraną rzecz albo stan.
 - **Kolor ma stałe znaczenie.** Fiolet oznacza markę i wybór, niebieski trasę i płynny ruch, cyan bieżącą pozycję, a żółty, pomarańczowy i czerwony spowolnienia lub alerty. Zielony oznacza sukces.
-- **Hierarchia trasy zależy od trybu mapy.** W dzień aktywna trasa jest ciemniejsza od białych dróg. W nocy trasa jest jaśniejsza od przygaszonych dróg. Podczas prowadzenia główne drogi MapLibre dodatkowo ciemnieją.
+- **Hierarchia trasy zależy od trybu mapy.** W dzień aktywna trasa jest ciemniejsza od dróg. W nocy trasa jest jaśniejsza od przygaszonych dróg. Podczas prowadzenia główne drogi MapLibre w nocy dodatkowo ciemnieją.
 - **Kolor nie jest jedynym nośnikiem informacji.** Wykorzystujemy także szerokość i wzór linii, obrys, ikonę, kształt markera i osobne badge'e.
 - **Kolor linii transportowej opisuje przewoźnika.** Opóźnienie lub punktualność jest oddzielnym stanem i badge'em.
 
@@ -18,7 +18,8 @@ Główne tokeny znajdują się w `NaviAstra/App/ColorPalette.swift`, a systemowy
 | --- | --- | --- | --- |
 | Marka, CTA i zaznaczenie | `#8B2FE0` | `#C08BFF` | AccentColor, główne akcje, wybrany POI i aktywne zaznaczenie. |
 | Aktywna trasa — domyślny przebieg | `#1E5FE0` | `#5AA2FF` | Jedyny mocny niebieski przebiegu trasy; ma kontrastowy obrys. Odcinki transportu publicznego zachowują kolor przewoźnika. |
-| Trasa alternatywna | `#8592A0` | `#5D6B78` | Cieńsza, przygaszona linia; w podglądzie dodatkowo przerywana. |
+| Trasa alternatywna w podglądzie | `#6C8CD9` | `#4F74B8` | Cieńsza, ciągła linia w spokojniejszym błękicie, z białym lub ciemnym obrysem. |
+| Element neutralny i dalszy odcinek | `#8592A0` | `#5D6B78` | Odcinki po następnym przystanku, tory i granice. |
 | Bieżąca pozycja | `#00B8D9` | `#22D3EE` | Wyłącznie „ja”; biały pierścień, ciemny zewnętrzny obrys/cień. |
 | Dokładność GPS | ten sam cyan co pozycja | ten sam cyan co pozycja | Halo z kryciem 15%. |
 | Trasa piesza | `#3F4E5C` | `#B5C2CD` | Linia kropkowana/przerywana; odróżnia się też kształtem kreski. |
@@ -48,28 +49,33 @@ Incydenty używają wspólnych tokenów `Warning` i `Danger`; nie utrzymujemy os
 
 | Element | Dzień | Noc |
 | --- | --- | --- |
-| HUD aktywnej nawigacji i AR | `#0B121B` | `#0B121B` |
-| Panel eksploracji / wyboru POI | Szkło z białym tintem ok. 88% | Szkło z tintem `#0B121B` ok. 80% |
+| Kontrolka nad mapą (`astraGlass`) | Liquid Glass bez odcienia | Liquid Glass bez odcienia |
+| Panel z krytyczną treścią (`astraPanel`) | Liquid Glass z bielą, domyślnie 45% | Liquid Glass z `#0B121B`, domyślnie 45% |
+| Płytka treści (`astraPlate`, `astraCard`) | Biel 55% | Biel 7,5% |
+| Tło pełnego ekranu (`astraCanvas`) | `#EDF0F6` | `#090E16` |
+| Zamiennik szkła przy ograniczeniu przezroczystości | `#FFFFFF` | `#131B26` |
+| Treść na kolorze akcentu (`astraOnAccent`) | `#FFFFFF` | `#1B0B30` |
 | Tekst główny | `#141B22` | `#F2F5F8` |
 | Tekst drugorzędny | `#5B6875` | `#9AA8B5` |
 | Element nieaktywny | `#B7C0C8` | `#4A5866` |
 
-Panel manewru, ETA, odległość i nazwa ulicy mają stabilne, nieprzezroczyste tło. Materiał/szkło służy wyszukiwarce, chipom i kontrolkom mapy, których czytelność nie przenosi krytycznej informacji. Przy ograniczeniu przezroczystości szkło przechodzi na nieprzezroczystą powierzchnię. W trybie eksploracji panele używają materiału; ciemny HUD jest charakterystyczny dla aktywnej nawigacji i AR.
+Szkło jest warstwą pływającą nad mapą, a płytki leżą na nim lub na tle ekranu; szkła nie nakłada się na szkło. Panele z krytyczną treścią (manewr, ETA, odległość) mają gęstszy odcień dobierany parametrem `density`. Przy ograniczeniu przezroczystości lub zwiększonym kontraście szkło i płytki przechodzą na nieprzezroczystą powierzchnię z wyraźną krawędzią. Pełny opis systemu: [Astra Glass](ASTRA_GLASS.md).
 
 ## Baza kartograficzna MapLibre
 
 | Warstwa | Dzień | Noc |
 | --- | --- | --- |
-| Tło | `#EEF1F3` | `#0E1620` |
-| Zabudowa i budynki | `#E2E7EA` | `#1A2531` |
-| Parki i podstawowe pokrycie zielenią | `#D3E6D0` | `#1B3630` |
+| Tło | `#F3F2EF` | `#171C24` |
+| Budynki bez znanego przeznaczenia | sześć jasnych, neutralnych odcieni od `#D8DFE3` do `#EDEAE4` | sześć ciemnych odcieni od `#26333F` do `#302F36` |
+| Parki | `#CFE6C3` | `#253D32` |
 | Woda | `#BFD9DE` | `#223A46` |
-| Drogi lokalne | `#FFFFFF` | `#26343F` |
-| Drogi główne — eksploracja | `#FFFFFF` z obrysem `#C3CCD2` | `#3A4B58` |
-| Drogi główne — aktywna nawigacja | `#FFFFFF` z obrysem `#C3CCD2` | `#2F3D49` |
-| Etykiety | `#2B3640` | `#C5D0D8` |
+| Drogi lokalne z daleka | `#FFFFFF` z obrysem `#D8D5CF` | `#36414D` z obrysem `#0F1319` |
+| Drogi główne z daleka — eksploracja | `#FFE9AE` z obrysem `#E3CD94` | `#5A6979` |
+| Drogi główne — aktywna nawigacja | jak w eksploracji | `#4C5B6B` |
+| Asfalt z bliska | `#D5DAE1` z obrysem `#BDC2C9` | `#3A4552`; szczegółowe jezdnie z obrysem `#4C5763` |
+| Etykiety | `#35414C` | `#D8E0E8` |
 
-Podczas aktywnej nawigacji MapLibre przyciemnia drogi bazowe i ich etykiety, aby aktywna trasa pozostała najczytelniejsza. W eksploracji zachowuje jaśniejsze drogi główne. Dekoracyjne wzory lasu i fal wody dodają teksturę, ale nie wprowadzają nowego kodu znaczeniowego.
+Między zoomem 15,4 a 16,6 drogi przechodzą z koloru klasy w kolor asfaltu, na którym widać białe oznakowanie. W nocy drogi główne pozostają jaśniejsze od lokalnych także z bliska. Szerokość dróg rośnie z powiększeniem. Podczas prowadzenia przecznice mają pełne krycie, a nazwy mniejszych ulic 75%. Linia aktywnej trasy rośnie razem z drogą i nie ma białej smugi pośrodku; biały wzór zachowuje tylko trasa rowerowa. Dekoracyjne wzory lasu i fal wody dodają teksturę, ale nie wprowadzają nowego kodu znaczeniowego.
 
 ### Łagodniejsza prezentacja wód na iOS — 14 października 2026 r.
 
@@ -80,7 +86,8 @@ Jedna tekstura krótkich, jasnych refleksów pojawia się płynnie między zoome
 ## Źródła w kodzie
 
 - `NaviAstra/App/ColorPalette.swift` i `NaviAstra/Assets.xcassets/AccentColor.colorset/Contents.json` — tokeny i akcent marki.
-- `NaviAstra/App/UI/NavigationChrome.swift` — szkło, stabilna powierzchnia manewru i HUD.
+- `NaviAstra/App/UI/Glass/AstraGlass.swift` — szkło, panele, płytki i tło ekranów.
+- `NaviAstra/App/UI/NavigationChrome.swift`, `NaviAstra/Navigation/UI/ManeuverLens.swift` — panel prowadzenia i soczewka manewru.
 - `NaviAstra/Maps/MapLibreStyle.swift` — kolorystyka bazowej mapy i jej uspokojenie podczas prowadzenia.
 - `NaviAstra/Maps/iOS/RouteLayerRenderer.swift`, `NaviAstra/Maps/MapLibreView.swift` — kolor, grubość, obrysy i wzory tras.
 - `NaviAstra/Traffic/TrafficProvider.swift` i `NaviAstra/Traffic/RouteTrafficMonitor.swift` — kolory ruchu, alerty i zamknięcia.

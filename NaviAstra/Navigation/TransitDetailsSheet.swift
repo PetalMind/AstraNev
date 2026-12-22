@@ -39,12 +39,9 @@ struct TransitDetailsSheet: View {
                     }
                 }
                 .padding(18)
-                .frame(maxWidth: 620, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .center)
+                .astraReadableColumn()
             }
-#if os(iOS)
-            .background(Color(uiColor: .systemGroupedBackground))
-#endif
+            .astraSheet()
             .navigationTitle(title)
 #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -52,7 +49,7 @@ struct TransitDetailsSheet: View {
             .toolbar {
 #if os(iOS)
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Zamknij") { dismiss() }
+                    Button("Zamknij", systemImage: "xmark") { dismiss() }
                 }
 #else
                 ToolbarItem(placement: .primaryAction) {
@@ -71,10 +68,7 @@ struct TransitDetailsSheet: View {
         }
     }
 
-    private var contentSpacing: CGFloat {
-        if case .line = selection { return 14 }
-        return 18
-    }
+    private var contentSpacing: CGFloat { AstraGlass.Space.large }
 
     @ViewBuilder
     private var selectionContents: some View {
@@ -86,27 +80,42 @@ struct TransitDetailsSheet: View {
         case .departure:
             tripContents(vehicle: nil)
         case .line(let line):
-            HStack(spacing: 12) {
-                TransitLineBadge(title: line.name, color: line.colorHex)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(modeLabel(line.mode))
-                        .font(.headline)
-                    if !line.directions.isEmpty {
-                        Text(line.directions).font(.subheadline).foregroundStyle(Color.naviTextSecondary)
+            lineHeader(name: line.name, color: line.colorHex, title: modeLabel(line.mode),
+                       subtitle: line.directions, mode: line.mode)
+            VStack(alignment: .leading, spacing: 14) {
+                AstraSectionHeader("Przystanki na trasie", subtitle: "\(line.stops.count)")
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(line.stops.indices, id: \.self) { index in
+                        TransitStopTrackRow(name: line.stops[index].name, color: transitColor(line.colorHex),
+                                            isLast: index == line.stops.count - 1) { EmptyView() }
                     }
                 }
             }
-            Text("Przystanki na trasie").font(.headline).accessibilityAddTraits(.isHeader)
-            ForEach(line.stops.indices, id: \.self) { index in
-                let stop = line.stops[index]
-                HStack(spacing: 12) {
-                    Text("\(index + 1)").font(.caption.monospacedDigit().weight(.semibold))
-                        .foregroundStyle(Color.naviTextSecondary).frame(width: 24)
-                    Text(stop.name).font(.subheadline)
-                    Spacer()
+            .astraCard()
+        }
+    }
+
+    private func lineHeader(name: String, color: UInt32, title: String, subtitle: String, mode: String) -> some View {
+        HStack(spacing: 14) {
+            AstraLineBadge(line: name, color: transitColor(color), symbol: modeSymbol(mode), large: true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.title3.weight(.bold))
+                if !subtitle.isEmpty {
+                    Text(subtitle).font(.subheadline).foregroundStyle(Color.naviTextSecondary)
                 }
-                .padding(.vertical, 4)
             }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func modeSymbol(_ mode: String) -> String {
+        switch modeLabel(mode) {
+        case "Pociąg": "train.side.front.car"
+        case "Metro", "Tramwaj": "tram.fill"
+        case "Prom": "ferry.fill"
+        default: "bus.fill"
         }
     }
 
@@ -155,137 +164,105 @@ struct TransitDetailsSheet: View {
 
     @ViewBuilder
     private func stopContents(_ stop: TransitStop) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(stop.name).font(.title2.weight(.bold))
+        VStack(alignment: .leading, spacing: 10) {
             if let address = stop.address, !address.isEmpty {
-                Text(address).font(.subheadline).foregroundStyle(Color.naviTextSecondary)
+                Label(address, systemImage: "mappin.and.ellipse")
+                    .font(.subheadline).foregroundStyle(Color.naviTextSecondary)
             }
             if stop.mapModes.count > 1 {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     ForEach(stop.mapModes, id: \.self) { mode in
-                        Label(mode.title, systemImage: mode.symbolName)
-                            .font(.caption.weight(.medium))
+                        AstraBadge(title: mode.title, symbol: mode.symbolName)
                     }
                 }
-                .foregroundStyle(Color.naviTextSecondary)
             }
         }
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Odjazdy").font(.headline).accessibilityAddTraits(.isHeader)
-                Spacer()
-                if isLoading { ProgressView().controlSize(.small) }
-            }
-            if departures.isEmpty, !isLoading {
-                Text("Brak kolejnych odjazdów w opublikowanym rozkładzie.")
-                    .font(.subheadline).foregroundStyle(Color.naviTextSecondary).padding(.vertical, 8)
-            }
-            ForEach(departures) { departure in
-                Button { onSelectDeparture(departure) } label: {
-                    TransitDepartureRow(departure: departure)
-                }
-                .buttonStyle(.plain)
-            }
+        ForEach(Array(alerts.enumerated()), id: \.offset) { _, detail in alertCard(detail) }
+        AstraSectionHeader("Odjazdy", subtitle: isLoading ? nil
+                           : departures.contains(where: \.hasRealtime) ? "Czasy z aktualizacji na żywo"
+                           : "Brak danych na żywo · pokazano rozkład") {
+            if isLoading { ProgressView() }
         }
-        if !alerts.isEmpty {
-            ForEach(Array(alerts.enumerated()), id: \.offset) { _, detail in alertCard(detail) }
-        } else if !isLoading {
-            Label(departures.contains(where: \.hasRealtime)
-                  ? "Czasy z aktualizacji na żywo"
-                  : "Brak danych na żywo · pokazano rozkład",
-                  systemImage: departures.contains(where: \.hasRealtime) ? "dot.radiowaves.left.and.right" : "clock")
-                .font(.footnote).foregroundStyle(Color.naviTextSecondary)
+        if departures.isEmpty, !isLoading {
+            AstraEmptyState("Brak odjazdów", message: "Brak kolejnych odjazdów w opublikowanym rozkładzie.",
+                            symbol: "clock")
+                .astraPlate(radius: AstraGlass.Radius.card)
+        }
+        ForEach(departures) { departure in
+            Button { onSelectDeparture(departure) } label: {
+                TransitDepartureRow(departure: departure)
+            }
+            .buttonStyle(.astraPress)
         }
     }
 
     @ViewBuilder
     private func tripContents(vehicle: TransitVehicle?) -> some View {
         if let tripDetails {
-            HStack(spacing: 12) {
-                TransitLineBadge(title: tripDetails.line, color: tripDetails.colorHex)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(tripDetails.destination.isEmpty ? "Kierunek nieznany" : tripDetails.destination)
-                        .font(.title3.weight(.semibold))
-                    Text(modeLabel(tripDetails.mode))
-                        .font(.subheadline).foregroundStyle(Color.naviTextSecondary)
+            lineHeader(name: tripDetails.line, color: tripDetails.colorHex,
+                       title: tripDetails.destination.isEmpty ? "Kierunek nieznany" : tripDetails.destination,
+                       subtitle: modeLabel(tripDetails.mode), mode: tripDetails.mode)
+            VStack(alignment: .leading, spacing: 8) {
+                if let actualVehicle = tripDetails.vehicle ?? vehicle {
+                    AstraBadge(title: "Pozycja z pojazdu · \(PolishRegionalFormat.time(actualVehicle.updatedAt))",
+                               symbol: "location.fill", tint: .astraSuccess)
+                } else {
+                    AstraBadge(title: "Dane z rozkładu", symbol: "clock", tint: .astraInfo)
                 }
-                Spacer(minLength: 0)
-            }
-            if let actualVehicle = tripDetails.vehicle ?? vehicle {
-                Label("Pozycja z pojazdu · \(PolishRegionalFormat.time(actualVehicle.updatedAt))",
-                      systemImage: "location.fill")
-                    .font(.footnote).foregroundStyle(Color.naviTextSecondary)
-            } else {
-                Label("Dane z rozkładu", systemImage: "clock")
-                    .font(.footnote).foregroundStyle(Color.naviTextSecondary)
-            }
-            if let headway = tripDetails.frequencyHeadwaySeconds {
-                Label("\(tripDetails.isFrequencyEstimate ? "Odjazdy orientacyjne" : "Kursy") co \(max(1, Int((Double(headway) / 60).rounded()))) min",
-                      systemImage: tripDetails.isFrequencyEstimate ? "clock.badge.questionmark" : "clock")
-                    .font(.footnote).foregroundStyle(Color.naviTextSecondary)
-            }
-            if vehicle != nil {
-                ForEach(tripDetails.pastStops) { stop in
-                    HStack(spacing: 9) {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.naviTextSecondary)
-                        Text(stop.name).font(.subheadline).foregroundStyle(Color.naviTextSecondary)
-                        Spacer()
-                        Text(PolishRegionalFormat.time(stop.arrival))
-                            .font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
-                    }
-                }
-            }
-            if let currentStopName = tripDetails.currentStopName {
-                HStack(spacing: 9) {
-                    Circle().fill(Color.accentColor).frame(width: 9, height: 9)
-                    Text(currentStopName).font(.subheadline.weight(.semibold))
-                    Spacer()
-                    Text(currentStopStatus).font(.caption).foregroundStyle(Color.naviTextSecondary)
-                }
-                .padding(12)
-                .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
-            }
-            VStack(spacing: 0) {
-                ForEach(Array(tripDetails.nextStops.enumerated()), id: \.element.id) { index, stop in
-                    HStack(alignment: .top, spacing: 12) {
-                        VStack(spacing: 0) {
-                            Circle().strokeBorder(index == 0 ? Color.accentColor : .secondary.opacity(0.55), lineWidth: 2)
-                                .frame(width: 10, height: 10)
-                            Rectangle().fill(Color.secondary.opacity(0.25)).frame(width: 2, height: 30)
-                        }
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(stop.name).font(.subheadline.weight(.medium))
-                            Text(PolishRegionalFormat.time(stop.arrival))
-                                .font(.caption.monospacedDigit()).foregroundStyle(Color.naviTextSecondary)
-                        }
-                        Spacer()
-                        if let delay = stop.delaySeconds, abs(delay) >= 30 {
-                            Text(delayLabel(delay)).font(.caption.weight(.semibold))
-                                .foregroundStyle(delayColor(delay))
-                        } else if stop.isSkipped {
-                            Text("pomijany").font(.caption.weight(.medium)).foregroundStyle(Color.naviTextSecondary)
-                        } else if stop.hasRealtime {
-                            Text("Na żywo").font(.caption.weight(.medium)).foregroundStyle(Color.naviTextSecondary)
-                        }
-                    }
-                    .padding(.vertical, 4)
+                if let headway = tripDetails.frequencyHeadwaySeconds {
+                    AstraBadge(title: "\(tripDetails.isFrequencyEstimate ? "Odjazdy orientacyjne" : "Kursy") co \(max(1, Int((Double(headway) / 60).rounded()))) min",
+                               symbol: tripDetails.isFrequencyEstimate ? "clock.badge.questionmark" : "clock")
                 }
             }
             if let alert = tripDetails.activeAlert { alertCard(alert) }
+            tripStops(tripDetails, showsPast: vehicle != nil)
             if isLoading { ProgressView().frame(maxWidth: .infinity).padding() }
         } else if isLoading {
-            ProgressView("Pobieram przebieg kursu…").frame(maxWidth: .infinity).padding(.top, 30)
+            AstraLoadingRow(title: "Pobieram przebieg kursu…")
         } else {
-            ContentUnavailableView("Brak szczegółów kursu", systemImage: "train.side.front.car", description: Text("Nie udało się pobrać kolejnych przystanków."))
+            AstraEmptyState("Brak szczegółów kursu", message: "Nie udało się pobrać kolejnych przystanków.",
+                            symbol: "train.side.front.car")
         }
     }
 
+    private func tripStops(_ details: TransitTripDetails, showsPast: Bool) -> some View {
+        let color = transitColor(details.colorHex)
+        return VStack(alignment: .leading, spacing: 0) {
+            if showsPast {
+                ForEach(details.pastStops) { stop in
+                    TransitStopTrackRow(name: stop.name, color: color, state: .past, isLast: false) {
+                        Text(PolishRegionalFormat.time(stop.arrival))
+                    }
+                }
+            }
+            if let currentStopName = details.currentStopName {
+                TransitStopTrackRow(name: currentStopName, color: color, state: .current,
+                                    isLast: details.nextStops.isEmpty) {
+                    Text(currentStopStatus)
+                }
+            }
+            ForEach(Array(details.nextStops.enumerated()), id: \.element.id) { index, stop in
+                TransitStopTrackRow(name: stop.name, color: color,
+                                    state: index == 0 && details.currentStopName == nil ? .current : .upcoming,
+                                    isLast: index == details.nextStops.count - 1) {
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text(PolishRegionalFormat.time(stop.arrival))
+                        if let delay = stop.delaySeconds, abs(delay) >= 30 {
+                            Text(delayLabel(delay)).fontWeight(.semibold).foregroundStyle(delayColor(delay))
+                        } else if stop.isSkipped {
+                            Text("pomijany").foregroundStyle(Color.astraDanger)
+                        } else if stop.hasRealtime {
+                            Text("Na żywo")
+                        }
+                    }
+                }
+            }
+        }
+        .astraCard()
+    }
+
     private func alertCard(_ message: String) -> some View {
-        Label(message, systemImage: "exclamationmark.triangle.fill")
-            .font(.subheadline).foregroundStyle(Color(naviHex: NaviAstraColorPalette.warning))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .background(Color(naviHex: NaviAstraColorPalette.warning).opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+        AstraNotice(message, symbol: "exclamationmark.triangle.fill", tint: .astraWarning)
     }
 
     private func loadDetails() async {
@@ -334,7 +311,7 @@ private struct TransitDepartureRow: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(departure.destination).font(.subheadline.weight(.medium)).foregroundStyle(Color.naviTextPrimary).lineLimit(1)
                     HStack(spacing: 5) {
-                        Text("rozkład \(departure.scheduledDeparture.formatted(date: .omitted, time: .shortened))")
+                        Text("rozkład \(PolishRegionalFormat.time(departure.scheduledDeparture))")
                         if departure.hasRealtime { Text("·"); Label("live", systemImage: "dot.radiowaves.left.and.right") }
                     }
                     .font(.caption).foregroundStyle(Color.naviTextSecondary).lineLimit(1)
@@ -346,7 +323,7 @@ private struct TransitDepartureRow: View {
                     if let delay = departure.delaySeconds, abs(delay) >= 30 {
                         Text(delayLabel(delay)).font(.caption2.weight(.semibold)).foregroundStyle(delayColor(delay))
                     } else {
-                        Text(departure.estimatedDeparture.formatted(date: .omitted, time: .shortened))
+                        Text(PolishRegionalFormat.time(departure.estimatedDeparture))
                             .font(.caption2.monospacedDigit()).foregroundStyle(Color.naviTextSecondary)
                     }
                 }
@@ -366,36 +343,45 @@ private struct IOSTransitDepartureContent: View {
     let now: Date
 
     var body: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
+        let accessible = dynamicTypeSize.isAccessibilitySize
+        let layout = accessible
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 13))
         layout {
-            HStack(alignment: .top, spacing: 10) {
-                TransitLineBadge(title: departure.line, color: departure.colorHex)
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(departure.destination).font(.headline).foregroundStyle(.primary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("Rozkład: \(PolishRegionalFormat.time(departure.scheduledDeparture))")
-                        .font(.caption).foregroundStyle(.secondary)
+            AstraLineBadge(line: departure.line, color: transitColor(departure.colorHex), large: true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(departure.destination)
+                    .font(.headline)
+                    .foregroundStyle(Color.naviTextPrimary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 6) {
                     if departure.hasRealtime {
-                        Label("Na żywo", systemImage: "dot.radiowaves.left.and.right")
-                            .font(.caption).foregroundStyle(.secondary)
+                        Image(systemName: "dot.radiowaves.left.and.right")
+                            .foregroundStyle(Color.astraSuccess)
+                            .accessibilityLabel("Na żywo")
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading)
+                    Text("Rozkład: \(PolishRegionalFormat.time(departure.scheduledDeparture))")
+                }
+                .font(.footnote)
+                .foregroundStyle(Color.naviTextSecondary)
             }
-            VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: accessible ? .leading : .trailing, spacing: 2) {
                 Text(eta(at: departure.estimatedDeparture, now: now))
-                    .font(.headline).monospacedDigit().foregroundStyle(.primary)
+                    .font(.system(.title3, design: .rounded, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.naviTextPrimary)
                 if let delay = departure.delaySeconds, abs(delay) >= 30 {
-                    Text(delayLabel(delay)).font(.caption.weight(.semibold)).foregroundStyle(delayColor(delay))
+                    Text(delayLabel(delay)).font(.footnote.weight(.semibold)).foregroundStyle(delayColor(delay))
                 } else {
                     Text(PolishRegionalFormat.time(departure.estimatedDeparture))
-                        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                        .font(.footnote.monospacedDigit()).foregroundStyle(Color.naviTextSecondary)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(14).frame(minHeight: 60).iosCardSurface(radius: 16)
+        .astraCard(padding: 14, radius: AstraGlass.Radius.tile)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityHint("Otwórz kolejne przystanki tego kursu")
@@ -408,12 +394,49 @@ private struct TransitLineBadge: View {
     let color: UInt32
 
     var body: some View {
-        Text(title)
-            .font(.subheadline.weight(.bold).monospacedDigit())
-            .foregroundStyle(.white)
-            .frame(minWidth: 38, minHeight: 32)
-            .padding(.horizontal, 5)
-            .background(transitColor(color), in: RoundedRectangle(cornerRadius: 9))
+        AstraLineBadge(line: title, color: transitColor(color), large: true)
+    }
+}
+
+/// Przystanek na kolorowym torze linii.
+private struct TransitStopTrackRow<Trailing: View>: View {
+    enum Phase { case past, current, upcoming }
+    let name: String
+    let color: Color
+    var state: Phase = .upcoming
+    let isLast: Bool
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            VStack(spacing: 2) {
+                Group {
+                    switch state {
+                    case .past: Circle().fill(color.opacity(0.35)).padding(3)
+                    case .current: Circle().fill(color)
+                    case .upcoming: Circle().strokeBorder(color, lineWidth: 3).padding(1)
+                    }
+                }
+                .frame(width: 16, height: 16)
+                .padding(.top, 2)
+                if !isLast {
+                    Capsule().fill(color.opacity(state == .past ? 0.25 : 0.55))
+                        .frame(width: 4).frame(minHeight: 22, maxHeight: .infinity)
+                }
+            }
+            .accessibilityHidden(true)
+            Text(name)
+                .font(.body.weight(state == .current ? .bold : .medium))
+                .foregroundStyle(state == .past ? Color.naviTextSecondary : Color.naviTextPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            trailing()
+                .font(.footnote.monospacedDigit())
+                .foregroundStyle(Color.naviTextSecondary)
+        }
+        .padding(.bottom, isLast ? 0 : 6)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
     }
 }
 

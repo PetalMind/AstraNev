@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Presentation shared by the arrival panel and saved trip history.
+/// Karta oceny wspólna dla podsumowania przejazdu i historii.
 struct DrivingScoreSummaryCard: View {
     let trip: TripRecord
     @State private var showsReport = false
@@ -12,42 +12,28 @@ struct DrivingScoreSummaryCard: View {
         } label: {
             let layout = dynamicTypeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
-                : AnyLayout(HStackLayout(spacing: 14))
+                : AnyLayout(HStackLayout(spacing: 16))
             layout {
                 if let score = trip.drivingScore {
-                    DrivingScoreGauge(score: score, size: 64)
+                    DrivingScoreGauge(score: score, size: 68)
                 } else {
-                    Image(systemName: "waveform.path")
-                        .font(.title2)
-                        .foregroundStyle(Color.naviTextSecondary)
-                        .frame(width: 64, height: 64)
-                        .background(Color.primary.opacity(0.06), in: Circle())
+                    AstraIconTile(symbol: "steeringwheel", tint: .naviTextSecondary, size: 56)
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Ocena prowadzenia")
-                        .font(.subheadline.weight(.semibold))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Ocena prowadzenia").font(.headline)
                     Text(trip.drivingScore?.headline ?? trip.scoreUnavailableReason ?? "Ocena niedostępna")
-                        .font(.caption)
+                        .font(.subheadline)
                         .foregroundStyle(Color.naviTextSecondary)
-                    Text("Zobacz szczegóły")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
                 }
+                .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.naviTextSecondary)
+                AstraChevron()
             }
-            .padding(14)
+            .foregroundStyle(Color.naviTextPrimary)
+            .astraCard()
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(Color.naviTextPrimary)
-        #if os(iOS)
-        .iosCardSurface(radius: 20)
-        #else
-        .modifier(NavigationGlassSurface(radius: 17))
-        #endif
+        .buttonStyle(.astraPress)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Otwiera szczegółową ocenę prowadzenia")
         .sheet(isPresented: $showsReport) {
@@ -55,7 +41,7 @@ struct DrivingScoreSummaryCard: View {
                 DrivingScoreReport(trip: trip)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
-                            Button("Gotowe") { showsReport = false }
+                            Button("Gotowe", systemImage: "checkmark") { showsReport = false }
                         }
                     }
             }
@@ -68,46 +54,43 @@ struct DrivingScoreHistoryLabel: View {
     let score: DrivingScore
 
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "steeringwheel")
-            Text("Ocena \(score.score)/100")
-                .monospacedDigit()
-            Text(score.headline)
-                .foregroundStyle(Color.naviTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .font(.caption.weight(.semibold))
-        .foregroundStyle(score.displayColor)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(score.displayColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-        .accessibilityLabel("Ocena prowadzenia: \(score.score) na 100. \(score.headline). Zobacz szczegóły")
+        AstraBadge(title: "\(score.score)/100 · \(score.headline)", symbol: "steeringwheel", tint: score.displayColor)
+            .monospacedDigit()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Ocena prowadzenia: \(score.score) na 100. \(score.headline). Zobacz szczegóły")
     }
 }
 
 private struct DrivingScoreGauge: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let score: DrivingScore
-    var size: CGFloat = 112
+    var size: CGFloat = 156
     @ScaledMetric(relativeTo: .title) private var textScale = 1.0
+    @State private var drawn = false
 
     var body: some View {
-        let dimension = size * textScale
+        let dimension = size * min(textScale, 1.5)
+        let line = dimension * 0.09
         ZStack {
-            Circle().stroke(Color.primary.opacity(0.08), lineWidth: 6)
+            Circle().stroke(score.displayColor.opacity(0.16), lineWidth: line)
             Circle()
-                .trim(from: 0, to: CGFloat(min(100, max(0, score.score))) / 100)
-                .stroke(score.displayColor, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                .trim(from: 0, to: drawn ? CGFloat(min(100, max(0, score.score))) / 100 : 0)
+                .stroke(score.displayColor.gradient, style: StrokeStyle(lineWidth: line, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             VStack(spacing: 0) {
                 Text("\(score.score)")
-                    .font(.system(size: dimension * 0.32, weight: .bold, design: .rounded))
+                    .font(.system(size: dimension * 0.34, weight: .bold, design: .rounded))
                     .monospacedDigit()
-                Text("/ 100")
+                Text("na 100")
                     .font(.system(size: dimension * 0.12, weight: .medium))
                     .foregroundStyle(Color.naviTextSecondary)
             }
         }
+        .padding(line / 2)
         .frame(width: dimension, height: dimension)
+        .onAppear {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.8)) { drawn = true }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Wynik \(score.score) na 100")
     }
@@ -115,16 +98,12 @@ private struct DrivingScoreGauge: View {
 
 struct DrivingScoreReport: View {
     let trip: TripRecord
+    @State private var showsMethodology = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(trip.destination.name).font(.title3.weight(.semibold))
-                    Text(TripHistoryFormat.date(trip.startedAt))
-                        .font(.subheadline)
-                        .foregroundStyle(Color.naviTextSecondary)
-                }
+            VStack(alignment: .leading, spacing: AstraGlass.Space.section) {
+                AstraSectionHeader(trip.destination.name, subtitle: TripHistoryFormat.date(trip.startedAt))
 
                 if let score = trip.drivingScore {
                     scoredContent(score)
@@ -134,44 +113,36 @@ struct DrivingScoreReport: View {
 
                 methodology
             }
-            .padding(20)
-            .frame(maxWidth: 640, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            .padding(18)
+            .astraReadableColumn()
         }
         .foregroundStyle(Color.naviTextPrimary)
+        .astraScreen(tint: trip.drivingScore?.displayColor ?? .accentColor)
         .environment(\.locale, TripHistoryFormat.locale)
         .navigationTitle("Ocena prowadzenia")
         .inlineDrivingScoreTitle()
-        #if os(iOS)
-        .background(Color(uiColor: .systemGroupedBackground))
-        #endif
     }
 
     private func scoredContent(_ score: DrivingScore) -> some View {
-        VStack(alignment: .leading, spacing: 22) {
-            VStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: AstraGlass.Space.section) {
+            VStack(spacing: 14) {
                 DrivingScoreGauge(score: score)
-                Text(score.headline)
-                    .font(.title3.weight(.bold))
-                    .multilineTextAlignment(.center)
-                Text("Oceniono \(score.scoredCategoryCount) z 4 kategorii")
-                    .font(.caption)
-                    .foregroundStyle(Color.naviTextSecondary)
+                VStack(spacing: 3) {
+                    Text(score.headline).font(.title2.weight(.bold))
+                    Text("Oceniono \(score.scoredCategoryCount) z 4 kategorii")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.naviTextSecondary)
+                }
+                .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
-            .padding(20)
-            .background(score.displayColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 22))
+            .padding(24)
+            .astraPlate(radius: AstraGlass.Radius.sheet, tint: score.displayColor)
 
-            Label {
-                Text(score.coachingTip).font(.subheadline)
-            } icon: {
-                Image(systemName: "lightbulb")
-                    .foregroundStyle(Color.accentColor)
-            }
-            .fixedSize(horizontal: false, vertical: true)
+            AstraNotice("Wskazówka", message: score.coachingTip, symbol: "lightbulb.fill", tint: .accentColor)
 
             VStack(alignment: .leading, spacing: 12) {
-                Text("Co składa się na wynik").font(.headline)
+                AstraSectionHeader("Co składa się na wynik")
                 category("Płynność", symbol: "waveform.path", value: score.smoothnessScore,
                          detail: "Mocne przyspieszenia: \(score.harshAccelerationCount) · hamowania: \(score.harshBrakingCount)")
                 category("Prędkość", symbol: "speedometer", value: score.speedScore,
@@ -186,6 +157,7 @@ struct DrivingScoreReport: View {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Dostępność danych", systemImage: "antenna.radiowaves.left.and.right")
                     .font(.headline)
+                    .foregroundStyle(Color.naviTextPrimary)
                 Text("Limity prędkości były znane przez \(Int((min(1, max(0, score.speedLimitCoverage)) * 100).rounded()))% czasu jazdy.")
                 if score.speedScore == nil {
                     Text("Prędkość nie weszła do wyniku. Potrzeba co najmniej 60 sekund pomiarów ze znanym limitem i pokrycia 40% czasu jazdy.")
@@ -194,66 +166,61 @@ struct DrivingScoreReport: View {
                 }
                 Text("Brak danych w kategorii nie oznacza 100 punktów — ta kategoria jest pomijana, a wagi pozostałych są przeliczane.")
             }
-            .font(.caption)
+            .font(.footnote)
             .foregroundStyle(Color.naviTextSecondary)
             .fixedSize(horizontal: false, vertical: true)
+            .astraCard()
         }
     }
 
     private func category(_ title: String, symbol: String, value: Int?, detail: String,
                           partialObservation: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Label(title, systemImage: symbol).font(.subheadline.weight(.semibold))
-                Spacer(minLength: 8)
+        VStack(alignment: .leading, spacing: 10) {
+            AstraRow(title, symbol: symbol) {
                 Text(value.map { "\($0)/100" } ?? "Brak danych")
-                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .font(.system(.headline, design: .rounded, weight: .bold))
+                    .monospacedDigit()
                     .foregroundStyle(value == nil ? Color.naviTextSecondary : Color.naviTextPrimary)
             }
             if let value {
-                ProgressView(value: Double(min(100, max(0, value))), total: 100)
+                Gauge(value: Double(min(100, max(0, value))), in: 0...100) { EmptyView() }
+                    .gaugeStyle(.accessoryLinearCapacity)
                     .tint(Color.accentColor)
                     .accessibilityHidden(true)
             }
             Text(value != nil ? detail : (partialObservation
                 ? detail + " — na odcinkach ze znanym limitem; za mało danych do oceny."
                 : "Za mało wiarygodnych pomiarów do oceny tej kategorii."))
-                .font(.caption)
+                .font(.footnote)
                 .foregroundStyle(Color.naviTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 16))
+        .astraCard()
+        .accessibilityElement(children: .combine)
     }
 
     private var unavailableContent: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Ocena niedostępna", systemImage: "waveform.path")
-                .font(.headline)
-            Text(trip.scoreUnavailableReason ?? "W tym przejeździe nie zapisano oceny prowadzenia.")
-            Text("Brak wyniku nie oznacza złej jazdy. Aplikacja nie zastępuje brakujących pomiarów domyślną oceną.")
-                .foregroundStyle(Color.naviTextSecondary)
-        }
-        .font(.subheadline)
-        .padding(16)
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 18))
+        AstraEmptyState("Ocena niedostępna",
+                        message: [trip.scoreUnavailableReason ?? "W tym przejeździe nie zapisano oceny prowadzenia.",
+                                  "Brak wyniku nie oznacza złej jazdy. Aplikacja nie zastępuje brakujących pomiarów domyślną oceną."]
+                            .joined(separator: "\n\n"),
+                        symbol: "waveform.path")
+            .astraPlate(radius: AstraGlass.Radius.card)
     }
 
     private var methodology: some View {
-        DisclosureGroup("Jak powstaje ocena?") {
+        AstraDisclosure(title: "Jak powstaje ocena?", symbol: "function", isExpanded: $showsMethodology) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Wynik jest szacunkiem na podstawie GPS. Oceniane są przyspieszenia i hamowania, jazda względem znanego limitu, zmiany kierunku oraz stabilność tempa.")
                 Text("Wagi: płynność 35%, prędkość 30%, zakręty 20%, stabilność 15%. Do wyniku potrzeba co najmniej 3 kategorii, 15 poprawnych próbek, 2 km i 90 sekund jazdy.")
                 Text("Zdarzenia prędkości są wykrywane po przekroczeniu znanego limitu o ponad 5 km/h w kolejnych pomiarach. Ten próg filtruje pomiary i nie zmienia obowiązującego ograniczenia.")
                 Text("GPS nie opisuje sytuacji na drodze ani powodu hamowania. Wynik nie jest oceną bezpieczeństwa kierowcy; warunki na drodze i jakość sygnału wpływają na pomiary.")
             }
-            .font(.caption)
+            .font(.footnote)
             .foregroundStyle(Color.naviTextSecondary)
-            .padding(.top, 8)
             .fixedSize(horizontal: false, vertical: true)
         }
-        .font(.subheadline.weight(.medium))
+        .astraCard(padding: 14)
     }
 
     private func speedingTime(_ duration: TimeInterval) -> String {

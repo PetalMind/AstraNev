@@ -20,34 +20,56 @@ struct FuelStopQuickSheet: View {
                 EnergyEntryEditor(store: store, vehicle: vehicle, original: nil,
                                   coordinate: station.identity.coordinate, trips: trips, suggestedStation: station,
                                   onSaved: onSaved)
-            } else if vehicle == nil {
-                NavigationStack {
-                    ContentUnavailableView {
-                        Label("Dodaj pojazd do tankowania", systemImage: "car.side")
-                    } description: {
-                        Text("Tankowanie wymaga pojazdu spalinowego lub hybrydowego. Wybrana stacja zostanie zachowana.")
-                    } actions: {
-                        Button("Dodaj pojazd", systemImage: "plus") { addingVehicle = true }
-                            .buttonStyle(.borderedProminent)
-                    }
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Anuluj") { dismiss() } } }
-                }
             } else {
                 NavigationStack {
-                    List(stations.sorted {
-                        let order = $0.identity.name.localizedStandardCompare($1.identity.name)
-                        return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
-                    }) { station in
-                        Button { selected = station } label: {
-                            Label(station.identity.name, systemImage: "fuelpump.fill")
-                                .foregroundStyle(Color.naviTextPrimary)
+                    ScrollView {
+                        Group {
+                            if vehicle == nil { missingVehicle } else { stationList }
+                        }
+                        .padding(18)
+                        .astraReadableColumn()
+                    }
+                    .astraScreen(tint: .astraSuccess)
+                    .navigationTitle(vehicle == nil ? "Tankowanie" : "Na której stacji tankujesz?")
+#if os(iOS)
+                    .navigationBarTitleDisplayMode(.inline)
+#endif
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Anuluj", systemImage: "xmark") { dismiss() }
                         }
                     }
-                    .navigationTitle("Na której stacji tankujesz?")
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Anuluj") { dismiss() } } }
                 }
             }
         }
         .sheet(isPresented: $addingVehicle) { EnergyVehicleEditor(store: store, original: nil) }
+    }
+
+    private var missingVehicle: some View {
+        AstraEmptyState("Dodaj pojazd do tankowania",
+                        message: "Tankowanie wymaga pojazdu spalinowego lub hybrydowego. Wybrana stacja zostanie zachowana.",
+                        symbol: "car.side.fill", tint: .astraSuccess) {
+            AstraActionButton("Dodaj pojazd", symbol: "plus") { addingVehicle = true }
+        }
+        .astraPlate(radius: AstraGlass.Radius.sheet)
+    }
+
+    private var stationList: some View {
+        let sorted = stations.sorted {
+            let order = $0.identity.name.localizedStandardCompare($1.identity.name)
+            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+        }
+        return VStack(spacing: 0) {
+            ForEach(sorted) { station in
+                Button { selected = station } label: {
+                    AstraRow(station.identity.name, symbol: "fuelpump.fill", tint: .astraSuccess)
+                        .padding(.vertical, 10)
+                }
+                .buttonStyle(.astraPress)
+                if station.id != sorted.last?.id { AstraRowDivider() }
+            }
+        }
+        .padding(.horizontal, 14)
+        .astraPlate(radius: AstraGlass.Radius.card)
     }
 }

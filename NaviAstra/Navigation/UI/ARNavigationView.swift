@@ -77,7 +77,7 @@ struct ARNavigationView: View {
                                             failure: handleSessionFailure)
                                 .ignoresSafeArea()
                         }
-                        LinearGradient(colors: [.black.opacity(0.6), .clear, .black.opacity(0.65)],
+                        LinearGradient(colors: [.black.opacity(0.4), .clear, .clear, .black.opacity(0.45)],
                                        startPoint: .top, endPoint: .bottom)
                             .ignoresSafeArea().allowsHitTesting(false)
                         cameraOverlay(points: points, at: clock.date)
@@ -107,28 +107,39 @@ struct ARNavigationView: View {
     }
 
     private func cameraOverlay(points: [ARArrowPoint], at now: Date) -> some View {
-        VStack(spacing: 14) {
-            HStack {
+        VStack(spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
                 Button(action: onClose) {
-                    Label("Mapa", systemImage: "map.fill")
-                        .font(.headline)
-                        .padding(.horizontal, 16).padding(.vertical, 12)
-                        .modifier(NavigationStableSurface(radius: 24))
+                    HStack(spacing: 8) {
+                        Image(systemName: "map.fill")
+                        Text("Mapa")
+                    }
+                    .font(.headline)
+                    .padding(.horizontal, 18)
+                    .frame(minHeight: 48)
+                    .contentShape(Capsule())
+                    .astraGlass(Capsule(), interactive: true)
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("Wróć do mapy")
-                Spacer()
+                Spacer(minLength: 0)
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(points.isEmpty || sessionFailed ? Color.astraWarning : Color.astraSuccess)
+                        .frame(width: 9, height: 9)
+                    Text(mode == .geographic ? "Śledzenie GPS i kamery" : "Śledzenie kamery")
+                }
+                .font(.footnote.weight(.semibold))
+                .padding(.horizontal, 14)
+                .frame(minHeight: 48)
+                .astraGlass(Capsule())
+                .accessibilityElement(children: .combine)
             }
             if let status = statusMessage(points: points, at: now) {
                 messageCard(status, symbol: "location.magnifyingglass")
+                    .transition(.opacity)
             }
             Spacer(minLength: 0)
-            if mode == .local {
-                Text("Strzałki pokazują orientacyjny kierunek. Obserwuj otoczenie.")
-                .font(.caption)
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .modifier(NavigationStableSurface(radius: 18))
-            }
             maneuverCard
         }
         .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 16)
@@ -146,64 +157,87 @@ struct ARNavigationView: View {
 
     private func messageCard(_ text: String, symbol: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: symbol).font(.title3)
-                .foregroundStyle(Color(naviHex: NaviAstraColorPalette.warning))
-            Text(text).font(.subheadline.weight(.medium))
+            Image(systemName: symbol)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(Color.astraWarning)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.subheadline.weight(.medium))
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(NavigationStableSurface(radius: 20))
+        .astraPanel(radius: AstraGlass.Radius.card, density: 0.5)
     }
 
     private var maneuverCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 14) {
-                ManeuverIcon(type: currentProgress?.nextManeuver?.type,
-                             fallbackSymbol: currentProgress?.nextManeuver?.iconName ?? "figure.walk", size: 34, roundabout: currentProgress?.nextManeuver?.roundabout)
-                    .foregroundStyle(.white)
-                    .frame(width: 56, height: 56)
-                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 16))
-                VStack(alignment: .leading, spacing: 4) {
-                    if let distance = currentProgress.map({ $0.nextManeuver == nil ? $0.remainingDistance : $0.distanceToNextManeuver }) {
-                        Text(distanceText(distance)).font(.title2.bold().monospacedDigit())
-                    }
-                    Text(currentProgress?.nextManeuver?.displayInstruction ?? "Idź wyznaczoną trasą")
-                        .font(.headline).fixedSize(horizontal: false, vertical: true)
+        let maneuver = currentProgress?.nextManeuver
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 15) {
+                if maneuver == nil {
+                    AstraIconTile(symbol: "figure.walk", size: 64, filled: true)
+                } else {
+                    ManeuverLens(maneuver: maneuver, size: 68)
                 }
+                VStack(alignment: .leading, spacing: 2) {
+                    if let distance = currentProgress.map({ $0.nextManeuver == nil ? $0.remainingDistance : $0.distanceToNextManeuver }) {
+                        Text(distanceText(distance))
+                            .font(.system(.title, design: .rounded, weight: .bold))
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                    }
+                    Text(maneuver?.displayInstruction ?? "Idź wyznaczoną trasą")
+                        .font(.headline)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .combine)
+            if mode == .local {
+                Text("Strzałki pokazują orientacyjny kierunek. Obserwuj otoczenie.")
+                    .font(.footnote)
+                    .foregroundStyle(Color.naviTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if sessionFailed {
-                Button("Spróbuj ponownie") {
+                AstraActionButton("Spróbuj ponownie", symbol: "arrow.clockwise") {
                     trackingMessage = "Ponowne uruchamianie śledzenia…"
                     sessionFailed = false
-                }.buttonStyle(.bordered)
+                }
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(NavigationStableSurface(radius: 24))
+        .astraPanel(radius: AstraGlass.Radius.sheet, density: 0.55)
     }
 
     private var unavailableView: some View {
-        VStack(spacing: 20) {
-            Image(systemName: "viewfinder").font(.system(size: 44))
-            if !cameraChecked {
-                ProgressView("Przygotowywanie kamery…")
-            } else {
-                Text(cameraGranted ? "To urządzenie nie obsługuje śledzenia AR."
-                     : "Zezwól aplikacji na dostęp do kamery w Ustawieniach.")
-                    .multilineTextAlignment(.center)
-                if !cameraGranted {
-                    Button("Otwórz Ustawienia") {
-                        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
-                        UIApplication.shared.open(url)
-                    }.buttonStyle(.bordered)
+        ZStack {
+            AstraBackdrop()
+            VStack(spacing: 16) {
+                if !cameraChecked {
+                    AstraEmptyState("Nawigacja AR", message: "Przygotowywanie kamery…", symbol: "viewfinder") {
+                        ProgressView().controlSize(.large)
+                    }
+                } else {
+                    AstraEmptyState(cameraGranted ? "AR niedostępne" : "Brak dostępu do kamery",
+                                    message: cameraGranted ? "To urządzenie nie obsługuje śledzenia AR."
+                                        : "Zezwól aplikacji na dostęp do kamery w Ustawieniach.",
+                                    symbol: "viewfinder", tint: .astraWarning)
+                    if !cameraGranted {
+                        AstraActionButton("Otwórz Ustawienia", symbol: "gear") {
+                            guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+                            UIApplication.shared.open(url)
+                        }
+                    }
                 }
+                AstraActionButton("Wróć do mapy", symbol: "map.fill", kind: .secondary, action: onClose)
             }
-            Button("Wróć do mapy", action: onClose).buttonStyle(.borderedProminent)
+            .padding(24)
+            .astraPlate(radius: AstraGlass.Radius.sheet)
+            .frame(maxWidth: 480)
+            .padding(20)
         }
-        .padding(28).foregroundStyle(.white)
     }
 
     @MainActor private func prepareCamera() async {

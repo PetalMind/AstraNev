@@ -12,19 +12,21 @@ struct NavigationLiveActivityWidget: Widget {
         ActivityConfiguration(for: NavigationActivityAttributes.self) { context in
             NavigationLockScreenView(presentation: .init(context: context))
                 .environment(\.locale, Locale(identifier: "pl_PL"))
-                .activityBackgroundTint(.black.opacity(0.9))
-                .activitySystemActionForegroundColor(.white)
-                .foregroundStyle(.white)
+                // Bez własnego tła system układa aktywność na szkle ekranu blokady.
+                .activityBackgroundTint(nil)
         } dynamicIsland: { context in
             let presentation = NavigationActivityPresentation(context: context)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    NavigationActivityManeuver(presentation: presentation, size: 30)
+                    NavigationActivityLens(presentation: presentation, side: 48)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     Text(presentation.maneuverLabel)
-                        .font(.headline.monospacedDigit())
+                        .font(.system(.title2, design: .rounded, weight: .bold))
+                        .monospacedDigit()
                         .lineLimit(2)
+                        .minimumScaleFactor(0.7)
+                        .multilineTextAlignment(.trailing)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     NavigationIslandGuidanceView(presentation: presentation)
@@ -32,15 +34,32 @@ struct NavigationLiveActivityWidget: Widget {
                 }
             } compactLeading: {
                 NavigationActivityManeuver(presentation: presentation, size: 20)
+                    .foregroundStyle(NavigationActivityStyle.accentBright)
             } compactTrailing: {
                 Text(presentation.compactLabel)
+                    .font(.system(.body, design: .rounded, weight: .semibold))
                     .monospacedDigit()
                     .accessibilityLabel(presentation.maneuverLabel)
             } minimal: {
                 NavigationActivityManeuver(presentation: presentation, size: 20)
+                    .foregroundStyle(NavigationActivityStyle.accentBright)
                     .accessibilityLabel(presentation.maneuverLabel)
             }
+            .keylineTint(NavigationActivityStyle.accentBright)
         }
+    }
+}
+
+/// Kolory marki dla osobnego celu widżetów; wartości odpowiadają `NaviAstraColorPalette`.
+private enum NavigationActivityStyle {
+    static let accent = Color(red: 0x8B / 255, green: 0x2F / 255, blue: 0xE0 / 255)
+    static let accentBright = Color(red: 0xC0 / 255, green: 0x8B / 255, blue: 0xFF / 255)
+    static let location = Color(red: 0x00 / 255, green: 0xB8 / 255, blue: 0xD9 / 255)
+    static let warning = Color(red: 0xF5 / 255, green: 0xA5 / 255, blue: 0x24 / 255)
+
+    static func route(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0x5A / 255, green: 0xA2 / 255, blue: 1)
+            : Color(red: 0x1E / 255, green: 0x5F / 255, blue: 0xE0 / 255)
     }
 }
 
@@ -105,19 +124,21 @@ private struct NavigationLockScreenView: View {
             if !dynamicTypeSize.isAccessibilitySize,
                presentation.hasCurrentGuidance, let sketch = presentation.state.routeSketch {
                 NavigationActivityRouteDiagram(sketch: sketch)
-                    .frame(width: 90, height: 104)
+                    .frame(width: 92, height: 112)
                     .privacySensitive()
                     .accessibilityHidden(true)
             }
-            VStack(alignment: .leading, spacing: 9) {
-                HStack(alignment: .top, spacing: 10) {
-                    NavigationActivityManeuver(presentation: presentation, size: 30)
-                    VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .center, spacing: 12) {
+                    NavigationActivityLens(presentation: presentation, side: 50)
+                    VStack(alignment: .leading, spacing: 1) {
                         Text(presentation.maneuverLabel)
-                            .font(.title3.bold().monospacedDigit())
+                            .font(.system(.title2, design: .rounded, weight: .bold))
+                            .monospacedDigit()
                         if let guidance = presentation.guidanceLine {
                             Text(guidance)
-                                .font(.subheadline)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.secondary)
                                 .lineLimit(2)
                                 .privacySensitive()
                         }
@@ -173,6 +194,21 @@ private struct NavigationActivityManeuver: View {
     }
 }
 
+/// Soczewka manewru w kolorze marki; przy braku pozycji lub przeliczaniu zmienia kolor na ostrzegawczy.
+private struct NavigationActivityLens: View {
+    let presentation: NavigationActivityPresentation
+    let side: CGFloat
+
+    var body: some View {
+        let current = presentation.hasCurrentGuidance
+        NavigationActivityManeuver(presentation: presentation, size: side * 0.6)
+            .foregroundStyle(current ? Color.white : Color.black)
+            .frame(width: side, height: side)
+            .background((current ? NavigationActivityStyle.accent : NavigationActivityStyle.warning).gradient, in: Circle())
+            .overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: 1))
+    }
+}
+
 private struct NavigationActivitySummary: View {
     let presentation: NavigationActivityPresentation
 
@@ -191,11 +227,12 @@ private struct NavigationActivitySummary: View {
                     arrival
                 }
             }
-            .font(.caption.monospacedDigit())
+            .font(.system(.footnote, design: .rounded, weight: .semibold))
+            .monospacedDigit()
         } else {
             Label(presentation.statusDescription, systemImage: presentation.statusSymbol)
                 .font(.caption)
-                .foregroundStyle(.white.opacity(0.8))
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -207,19 +244,20 @@ private struct NavigationActivitySummary: View {
     @ViewBuilder private var arrival: some View {
         if let arrival = presentation.arrivalLabel {
             Text("Przyjazd \(arrival)")
-                .foregroundStyle(.white.opacity(0.8))
+                .foregroundStyle(.secondary)
                 .fixedSize()
         }
     }
 }
 
 private struct NavigationActivityProgress: View {
+    @Environment(\.colorScheme) private var colorScheme
     let presentation: NavigationActivityPresentation
 
     var body: some View {
         if presentation.hasCurrentGuidance {
             ProgressView(value: presentation.progress)
-                .tint(.cyan)
+                .tint(NavigationActivityStyle.route(colorScheme))
                 .accessibilityLabel("Postęp podróży")
                 .accessibilityValue(presentation.progress.formatted(.percent.precision(.fractionLength(0))
                     .locale(NavigationActivityPresentation.locale)))
@@ -228,26 +266,27 @@ private struct NavigationActivityProgress: View {
 }
 
 private struct NavigationActivityRouteDiagram: View {
+    @Environment(\.colorScheme) private var colorScheme
     let sketch: NavigationActivityRouteSketch
 
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
             ZStack {
-                RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.08))
-                path(in: size).stroke(.black.opacity(0.6), style: StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round))
-                path(in: size).stroke(.cyan, style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
+                RoundedRectangle(cornerRadius: 20, style: .continuous).fill(.primary.opacity(0.08))
+                path(in: size).stroke(.background.opacity(0.7), style: StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round))
+                path(in: size).stroke(NavigationActivityStyle.route(colorScheme), style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
                 if let maneuver = sketch.maneuver {
-                    Circle().fill(.orange).frame(width: 11, height: 11)
+                    Circle().fill(NavigationActivityStyle.accent).frame(width: 11, height: 11)
                         .overlay(Circle().stroke(.white, lineWidth: 2))
                         .position(point(maneuver, in: size))
                 }
                 Image(systemName: "location.north.fill")
                     .font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
-                    .padding(6).background(.blue, in: Circle())
+                    .padding(6).background(NavigationActivityStyle.location, in: Circle())
                     .overlay(Circle().stroke(.white, lineWidth: 2))
                     .position(point(sketch.puck, in: size))
-            }.clipShape(RoundedRectangle(cornerRadius: 14))
+            }.clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .accessibilityLabel("Schemat trasy, bieżąca pozycja i najbliższy manewr")
     }

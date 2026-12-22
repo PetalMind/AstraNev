@@ -9,22 +9,22 @@ struct VoiceConversationDetails: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
+                VStack(spacing: 14) {
                     if !assistant.transcript.isEmpty {
-                        textSection("Twoja wypowiedź", text: assistant.transcript)
+                        bubble("Ty", text: assistant.transcript, own: true)
                     }
-                    textSection("Odpowiedź", text: assistant.response)
+                    bubble("Astra", text: assistant.response, own: false)
                     if assistant.isCapturingSpeech {
-                        Button("Zakończ wypowiedź", systemImage: "checkmark") {
+                        AstraActionButton("Zakończ wypowiedź", symbol: "checkmark", kind: .secondary) {
                             assistant.finishUtterance()
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.large)
+                        .padding(.top, 10)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
+                .padding(18)
+                .astraReadableColumn()
             }
+            .astraSheet()
             .navigationTitle("Rozmowa z Astrą")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -35,11 +35,24 @@ struct VoiceConversationDetails: View {
         }
     }
 
-    private func textSection(_ title: String, text: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline).foregroundStyle(.secondary)
-            Text(text).font(.body).textSelection(.enabled)
+    private func bubble(_ author: String, text: String, own: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(author)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(own ? Color.accentColor : Color.naviTextSecondary)
+                .accessibilityAddTraits(.isHeader)
+            Text(text)
+                .font(.body)
+                .foregroundStyle(Color.naviTextPrimary)
+                .textSelection(.enabled)
         }
+        .padding(16)
+        .astraPlate(in: UnevenRoundedRectangle(
+            topLeadingRadius: 24, bottomLeadingRadius: own ? 24 : 6,
+            bottomTrailingRadius: own ? 6 : 24, topTrailingRadius: 24, style: .continuous),
+            tint: own ? .accentColor : nil)
+        .frame(maxWidth: .infinity, alignment: own ? .trailing : .leading)
+        .padding(own ? .leading : .trailing, 36)
     }
 }
 #endif

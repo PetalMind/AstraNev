@@ -52,10 +52,8 @@ private struct TripHistoryStaticSpeedChart: View, Equatable {
     var body: some View {
         let series = speedSeries()
         let maximumSpeed = series.flatMap(\.samples).map(\.speed).max() ?? 0
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Prędkość GPS · km/h")
-                .font(.caption)
-                .foregroundStyle(Color.naviTextSecondary)
+        VStack(alignment: .leading, spacing: 14) {
+            AstraSectionHeader("Prędkość", subtitle: "Pomiar GPS w km/h", symbol: "speedometer")
             Chart {
                 ForEach(timeline.gaps) { gap in
                     RectangleMark(
@@ -72,10 +70,19 @@ private struct TripHistoryStaticSpeedChart: View, Equatable {
                             .symbolSize(18)
                     } else {
                         ForEach(segment.samples) { sample in
+                            AreaMark(x: .value("Godzina", sample.timestamp),
+                                     y: .value("Prędkość w kilometrach na godzinę", sample.speed),
+                                     series: .value("Odcinek pomiarów", segment.id), stacking: .unstacked)
+                                .foregroundStyle(LinearGradient(
+                                    colors: [Color.accentColor.opacity(0.35), Color.accentColor.opacity(0.02)],
+                                    startPoint: .top, endPoint: .bottom))
+                                .interpolationMethod(.linear)
+                                .accessibilityHidden(true)
                             LineMark(x: .value("Godzina", sample.timestamp),
                                      y: .value("Prędkość w kilometrach na godzinę", sample.speed),
                                      series: .value("Odcinek pomiarów", segment.id))
                                 .foregroundStyle(Color.accentColor)
+                                .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                                 .interpolationMethod(.linear)
                         }
                     }
@@ -101,19 +108,16 @@ private struct TripHistoryStaticSpeedChart: View, Equatable {
                 TripHistorySpeedCursor(proxy: proxy, startedAt: startedAt,
                     duration: timeline.duration, elapsed: elapsed, onSeek: onSeek)
             }
-            .frame(height: 190)
+            .frame(height: 210)
             .accessibilityLabel("Wykres prędkości GPS w czasie")
             .accessibilityHint("Pozycję odtwarzania zmienisz suwakiem odtwarzania.")
 
             if series.isEmpty {
-                Text("Brak wiarygodnych pomiarów prędkości.")
-                    .font(.caption)
-                    .foregroundStyle(Color.naviTextSecondary)
+                AstraFootnote("Brak wiarygodnych pomiarów prędkości.")
             }
-            Text("Dotknij wykresu, aby przewinąć odtwarzanie. Zacienione pasma oznaczają brak GPS; linia urywa się także przy braku pomiaru prędkości.")
-                .font(.caption)
-                .foregroundStyle(Color.naviTextSecondary)
+            AstraFootnote("Dotknij wykresu, aby przewinąć odtwarzanie. Zacienione pasma oznaczają brak GPS; linia urywa się także przy braku pomiaru prędkości.")
         }
+        .astraCard()
         .environment(\.locale, TripHistoryFormat.locale)
     }
 
@@ -160,9 +164,9 @@ private struct TripHistorySpeedCursor: View {
                             onSeek(clamped(date.timeIntervalSince(startedAt)))
                         })
                     if let x = proxy.position(forX: startedAt.addingTimeInterval(clamped(elapsed))) {
-                        Rectangle()
-                            .fill(Color.accentColor)
-                            .frame(width: 2, height: plot.height)
+                        Capsule()
+                            .fill(Color.astraRoute)
+                            .frame(width: 3, height: plot.height)
                             .position(x: plot.minX + min(plot.width, max(0, x)), y: plot.midY)
                             .allowsHitTesting(false)
                     }

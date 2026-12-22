@@ -46,7 +46,7 @@ struct IOSPlannedTripWorkspace: View {
                 } else if pane == .search {
                     IOSTripPlaceSearch(draft: draft, places: places, recentPlaces: recentPlaces,
                         onBack: { pane = .editor }, onMap: beginMapSelection, onSelect: choose)
-                        .background(Color(.systemGroupedBackground)).frame(maxHeight: .infinity)
+                        .background { AstraBackdrop() }.frame(maxHeight: .infinity)
                 } else {
                     IOSTripCalendarSelection(onBack: { pane = .editor }) { event in
                         draft.title = event.title; draft.targetDate = event.date
@@ -57,7 +57,7 @@ struct IOSPlannedTripWorkspace: View {
                             draft.selectedRole = .destination; draft.searchQuery = event.location; pane = .search
                         }
                     }
-                    .background(Color(.systemGroupedBackground)).frame(maxHeight: .infinity)
+                    .background { AstraBackdrop() }.frame(maxHeight: .infinity)
                 }
             }
         }
@@ -76,22 +76,33 @@ struct IOSPlannedTripWorkspace: View {
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
-            Button { if draft.savedTrip != nil || !draft.hasChanges { dismiss() } else { showsDiscardConfirmation = true } } label: {
-                Image(systemName: "xmark").font(.headline).frame(width: 44, height: 44)
-                    .modifier(NavigationGlassSurface(radius: 22, interactive: true))
-            }.accessibilityLabel("Zamknij planowanie").disabled(draft.saving)
-            Text("Zaplanuj podróż").font(.headline)
-                .padding(.horizontal, 16).padding(.vertical, 12)
-                .modifier(NavigationGlassSurface(radius: 22))
-            Spacer(minLength: 0)
-            if draft.mapState.route != nil {
-                Button { draft.session.mapCameraController.showRouteOverview(); detent = .peek } label: {
-                    Image(systemName: "map").frame(width: 44, height: 44)
-                        .modifier(NavigationGlassSurface(radius: 22, interactive: true))
-                }.accessibilityLabel("Pokaż całą trasę")
+        GlassEffectContainer(spacing: 12) {
+            HStack(spacing: 12) {
+                Button { if draft.savedTrip != nil || !draft.hasChanges { dismiss() } else { showsDiscardConfirmation = true } } label: {
+                    AstraFloatingLabel(symbol: "xmark")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Zamknij planowanie")
+                .disabled(draft.saving)
+                Text("Zaplanuj podróż")
+                    .font(.headline)
+                    .foregroundStyle(Color.naviTextPrimary)
+                    .padding(.horizontal, 20)
+                    .frame(minHeight: 48)
+                    .astraGlass(Capsule())
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                if draft.mapState.route != nil {
+                    Button { draft.session.mapCameraController.showRouteOverview(); detent = .peek } label: {
+                        AstraFloatingLabel(symbol: "map", tint: .accentColor)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Pokaż całą trasę")
+                }
             }
-        }.padding(.horizontal, 16).padding(.top, 8)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
     }
 
     private func editorPanel(maximumHeight: CGFloat) -> some View {
@@ -106,16 +117,19 @@ struct IOSPlannedTripWorkspace: View {
                             .accessibilityAddTraits(.isHeader)
                         resultSummary
                     } else {
-                        IOSSectionHeading(title: "Trasa", subtitle: "Wybierz transport i miejsca podróży", symbol: "point.topleft.down.to.point.bottomright.curvepath")
+                        AstraSectionHeader("Trasa", subtitle: "Wybierz transport i miejsca podróży")
                         transportPicker
                         pointsCard
                         timingCard
                         previewCard
-                        DisclosureGroup("Przypomnienia i pozostałe ustawienia", isExpanded: $expandedOptions) {
-                            additionalOptions.padding(.top, 12)
-                        }.font(.subheadline.weight(.semibold))
-                            .padding(16).iosCardSurface()
-                        if let message = draft.message { Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+                        AstraDisclosure(title: "Przypomnienia i pozostałe ustawienia", symbol: "bell.fill",
+                                        isExpanded: $expandedOptions) {
+                            additionalOptions
+                        }
+                        .astraCard(padding: 14)
+                        if let message = draft.message {
+                            AstraNotice(message, symbol: "exclamationmark.triangle.fill", tint: .astraDanger)
+                        }
                     }
                 }
                 .padding(.horizontal, 16).padding(.bottom, 12)
@@ -130,19 +144,20 @@ struct IOSPlannedTripWorkspace: View {
             HStack(spacing: 8) {
                 ForEach(TransportMode.allCases) { mode in
                     Button { draft.mode = mode; draft.preferredRoute = [] } label: {
-                        Label(mode.title, systemImage: mode.symbol).font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 12).frame(minHeight: 44)
-                            .background(draft.mode == mode ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.04), in: Capsule())
-                    }.buttonStyle(.plain).foregroundStyle(draft.mode == mode ? Color.accentColor : Color.primary)
-                        .accessibilityAddTraits(draft.mode == mode ? .isSelected : [])
+                        AstraChip(title: mode.title, symbol: mode.symbol, selected: draft.mode == mode)
+                    }
+                    .buttonStyle(.astraPress)
+                    .accessibilityAddTraits(draft.mode == mode ? .isSelected : [])
                 }
             }
-        }.scrollIndicators(.hidden)
+        }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
     }
 
     private var pointsCard: some View {
         VStack(spacing: 0) {
-            pointRow(role: .origin, destination: draft.origin, symbol: "a.circle.fill", label: "Start")
+            pointRow(role: .origin, destination: draft.origin, symbol: "circle.circle.fill", label: "Start")
             ForEach(Array(draft.waypoints.enumerated()), id: \.element.id) { index, stop in
                 HStack(spacing: 0) {
                     pointRow(role: .replaceWaypoint(stop.id), destination: stop, symbol: "\(index + 1).circle.fill", label: "Punkt pośredni")
@@ -151,7 +166,8 @@ struct IOSPlannedTripWorkspace: View {
                         Button("Przesuń niżej", systemImage: "arrow.down") { moveStop(index, offset: 1) }.disabled(index == draft.waypoints.count - 1)
                         Button("Zmień miejsce", systemImage: "pencil") { search(.replaceWaypoint(stop.id)) }
                         Button("Usuń punkt", systemImage: "trash", role: .destructive) { draft.waypoints.remove(at: index); draft.preferredRoute = [] }
-                    } label: { Image(systemName: "ellipsis.circle").frame(width: 44, height: 44) }
+                    } label: { AstraIconLabel(symbol: "ellipsis", size: 36) }
+                    .buttonStyle(.plain)
                     .accessibilityLabel("Opcje punktu \(index + 1): \(stop.name)")
                 }
             }
@@ -162,35 +178,48 @@ struct IOSPlannedTripWorkspace: View {
                     .disabled(!draft.allowsWaypoints || draft.waypoints.count >= 8)
                 Spacer()
                 Button { let origin = draft.origin; draft.origin = draft.destination; draft.destination = origin; draft.preferredRoute = [] } label: {
-                    Image(systemName: "arrow.up.arrow.down").frame(width: 44, height: 44)
-                }.accessibilityLabel("Zamień start z celem")
-            }.font(.subheadline.weight(.semibold)).padding(.horizontal, 12)
+                    AstraIconLabel(symbol: "arrow.up.arrow.down", tint: .accentColor)
+                }
+                .buttonStyle(.astraPress)
+                .accessibilityLabel("Zamień start z celem")
+            }.font(.subheadline.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6)
             if !draft.allowsWaypoints, !draft.waypoints.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Wybrany transport nie obsługuje punktów pośrednich. Zachowaliśmy je w szkicu.").font(.footnote)
                     Button("Usuń punkty pośrednie", role: .destructive) { draft.waypoints = []; draft.stopMinutes = 0 }
                 }.padding(12)
             }
-        }.iosCardSurface()
+        }
+        .astraPlate(radius: AstraGlass.Radius.card)
     }
 
     private func pointRow(role: IOSTripPointRole, destination: Destination?, symbol: String, label: String) -> some View {
         Button { search(role) } label: {
-            HStack(spacing: 12) {
-                Image(systemName: symbol).font(.title3).foregroundStyle(Color.accentColor).frame(width: 30)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(label).font(.caption).foregroundStyle(.secondary)
-                    Text(destination?.name ?? "Wpisz adres lub wybierz na mapie").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                    if let address = destination?.address { Text(address).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
-            }.padding(12).frame(minHeight: 62).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+            HStack(spacing: 13) {
+                AstraIconTile(symbol: symbol, tint: role == .origin ? .astraLocation : .accentColor)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(label).font(.footnote).foregroundStyle(Color.naviTextSecondary)
+                    Text(destination?.name ?? "Wpisz adres lub wybierz na mapie")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(destination == nil ? Color.naviTextSecondary : Color.naviTextPrimary)
+                    if let address = destination?.address {
+                        Text(address).font(.footnote).foregroundStyle(Color.naviTextSecondary).lineLimit(2)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                AstraChevron()
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .frame(minHeight: 64)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.astraPress)
     }
 
     private var timingCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            IOSSectionHeading(title: "Termin", symbol: "calendar")
+        VStack(alignment: .leading, spacing: 14) {
+            AstraSectionHeader("Termin", symbol: "calendar")
             Picker("Termin podróży", selection: $draft.timing) {
                 Text("Wyjazd").tag(PlannedTrip.Timing.departure)
                 Text("Przyjazd do").tag(PlannedTrip.Timing.arrival)
@@ -204,24 +233,25 @@ struct IOSPlannedTripWorkspace: View {
                 Stepper("Bufor przed przyjazdem: \(draft.bufferMinutes) min", value: $draft.bufferMinutes, in: 0...180, step: 5)
                     .font(.subheadline)
             }
-        }.padding(16).iosCardSurface()
+        }
+        .astraCard()
     }
 
     @ViewBuilder private var resultSummary: some View {
         if draft.calculating {
-            ProgressView("Obliczam trasę…").font(.subheadline)
+            AstraLoadingRow(title: "Obliczam trasę…")
         } else if let estimate = draft.estimate {
             if let next = draft.plan?.occurrences(after: Date()).first, next != draft.normalizedTargetDate {
-                Text("Najbliższa podróż: \(PolishRegionalFormat.dateTime(next, dateStyle: .complete, timeStyle: .omitted, timeZone: draft.timeZone))").font(.footnote).foregroundStyle(.secondary)
+                Text("Najbliższa podróż: \(PolishRegionalFormat.dateTime(next, dateStyle: .complete, timeStyle: .omitted, timeZone: draft.timeZone))").font(.footnote).foregroundStyle(Color.naviTextSecondary)
             }
             IOSPlannedTripTimeSummary(departure: estimate.departure, arrival: estimate.arrival, timeZone: draft.timeZone)
-            if estimate.departure < Date() { Text("Zalecana godzina wyjazdu już minęła. Zmień termin lub bufor.").font(.footnote).foregroundStyle(.orange) }
-        } else if let validation = draft.validationMessage { Text(validation).font(.subheadline).foregroundStyle(.secondary) }
+            if estimate.departure < Date() { Text("Zalecana godzina wyjazdu już minęła. Zmień termin lub bufor.").font(.footnote).foregroundStyle(Color.astraWarning) }
+        } else if let validation = draft.validationMessage { Text(validation).font(.subheadline).foregroundStyle(Color.naviTextSecondary) }
     }
 
     private var previewCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            IOSSectionHeading(title: "Podgląd podróży", symbol: "map")
+            AstraSectionHeader("Podgląd podróży", symbol: "map.fill")
             resultSummary
             if draft.hasPreview {
                 Text(draft.mapState.routeOptions.count > 1 ? "Wybierz przebieg trasy" : "Wyznaczona trasa").font(.subheadline.weight(.semibold))
@@ -229,27 +259,33 @@ struct IOSPlannedTripWorkspace: View {
                     IOSPlannedTripRouteOption(route: route, index: index,
                         selected: draft.mapState.route?.id == route.id) { draft.select(route) }
                 }
-                if let date = draft.previewCalculatedAt { Text("Obliczono \(PolishRegionalFormat.dateTime(date, timeZone: draft.timeZone))").font(.footnote).foregroundStyle(.secondary) }
+                if let date = draft.previewCalculatedAt { Text("Obliczono \(PolishRegionalFormat.dateTime(date, timeZone: draft.timeZone))").font(.footnote).foregroundStyle(Color.naviTextSecondary) }
                 Text("Podgląd dla wybranego terminu. Przed rozpoczęciem podróży trasa jest obliczana ponownie.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(Color.naviTextSecondary)
             }
             if let message = draft.routeMessage {
-                Text(message).font(.footnote).foregroundStyle(.orange)
-                Button("Przelicz ponownie", systemImage: "arrow.clockwise") { draft.invalidatePreview(); previewRevision += 1 }
+                AstraNotice(message, symbol: "exclamationmark.triangle.fill", tint: .astraWarning) {
+                    AstraActionButton("Przelicz ponownie", symbol: "arrow.clockwise", kind: .secondary) {
+                        draft.invalidatePreview(); previewRevision += 1
+                    }
+                }
             }
-        }.padding(16).iosCardSurface()
+        }
+        .astraCard()
     }
 
     private var additionalOptions: some View {
         VStack(alignment: .leading, spacing: 16) {
-            TextField("Nazwa podróży (opcjonalnie)", text: $draft.title).textFieldStyle(.roundedBorder)
-            Button("Wybierz wydarzenie z kalendarza", systemImage: "calendar") { draft.cancelCalculation(); pane = .calendar }
+            AstraField("Nazwa podróży (opcjonalnie)", text: $draft.title)
+            AstraActionButton("Wybierz wydarzenie z kalendarza", symbol: "calendar", kind: .secondary) {
+                draft.cancelCalculation(); pane = .calendar
+            }
             Picker("Powtarzaj", selection: $draft.repeatRule) { ForEach(PlannedTrip.RepeatRule.allCases) { Text($0.title).tag($0) } }
             if draft.repeatRule == .custom {
                 IOSPlannedTripWeekdayPicker(weekdays: $draft.weekdays)
             }
             if !draft.waypoints.isEmpty { Stepper("Łączny czas postojów: \(draft.stopMinutes) min", value: $draft.stopMinutes, in: 0...360, step: 5) }
-            IOSSectionHeading(title: "Przypomnienia", symbol: "bell")
+            AstraSectionHeader("Przypomnienia")
             ForEach([1_440, 60, 15, 0], id: \.self) { minutes in
                 Toggle(minutes == 1_440 ? "Dzień wcześniej" : minutes == 0 ? "W chwili wyjazdu" : "\(minutes) min przed wyjazdem", isOn: Binding(
                     get: { draft.reminders.contains(minutes) }, set: { if $0 { draft.reminders.insert(minutes) } else { draft.reminders.remove(minutes) } }))
@@ -268,41 +304,49 @@ struct IOSPlannedTripWorkspace: View {
                 Toggle("Unikaj promów", isOn: $draft.preferences.avoidFerries)
                 Toggle("Unikaj dróg nieutwardzonych", isOn: $draft.preferences.avoidUnpaved)
             }
-            Text("Przypomnienia korzystają z ostatniego przeliczenia. Odświeżanie w tle zależy od systemu.").font(.footnote).foregroundStyle(.secondary)
+            Text("Przypomnienia korzystają z ostatniego przeliczenia. Odświeżanie w tle zależy od systemu.").font(.footnote).foregroundStyle(Color.naviTextSecondary)
         }.font(.subheadline)
     }
 
     private var saveFooter: some View {
         VStack(spacing: 8) {
             if draft.savedTrip != nil {
-                Button { dismiss() } label: { Text("Gotowe").font(.headline).frame(maxWidth: .infinity, minHeight: 46) }.buttonStyle(.borderedProminent)
+                AstraActionButton("Gotowe", symbol: "checkmark") { dismiss() }
             } else {
-                if draft.calculating { Text("Obliczam trasę…").font(.caption).foregroundStyle(.secondary) }
+                if draft.calculating { AstraFootnote("Obliczam trasę…") }
                 else if let estimate = draft.estimate {
                     Text("Wyjazd około \(PolishRegionalFormat.time(estimate.departure, timeZone: draft.timeZone)) · \(TravelDurationFormatter.string(minutes: Int(ceil(estimate.travelSeconds / 60))))")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        .font(.footnote.weight(.semibold)).monospacedDigit().foregroundStyle(Color.naviTextSecondary)
                 }
-                Button { Task { if await draft.save(to: service, withoutRoute: false), let trip = draft.savedTrip { onSaved(trip) } } } label: {
-                    HStack { if draft.saving { ProgressView().tint(.white) }; Text(draft.saving ? "Zapisuję…" : "Zapisz plan").font(.headline) }
-                        .frame(maxWidth: .infinity, minHeight: 46)
-                }.buttonStyle(.borderedProminent).disabled(draft.saving || !draft.hasPreview || draft.validationMessage != nil)
+                AstraActionButton(draft.saving ? "Zapisuję…" : "Zapisz plan", symbol: "calendar.badge.checkmark", busy: draft.saving) {
+                    Task { if await draft.save(to: service, withoutRoute: false), let trip = draft.savedTrip { onSaved(trip) } }
+                }
+                .disabled(draft.saving || !draft.hasPreview || draft.validationMessage != nil)
                 if !draft.hasPreview && draft.validationMessage == nil {
                     Button("Zapisz bez wyliczenia trasy") {
                         Task { if await draft.save(to: service, withoutRoute: true), let trip = draft.savedTrip { onSaved(trip) } }
-                    }.font(.footnote).frame(minHeight: 44).disabled(draft.saving)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minHeight: AstraGlass.target)
+                    .disabled(draft.saving)
                 }
             }
-        }.padding(.horizontal, 16).padding(.vertical, 10)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
     }
 
     private func savedSummary(_ trip: PlannedTrip) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Plan zapisany", systemImage: "checkmark.circle.fill").font(.title3.weight(.semibold)).foregroundStyle(.green)
-            Text("\(trip.origin.name) → \(trip.destination.name)").font(.headline)
-            Text(PolishRegionalFormat.dateTime(trip.targetDate, timeZone: draft.timeZone))
-            if trip.estimate == nil { Text("Godzina wyjazdu nie została obliczona. Plan zapisano; trasę możesz przeliczyć w szczegółach podróży.").foregroundStyle(.orange) }
-            if let message = service.reminderMessage { Text(IOSTripUserMessage.reminders(message)).font(.footnote).foregroundStyle(.secondary) }
+        VStack(alignment: .leading, spacing: 14) {
+            AstraRow("Plan zapisany", subtitle: PolishRegionalFormat.dateTime(trip.targetDate, timeZone: draft.timeZone),
+                     symbol: "checkmark", tint: .astraSuccess, filledIcon: true) { EmptyView() }
+            AstraTripEndpoints(origin: trip.origin.name, stops: trip.waypoints.map(\.name), destination: trip.destination.name)
+            if trip.estimate == nil {
+                AstraFootnote("Godzina wyjazdu nie została obliczona. Plan zapisano; trasę możesz przeliczyć w szczegółach podróży.", tint: .astraWarning)
+            }
+            if let message = service.reminderMessage { AstraFootnote(IOSTripUserMessage.reminders(message)) }
         }
+        .astraCard()
     }
 
     private func search(_ role: IOSTripPointRole) { draft.selectedRole = role; draft.searchQuery = ""; draft.message = nil; draft.cancelCalculation(); pane = .search }
@@ -387,24 +431,29 @@ extension IOSPlannedTripWorkspace {
                 HStack {
                     Button {
                         draft.mapState.routeOriginMapSelectionActive = false; pane = .search
-                    } label: { Label("Wstecz", systemImage: "chevron.left").padding(12) }
-                    .modifier(NavigationGlassSurface(radius: 22, interactive: true))
+                    } label: { AstraFloatingLabel(symbol: "chevron.left") }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Wstecz")
                     Spacer()
-                    Text(draft.selectedRole.title).font(.headline).padding(12)
-                        .modifier(NavigationGlassSurface(radius: 22))
+                    Text(draft.selectedRole.title).font(.headline)
+                        .foregroundStyle(Color.naviTextPrimary)
+                        .padding(.horizontal, 20).frame(minHeight: 48)
+                        .astraGlass(Capsule())
                 }
                 Spacer()
                 VStack(alignment: .leading, spacing: 12) {
                     Text(draft.mapCandidate?.address ?? draft.mapCandidate?.name ?? "Przesuń mapę pod pinezkę")
                         .font(.headline).lineLimit(3)
-                    if draft.geocoding { ProgressView("Odczytuję adres…").font(.footnote) }
-                    Text("Przesuń mapę, dotknij miejsca lub przytrzymaj wybrany punkt.").font(.footnote).foregroundStyle(.secondary)
-                    if let message = draft.message { Text(message).font(.footnote).foregroundStyle(.red) }
-                    Button {
+                    if draft.geocoding { AstraLoadingRow(title: "Odczytuję adres…") }
+                    Text("Przesuń mapę, dotknij miejsca lub przytrzymaj wybrany punkt.").font(.footnote).foregroundStyle(Color.naviTextSecondary)
+                    if let message = draft.message { Text(message).font(.footnote).foregroundStyle(Color.astraDanger) }
+                    AstraActionButton(draft.selectedRole.confirmation, symbol: "checkmark") {
                         if let candidate = draft.mapCandidate { choose(candidate, role: draft.selectedRole) }
-                    } label: { Text(draft.selectedRole.confirmation).font(.headline).frame(maxWidth: .infinity, minHeight: 46) }
-                    .buttonStyle(.borderedProminent).disabled(draft.mapCandidate == nil)
-                }.padding(16).modifier(NavigationStableSurface(radius: 22))
+                    }
+                    .disabled(draft.mapCandidate == nil)
+                }
+                .padding(18)
+                .astraPanel(radius: AstraGlass.Radius.sheet)
             }.padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: 560).frame(maxWidth: .infinity)
         }
     }

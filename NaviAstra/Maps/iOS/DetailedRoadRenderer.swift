@@ -356,7 +356,8 @@ final class DetailedRoadRenderer {
                 let marking = id.hasSuffix("-junction") || id.hasSuffix("-gore")
                 fill.fillColor = NSExpression(forConstantValue: UIColor(naviHex:
                     marking ? (dark ? 0xB8C6CB : 0xFFFFFF)
-                        : (casing ? (dark ? 0x42434A : 0xD5D3CF) : (dark ? 0x26282D : 0xE8E9EC))))
+                        : (casing ? (dark ? NaviAstraColorPalette.mapAsphaltOutlineNight : NaviAstraColorPalette.mapAsphaltOutlineDay)
+                                  : (dark ? NaviAstraColorPalette.mapAsphaltNight : NaviAstraColorPalette.mapAsphaltDay))))
             } else if let line = style.layer(withIdentifier: id) as? MLNLineStyleLayer {
                 line.lineColor = NSExpression(forConstantValue: UIColor(naviHex: dark ? 0xB8C6CB : 0xFFFFFF))
             }

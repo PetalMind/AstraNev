@@ -8,11 +8,11 @@ struct MapSourceAttributionView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Zdjęcia satelitarne i lotnicze") {
+                AstraFormSection("Zdjęcia satelitarne i lotnicze", symbol: "globe.europe.africa.fill") {
                     SatelliteMapCredits()
                 }
                 if MapTilerEnvironmentStyle.configuredURL != nil {
-                    Section("Szczegóły otoczenia") {
+                    AstraFormSection("Szczegóły otoczenia", symbol: "building.2.fill") {
                         Link(destination: URL(string: "https://www.maptiler.com/copyright/")!) {
                             Image("MapTilerLogo")
                                 .resizable().scaledToFit().frame(width: 134, height: 40)
@@ -22,19 +22,20 @@ struct MapSourceAttributionView: View {
                         Link("© MapTiler", destination: URL(string: "https://www.maptiler.com/copyright/")!)
                     }
                 }
-                Section("Dane mapowe") {
+                AstraFormSection("Dane mapowe", symbol: "map.fill") {
                     Link("© autorzy OpenStreetMap · licencja ODbL",
                          destination: URL(string: "https://www.openstreetmap.org/copyright")!)
                     Link("OpenFreeMap · mapa bazowa", destination: URL(string: "https://openfreemap.org")!)
                     Link("OpenMapTiles · schemat danych", destination: URL(string: "https://openmaptiles.org")!)
                 }
-                Section("Silnik mapy") {
+                AstraFormSection("Silnik mapy", symbol: "gearshape.fill") {
                     Link("MapLibre · licencja BSD", destination: URL(string: "https://maplibre.org")!)
                 }
             }
+            .astraSheet()
             .navigationTitle("Źródła mapy")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Zamknij", action: onClose) } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Zamknij", systemImage: "xmark", action: onClose) } }
         }
         .environment(\.locale, Locale(identifier: "pl_PL"))
     }

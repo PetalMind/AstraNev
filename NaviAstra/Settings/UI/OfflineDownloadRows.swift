@@ -23,36 +23,38 @@ struct OfflineMapRegionRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label(region.name, systemImage: region.state == .complete ? "checkmark.circle.fill" : "map")
-                .font(.headline)
-                .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 12) {
+            AstraRow(region.name,
+                     subtitle: "\(region.bounds.dimensions) · \(OfflineStorageFormat.bytes(Int64(clamping: region.bytes)))",
+                     symbol: region.state == .complete ? "checkmark" : "map.fill",
+                     tint: region.error != nil ? .astraDanger : region.state == .complete ? .astraSuccess : .accentColor,
+                     filledIcon: region.state == .complete) { EmptyView() }
             Text(region.status)
-                .font(.subheadline)
-                .foregroundStyle(region.error == nil ? Color.secondary : .red)
-            Text("\(region.bounds.dimensions) · \(OfflineStorageFormat.bytes(Int64(clamping: region.bytes)))")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(region.error == nil ? Color.naviTextSecondary : Color.astraDanger)
             if region.state == .active {
                 if let progress = region.progress {
                     ProgressView(value: progress).accessibilityLabel("Pobieranie: \(region.name)")
                 } else {
-                    ProgressView("Pobieranie mapy")
+                    AstraLoadingRow(title: "Pobieranie mapy")
                 }
             }
             if let error = region.error {
                 Label(error, systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(.red)
+                    .font(.footnote).foregroundStyle(Color.astraDanger)
             }
             actionsLayout {
                 if region.state == .active || region.state == .inactive {
-                    Button(region.state == .active ? "Wstrzymaj" : "Wznów", action: onToggle)
-                        .buttonStyle(.bordered)
-                        .frame(minHeight: IOSLayout.minimumTarget)
+                    Button(action: onToggle) {
+                        AstraActionLabel(title: region.state == .active ? "Wstrzymaj" : "Wznów",
+                                         symbol: region.state == .active ? "pause.fill" : "play.fill", kind: .secondary)
+                    }
                 }
-                Button("Usuń mapę", role: .destructive, action: onRemove)
-                    .buttonStyle(.bordered)
-                    .frame(minHeight: IOSLayout.minimumTarget)
+                Button(role: .destructive, action: onRemove) {
+                    AstraActionLabel(title: "Usuń mapę", symbol: "trash", kind: .destructive)
+                }
             }
+            .buttonStyle(.astraPress)
             .disabled(isDeleting)
         }
         .padding(.vertical, 8)
@@ -69,20 +71,23 @@ struct OfflineRoutingPackRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label(pack.name, systemImage: isActive ? "checkmark.circle.fill" : "shippingbox")
-                .font(.headline)
-            Text(OfflineStorageFormat.bytes(pack.bytes)).font(.caption).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 12) {
+            AstraRow(pack.name, subtitle: OfflineStorageFormat.bytes(pack.bytes),
+                     symbol: isActive ? "checkmark" : "shippingbox.fill",
+                     tint: isActive ? .astraSuccess : .accentColor, filledIcon: isActive) { EmptyView() }
             let layout = dynamicTypeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                 : AnyLayout(HStackLayout(spacing: 12))
             layout {
-                Button(isActive ? "Aktywna paczka" : "Używaj tej paczki", action: onActivate)
-                    .disabled(isActive)
-                Button("Usuń paczkę", role: .destructive, action: onRemove)
+                Button(action: onActivate) {
+                    AstraActionLabel(title: isActive ? "Aktywna paczka" : "Używaj tej paczki", kind: .secondary)
+                }
+                .disabled(isActive)
+                Button(role: .destructive, action: onRemove) {
+                    AstraActionLabel(title: "Usuń paczkę", symbol: "trash", kind: .destructive)
+                }
             }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
+            .buttonStyle(.astraPress)
         }
         .padding(.vertical, 8)
         .disabled(isRemoving)

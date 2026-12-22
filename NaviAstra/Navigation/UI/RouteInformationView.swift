@@ -6,6 +6,9 @@ struct RouteInformationView: View {
     private static let logger = Logger(subsystem: "NaviAstra", category: "RouteInformation")
     let route: NavigationRoute
     @State private var expanded = false
+    @State private var showsRoads = false
+    @State private var showsElevation = false
+    @State private var showsSections = false
     @State private var details: DetailedRouteInformation?
     @State private var loading = false
     @State private var failure: String?
@@ -14,26 +17,24 @@ struct RouteInformationView: View {
 
     var body: some View {
         if let information = route.information {
-            DisclosureGroup(information.scopeDescription ?? "Szczegóły trasy", isExpanded: $expanded) {
-                VStack(alignment: .leading, spacing: 12) {
+            AstraDisclosure(title: information.scopeDescription ?? "Szczegóły trasy", symbol: "road.lanes",
+                            isExpanded: $expanded) {
+                VStack(alignment: .leading, spacing: 16) {
                     summary(information)
-                    if expanded {
-                        detailedContent
-                            .task(id: retry) { await load(information.source) }
+                    detailedContent
+                        .task(id: retry) { await load(information.source) }
+                    VStack(alignment: .leading, spacing: 4) {
+                        AstraFootnote("Ograniczenia mogą być niepełne. Kwoty opłat nie są uwzględnione.")
+                        Link("© OpenStreetMap", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
+                            .font(.footnote)
                     }
-                    Text("Ograniczenia mogą być niepełne. Kwoty opłat nie są uwzględnione.")
-                        .font(.caption2).foregroundStyle(.secondary)
-                    Link("© OpenStreetMap", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
-                        .font(.caption2).foregroundStyle(.secondary)
                 }
-                .padding(.top, 8)
             }
-            .font(.subheadline)
         }
     }
 
     private func summary(_ information: RouteInformation) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 9) {
             row("Odcinki płatne", flag(information.toll))
             row("Autostrady", flag(information.highway))
             row("Promy", flag(information.ferry))
@@ -43,29 +44,33 @@ struct RouteInformationView: View {
                 row("Cel po stronie", side == "left" ? "Lewej" : "Prawej")
             }
             let notices = Array(Set(route.maneuvers.flatMap { $0.information?.notices ?? [] })).sorted()
-            ForEach(notices, id: \.self) { Text($0).font(.caption).foregroundStyle(.orange) }
+            ForEach(notices, id: \.self) { AstraNotice($0, symbol: "exclamationmark.triangle.fill", tint: .astraWarning) }
         }
     }
 
     @ViewBuilder private var detailedContent: some View {
-        if loading { ProgressView("Pobieranie szczegółów odcinków…").font(.caption) }
+        if loading { AstraLoadingRow(title: "Pobieranie szczegółów odcinków…") }
         if let failure {
-            Text(failure).font(.caption).foregroundStyle(.secondary)
-            if route.information?.source != nil {
-                Button("Spróbuj ponownie") { retry += 1 }.font(.caption)
+            AstraNotice(failure, symbol: "wifi.exclamationmark", tint: .astraWarning) {
+                if route.information?.source != nil {
+                    AstraActionButton("Spróbuj ponownie", symbol: "arrow.clockwise", kind: .secondary) { retry += 1 }
+                }
             }
         }
         if let details {
             if details.completedLegs < details.totalLegs {
-                Text("Nie udało się pobrać wszystkich szczegółów trasy.")
-                    .font(.caption).foregroundStyle(.orange)
-                Button("Ponów pobieranie") { retry += 1 }.font(.caption)
+                AstraNotice("Nie udało się pobrać wszystkich szczegółów trasy.",
+                            symbol: "exclamationmark.triangle.fill", tint: .astraWarning) {
+                    AstraActionButton("Ponów pobieranie", symbol: "arrow.clockwise", kind: .secondary) { retry += 1 }
+                }
             }
             if !details.countries.isEmpty { row("Kraje odcinków", details.countries.joined(separator: " · ")) }
             if !details.regions.isEmpty { row("Regiony", details.regions.joined(separator: " · ")) }
             if !details.sections.isEmpty {
-                DisclosureGroup("Nawierzchnia, rodzaje dróg i limity") {
-                    VStack(alignment: .leading, spacing: 8) {
+                AstraRowDivider(inset: 0)
+                AstraDisclosure(title: "Nawierzchnia, drogi i limity", symbol: "road.lanes.curved.right",
+                                isExpanded: $showsRoads) {
+                    VStack(alignment: .leading, spacing: 14) {
                         ForEach(["Nawierzchnia", "Klasa drogi", "Rodzaj odcinka", "Limit prędkości", "Liczba pasów", "Chodnik", "Pas rowerowy", "Trudność szlaku"], id: \.self) { title in
                             distribution(title, sections: details.sections)
                         }
@@ -73,51 +78,64 @@ struct RouteInformationView: View {
                             let length = details.sections.filter { section in section.attributes.contains { $0.title == title && $0.value == "Tak" } }.reduce(0) { $0 + $1.lengthMeters }
                             if length > 0 { row(title, formatDistance(length)) }
                         }
-                    }.padding(.top, 6)
+                    }
                 }
+                AstraRowDivider(inset: 0)
                 elevation(details)
-                DisclosureGroup("Odcinki drogi") {
-                    LazyVStack(alignment: .leading, spacing: 10) {
+                AstraRowDivider(inset: 0)
+                AstraDisclosure(title: "Odcinki drogi", subtitle: "\(details.sections.count)",
+                                symbol: "point.topleft.down.to.point.bottomright.curvepath", isExpanded: $showsSections) {
+                    LazyVStack(alignment: .leading, spacing: 12) {
                         ForEach(details.sections) { section in
                             DisclosureGroup {
-                                VStack(alignment: .leading, spacing: 4) {
+                                VStack(alignment: .leading, spacing: 6) {
                                     row("Długość", formatDistance(section.lengthMeters))
                                     ForEach(roadInformationItems(section.attributes)) { item in row(item.title, item.value) }
-                                }.padding(.top, 4)
+                                }.padding(.top, 6)
                             } label: {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(section.names.isEmpty ? "Droga bez nazwy" : section.names.joined(separator: " · "))
-                                    Text("Od \(formatDistance(section.startMeters)) · \(formatDistance(section.lengthMeters))")
-                                        .font(.caption2).foregroundStyle(.secondary)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Color.naviTextPrimary)
+                                    AstraFootnote("Od \(formatDistance(section.startMeters)) · \(formatDistance(section.lengthMeters))")
                                 }
+                                .multilineTextAlignment(.leading)
                             }
                         }
-                    }.padding(.top, 6)
+                    }
                 }
             }
         }
     }
 
-    @ViewBuilder private func elevation(_ details: DetailedRouteInformation) -> some View {
-        let known = details.elevations.filter { $0.heightMeters != nil }
-        DisclosureGroup("Profil wysokości") {
-            if known.count > 1 {
-                Chart(chartPoints(details.elevations)) { point in
-                    LineMark(x: .value("Dystans (km)", point.distance / 1000),
-                             y: .value("Wysokość (m)", point.height), series: .value("Część", point.series))
-                }
-                .chartYAxisLabel("m n.p.m.")
-                .chartXAxisLabel("km")
-                .frame(height: 150)
-                if let low = known.compactMap(\.heightMeters).min(), let high = known.compactMap(\.heightMeters).max() {
+    private func elevation(_ details: DetailedRouteInformation) -> some View {
+        let known = details.elevations.compactMap(\.heightMeters)
+        return AstraDisclosure(title: "Profil wysokości", symbol: "mountain.2.fill", isExpanded: $showsElevation) {
+            if known.count > 1, let low = known.min(), let high = known.max() {
+                VStack(alignment: .leading, spacing: 12) {
+                    Chart(chartPoints(details.elevations)) { point in
+                        AreaMark(x: .value("Dystans (km)", point.distance / 1000),
+                                 yStart: .value("Podstawa (m)", low),
+                                 yEnd: .value("Wysokość (m)", point.height), series: .value("Część", point.series))
+                            .foregroundStyle(LinearGradient(colors: [Color.accentColor.opacity(0.4), Color.accentColor.opacity(0.03)],
+                                                            startPoint: .top, endPoint: .bottom))
+                            .accessibilityHidden(true)
+                        LineMark(x: .value("Dystans (km)", point.distance / 1000),
+                                 y: .value("Wysokość (m)", point.height), series: .value("Część", point.series))
+                            .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                    }
+                    .chartYScale(domain: low...max(high, low + 10))
+                    .chartYAxisLabel("m n.p.m.")
+                    .chartXAxisLabel("km")
+                    .frame(height: 160)
+                    .accessibilityLabel("Profil wysokości trasy")
                     row("Najniższy / najwyższy punkt", "\(Int(low.rounded())) / \(Int(high.rounded())) m n.p.m.")
+                    row("Podejścia / podjazdy", details.ascent.map { "około \(Int($0.rounded())) m" } ?? "Brak pełnych danych")
+                    row("Zejścia / zjazdy", details.descent.map { "około \(Int($0.rounded())) m" } ?? "Brak pełnych danych")
+                    AstraFootnote("Wysokości i przewyższenia są szacunkowe.")
                 }
-                row("Podejścia / podjazdy", details.ascent.map { "około \(Int($0.rounded())) m" } ?? "Brak pełnych danych")
-                row("Zejścia / zjazdy", details.descent.map { "około \(Int($0.rounded())) m" } ?? "Brak pełnych danych")
-                Text("Wysokości i przewyższenia są szacunkowe.")
-                    .font(.caption2).foregroundStyle(.secondary)
             } else {
-                Text("Profil wysokości niedostępny.").font(.caption).foregroundStyle(.secondary)
+                AstraFootnote("Profil wysokości niedostępny.")
             }
         }
     }
@@ -140,22 +158,25 @@ struct RouteInformationView: View {
     private func distribution(_ title: String, sections: [RouteRoadSection]) -> some View {
         let groups = Dictionary(grouping: sections) { section in
             section.attributes.first { $0.title == title }?.value ?? "Brak danych"
-        }
-        return VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.caption.weight(.semibold))
-            ForEach(groups.keys.sorted(), id: \.self) { value in
-                let length = (groups[value] ?? []).reduce(0) { $0 + $1.lengthMeters }
-                row(value, formatDistance(length))
+        }.mapValues { $0.reduce(0) { $0 + $1.lengthMeters } }
+        let total = max(1, groups.values.reduce(0, +))
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.subheadline.weight(.semibold))
+            ForEach(groups.keys.sorted { (groups[$0] ?? 0) > (groups[$1] ?? 0) }, id: \.self) { value in
+                let length = groups[value] ?? 0
+                VStack(spacing: 4) {
+                    row(value, formatDistance(length))
+                    Gauge(value: length, in: 0...total) { EmptyView() }
+                        .gaugeStyle(.accessoryLinearCapacity)
+                        .tint(value == "Brak danych" ? Color.naviTextInactive : Color.accentColor)
+                        .accessibilityHidden(true)
+                }
             }
         }
     }
 
     private func row(_ title: String, _ value: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Text(title).foregroundStyle(.secondary)
-            Spacer(minLength: 8)
-            Text(value).multilineTextAlignment(.trailing)
-        }.font(.caption)
+        AstraValueRow(title, value)
     }
 
     private func roadInformationItems(_ attributes: [RouteInformationItem]) -> [RouteInformationItem] {
@@ -218,21 +239,21 @@ struct ManeuverInformationView: View {
 
     var body: some View {
         if let information = maneuver.information {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 2) {
                 if information.distanceMeters != nil || information.duration != nil {
-                    Text(stage(information)).font(.caption2).foregroundStyle(.secondary)
+                    Text(stage(information)).foregroundStyle(Color.naviTextSecondary)
                 }
                 if !information.notices.isEmpty {
-                    Text(information.notices.joined(separator: " · ")).font(.caption2).foregroundStyle(.orange)
+                    Text(information.notices.joined(separator: " · ")).foregroundStyle(Color.astraWarning)
                 }
-
             }
+            .font(.caption)
         }
     }
     private func stage(_ info: ManeuverInformation) -> String {
         var parts: [String] = []
         if let length = info.distanceMeters {
-            parts.append(length >= 1000 ? String(format: "%.1f km", length / 1000) : "\(Int(length.rounded())) m")
+            parts.append(length >= 1000 ? (length / 1000).formatted(.number.precision(.fractionLength(1)).locale(PolishRegionalFormat.locale)) + " km" : "\(Int(length.rounded())) m")
         }
         if let duration = info.duration { parts.append(duration < 60 ? "\(Int(duration.rounded())) s" : "około \(Int((duration / 60).rounded())) min") }
         return "Odcinek: " + parts.joined(separator: " · ")

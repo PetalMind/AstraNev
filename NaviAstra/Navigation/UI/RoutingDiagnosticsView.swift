@@ -23,54 +23,57 @@ struct RoutingDiagnosticsView: View {
 
     var body: some View {
         Form {
-            Section("Lokalna diagnostyka") {
-                Toggle("Zapisuj decyzje routingu", isOn: $diagnostics.recordingEnabled)
-                Text("Zapis zawiera warianty i współrzędne tras. Pozostaje na urządzeniu: maksymalnie 20 zapisów i 20 MB. Nie jest wysyłany do serwera.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Button("Usuń zapisane decyzje", role: .destructive) {
+            AstraFormSection("Lokalna diagnostyka", symbol: "stethoscope",
+                             footer: "Zapis zawiera warianty i współrzędne tras. Pozostaje na urządzeniu: maksymalnie 20 zapisów i 20 MB. Nie jest wysyłany do serwera.") {
+                Toggle("Zapisuj decyzje dotyczące tras", isOn: $diagnostics.recordingEnabled)
+                Button("Usuń zapisane decyzje", systemImage: "trash", role: .destructive) {
                     Task { do { try await RoutingDiagnosticsArchive.shared.clear() } catch { self.error = error.localizedDescription } }
                 }
-                if let archiveError = diagnostics.archiveError { Text(archiveError).foregroundStyle(.orange) }
+                if let archiveError = diagnostics.archiveError { AstraFootnote(archiveError, tint: .astraWarning) }
             }
             DrivingLearningDiagnosticsView()
             if let matching = navigation.state.mapMatchingResult {
-                Section("Dopasowanie pozycji") {
-                    LabeledContent("Droga", value: matching.roadName ?? "Brak nazwy")
-                    LabeledContent("Jakość dopasowania", value: percent(matching.match.confidence))
-                    LabeledContent("Niejednoznaczność", value: matching.ambiguous ? "Tak" : "Nie")
-                    LabeledContent("Stan zjazdu", value: navigation.state.deviationState.rawValue)
+                AstraFormSection("Dopasowanie pozycji", symbol: "location.viewfinder") {
+                    AstraValueRow("Droga", matching.roadName ?? "Brak nazwy")
+                    AstraValueRow("Jakość dopasowania", percent(matching.match.confidence))
+                    AstraValueRow("Niejednoznaczność", matching.ambiguous ? "Tak" : "Nie")
+                    AstraValueRow("Stan zjazdu", deviationTitle)
                 }
             }
             if let reliability = navigation.state.routeReliability {
-                Section("Ruch i ETA") {
-                    LabeledContent("Pozostała geometria", value: meters(reliability.coverage.routeDistance))
-                    LabeledContent("Monitorowany korytarz", value: meters(reliability.coverage.monitoredDistance))
-                    LabeledContent("Świeże pomiary", value: meters(reliability.coverage.freshDistance))
-                    LabeledContent("Pokrycie korytarza", value: percent(reliability.coverage.corridorFraction))
-                    LabeledContent("Pokrycie pozostałej trasy", value: percent(reliability.coverage.routeFraction))
-                    LabeledContent("Jakość danych", value: reliability.level.title)
-                    LabeledContent("Budżet próbek", value: String(navigation.state.trafficSamplingBudget))
-                    if let confidence = navigation.state.etaConfidence { Text(confidence.explanation) }
-                    Text("Ocena jakości danych nie jest prawdopodobieństwem przyjazdu na czas. Statystyczny przedział ETA nie jest jeszcze skalibrowany.")
-                        .font(.caption).foregroundStyle(.secondary)
+                AstraFormSection("Ruch i czas przyjazdu", symbol: "car.2.fill",
+                                 footer: "Ocena jakości danych nie jest prawdopodobieństwem przyjazdu na czas. Statystyczny przedział czasu przyjazdu nie jest jeszcze skalibrowany.") {
+                    AstraValueRow("Pozostała geometria", meters(reliability.coverage.routeDistance))
+                    AstraValueRow("Monitorowany korytarz", meters(reliability.coverage.monitoredDistance))
+                    AstraValueRow("Świeże pomiary", meters(reliability.coverage.freshDistance))
+                    AstraValueRow("Pokrycie korytarza", percent(reliability.coverage.corridorFraction))
+                    AstraValueRow("Pokrycie pozostałej trasy", percent(reliability.coverage.routeFraction))
+                    AstraValueRow("Jakość danych", reliability.level.title)
+                    AstraValueRow("Budżet próbek", String(navigation.state.trafficSamplingBudget))
+                    if let confidence = navigation.state.etaConfidence { AstraFootnote(confidence.explanation) }
                 }
             }
             if let record = diagnostics.latest {
-                Section("Ostatnia decyzja") {
-                    LabeledContent("Źródło", value: record.source)
-                    LabeledContent("Preferencja", value: record.preference.title)
-                    if let failure = record.failure { Text(failure).foregroundStyle(.orange) }
+                AstraFormSection("Ostatnia decyzja", symbol: "arrow.triangle.branch",
+                                 footer: "Niższa wartość rankingu jest lepsza. Składowe mają stałą skalę, a ranking uwzględnia limity objazdu. Brak porównywalnych danych wyłącza dane kryterium.") {
+                    AstraValueRow("Źródło", record.source)
+                    AstraValueRow("Preferencja", record.preference.title)
+                    if let failure = record.failure { AstraFootnote(failure, tint: .astraWarning) }
                     if let seconds = record.calculationSeconds {
-                        LabeledContent("Obliczenie planu", value: seconds.formatted(.number.precision(.fractionLength(2))) + " s")
+                        AstraValueRow("Obliczenie planu", seconds.formatted(.number.precision(.fractionLength(2)).locale(PolishRegionalFormat.locale)) + " s")
                     }
                     ForEach(Array(record.candidates.enumerated()), id: \.element.id) { index, candidate in
                         VStack(alignment: .leading, spacing: 5) {
-                            Text("Wariant \(index + 1)\(candidate.id == record.selectedRouteID ? " · aktywny" : "")")
-                                .font(.headline)
+                            HStack {
+                                Text("Wariant \(index + 1)").font(.headline)
+                                if candidate.id == record.selectedRouteID {
+                                    AstraBadge(title: "Aktywny", symbol: "checkmark.circle.fill")
+                                }
+                            }
                             Text("\(meters(candidate.distance)) · \(candidate.eta.map { Int(ceil($0 / 60)).description + " min" } ?? "Droga zablokowana")")
                             Text(candidate.reason).font(.caption)
                             if let personal = candidate.personalEvidence {
-                                Text("Wpływ personalizacji: \(personal.appliedWeight.formatted(.percent))")
+                                Text("Wpływ personalizacji: \(personal.appliedWeight.formatted(.percent.locale(PolishRegionalFormat.locale)))")
                                     .font(.caption)
                                 ForEach(Array(personal.contributions.prefix(8).enumerated()), id: \.offset) { _, contribution in
                                     Text("\(contribution.reason.title): pewność \(number(contribution.metrics.confidence)), siła \(number(contribution.metrics.strength)), dopasowanie \(number(contribution.metrics.relevance)), aktualność \(number(contribution.metrics.recency))")
@@ -83,42 +86,39 @@ struct RoutingDiagnosticsView: View {
                                 .font(.caption)
                         }
                     }
-                    Text("Niższa wartość rankingu jest lepsza. Składowe mają stałą skalę, a ranking uwzględnia limity objazdu. Brak porównywalnych danych wyłącza dane kryterium.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Button("Eksportuj decyzję JSON") { export(record) }
+                    Button("Eksportuj decyzję JSON", systemImage: "square.and.arrow.up") { export(record) }
                 }
             } else {
-                Section { Text("Diagnostyka decyzji pojawi się po wyznaczeniu trasy samochodowej.") }
+                AstraFormSection { AstraFootnote("Diagnostyka decyzji pojawi się po wyznaczeniu trasy samochodowej.") }
             }
-            Section("Jakość rzeczywistych przejazdów") {
-                Button("Odtwórz pomiary ETA z historii") {
+            AstraFormSection("Jakość rzeczywistych przejazdów", symbol: "checkmark.seal",
+                             footer: "Pomiary zapisują się lokalnie co minutę i po przeliczeniu trasy. Porównujemy przewidywania z rzeczywistym przyjazdem; zmiana celu lub przystanków wyłącza przejazd z porównania. Różnice obejmują nieplanowane postoje. Sama liczba przeliczeń nie oznacza błędów.") {
+                Button("Odtwórz pomiary czasu przyjazdu z historii", systemImage: "play.circle") {
                     qualityReplay = RouteQualityReplay.replay(trips)
                 }
                 if let qualityReplay {
-                    LabeledContent("Ukończone przejazdy z pomiarem", value: String(qualityReplay.journeys.count))
+                    AstraValueRow("Ukończone przejazdy z pomiarem", String(qualityReplay.journeys.count))
                     if let difference = qualityReplay.meanInitialAbsoluteError {
-                        LabeledContent("Średni błąd czasu przy starcie", value: qualityDuration(difference))
+                        AstraValueRow("Średni błąd czasu przy starcie", qualityDuration(difference))
                         ForEach(qualityReplay.journeys, id: \.id) { journey in
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Przejazd: \(qualityDuration(journey.actualDuration))")
-                                Text("Średni błąd ETA: \(qualityDuration(journey.meanAbsoluteErrorSeconds)) · przeliczenia: \(journey.reroutes)")
+                                Text("Średni błąd czasu przyjazdu: \(qualityDuration(journey.meanAbsoluteErrorSeconds)) · przeliczenia: \(journey.reroutes)")
                                     .font(.caption)
                             }
                         }
-                        Button("Eksportuj pomiary jakości JSON") { export(qualityReplay) }
+                        Button("Eksportuj pomiary jakości JSON", systemImage: "square.and.arrow.up") { export(qualityReplay) }
                     } else {
-                        Text("Brak ukończonych przejazdów z nowymi pomiarami i pokryciem zapisu co najmniej 80%.")
-                            .font(.caption).foregroundStyle(.secondary)
+                        AstraFootnote("Brak ukończonych przejazdów z nowymi pomiarami i pokryciem zapisu co najmniej 80%.")
                     }
                 }
-                Text("Pomiary zapisują się lokalnie co minutę i po przeliczeniu trasy. Porównujemy przewidywania z rzeczywistym przyjazdem; zmiana celu lub przystanków wyłącza przejazd z porównania. Różnice obejmują nieplanowane postoje. Sama liczba przeliczeń nie oznacza błędów.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Benchmarki krytyczne") {
-                Button("Uruchom 120 scenariuszy syntetycznych") {
+            AstraFormSection("Testy porównawcze", symbol: "gauge.with.dots.needle.67percent",
+                             footer: "Scenariusze syntetyczne sprawdzają algorytmy bez sieci. Odtworzenie zapisanych pomiarów sprawdza ranking; nie oblicza ponownie drogi na serwerze tras.") {
+                Button("Uruchom 120 scenariuszy syntetycznych", systemImage: "play.fill") {
                     run { RoutingBenchmarkSuite.run() }
                 }.disabled(busy)
-                Button("Odtwórz ranking zapisanych decyzji") {
+                Button("Odtwórz ranking zapisanych decyzji", systemImage: "arrow.counterclockwise") {
                     Task {
                         do {
                             let records = try await RoutingDiagnosticsArchive.shared.records()
@@ -127,24 +127,23 @@ struct RoutingDiagnosticsView: View {
                         } catch { self.error = error.localizedDescription }
                     }
                 }.disabled(busy)
-                Button("Importuj decyzję JSON do odtworzenia") { importing = true }.disabled(busy)
-                Text("Scenariusze syntetyczne sprawdzają algorytmy bez sieci. Odtworzenie zapisanych pomiarów sprawdza ranking; nie oblicza ponownie drogi w Valhalli.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Button("Importuj decyzję JSON do odtworzenia", systemImage: "square.and.arrow.down") { importing = true }.disabled(busy)
                 if busy { ProgressView("Obliczanie…") }
                 if let report {
                     Text(report.dataset).font(.caption)
-                    LabeledContent("Scenariusze", value: String(report.cases.count))
-                    LabeledContent("Różnice lub błędy", value: String(report.failures))
-                    LabeledContent("Czas zestawu", value: report.elapsedSeconds.formatted(.number.precision(.fractionLength(3))) + " s")
+                    AstraValueRow("Scenariusze", String(report.cases.count))
+                    AstraValueRow("Różnice lub błędy", String(report.failures))
+                    AstraValueRow("Czas zestawu", number(report.elapsedSeconds) + " s")
                     ForEach(report.cases.filter { !$0.passed }, id: \.id) { item in
-                        Text("\(item.id): \(item.expected) → \(item.measured)").font(.caption).foregroundStyle(.orange)
+                        Text("\(item.id): \(item.expected) → \(item.measured)").font(.caption).foregroundStyle(Color.astraWarning)
                     }
-                    Button("Eksportuj raport JSON") { export(report) }
+                    Button("Eksportuj raport JSON", systemImage: "square.and.arrow.up") { export(report) }
                 }
             }
-            if let error { Section { Text(error).foregroundStyle(.orange) } }
+            if let error { AstraFormSection { AstraFootnote(error, tint: .astraWarning) } }
         }
-        .navigationTitle("Diagnostyka routingu")
+        .astraScreen()
+        .navigationTitle("Diagnostyka tras")
         .fileExporter(isPresented: $exporting, document: document, contentType: .json,
                       defaultFilename: "NaviAstra-routing-diagnostics") { result in
             if case .failure(let failure) = result { error = failure.localizedDescription }
@@ -163,9 +162,17 @@ struct RoutingDiagnosticsView: View {
             } catch { self.error = error.localizedDescription }
         }
     }
+    private var deviationTitle: String {
+        switch navigation.state.deviationState {
+        case .onRoute: "Na trasie"
+        case .suspicious: "Możliwe zjechanie z trasy"
+        case .probablyOffRoute: "Prawdopodobnie poza trasą"
+        case .offRoute: "Poza trasą"
+        }
+    }
     private func percent(_ value: Double) -> String { "\(Int((min(1, max(0, value)) * 100).rounded()))%" }
-    private func meters(_ value: Double) -> String { (value / 1_000).formatted(.number.precision(.fractionLength(1))) + " km" }
-    private func number(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(3))) }
+    private func meters(_ value: Double) -> String { (value / 1_000).formatted(.number.precision(.fractionLength(1)).locale(PolishRegionalFormat.locale)) + " km" }
+    private func number(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(3)).locale(PolishRegionalFormat.locale)) }
     private func qualityDuration(_ seconds: Double) -> String {
         (seconds / 60).formatted(.number.precision(.fractionLength(1)).locale(Locale(identifier: "pl_PL"))) + " min"
     }

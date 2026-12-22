@@ -5,6 +5,14 @@ import Charts
 private enum HistoryTab: String, CaseIterable, Identifiable {
     case trips = "Trasy", activity = "Mapa aktywności", searches = "Wyszukiwania"
     var id: Self { self }
+    var symbol: String {
+        switch self {
+        case .trips: "road.lanes"
+        case .activity: "map"
+        case .searches: "magnifyingglass"
+        }
+    }
+    var shortTitle: String { self == .activity ? "Mapa" : rawValue }
 }
 
 private enum HistoryPeriod: String, CaseIterable, Identifiable {
@@ -54,7 +62,6 @@ struct RouteHistoryView: View {
     @State private var customEnd = Date()
     @State private var pendingRemoval: TripRecord?
     @State private var tab: HistoryTab = .trips
-    @State private var showsFilters = false
 
     private var trips: [TripRecord] {
         let calendar = Calendar.current
@@ -110,32 +117,17 @@ struct RouteHistoryView: View {
 
     private var historyContent: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 6) {
+            VStack(spacing: 10) {
                 if dynamicTypeSize.isAccessibilitySize {
                     historyPicker.pickerStyle(.menu)
                 } else {
-                    historyPicker.pickerStyle(.segmented)
+                    AstraSegmentedPicker(title: "Widok historii",
+                                         items: HistoryTab.allCases.map { .init(value: $0, title: $0.shortTitle, symbol: $0.symbol) },
+                                         selection: $tab)
                 }
-                if tab != .searches {
-                    DisclosureGroup(isExpanded: $showsFilters) {
-                        filters.padding(.top, 8)
-                    } label: {
-                        Label(activeFilterCount == 0 ? "Filtry przejazdów" : "Filtry przejazdów: \(activeFilterCount)",
-                              systemImage: "line.3.horizontal.decrease")
-                            .font(.subheadline.weight(.medium))
-                    }
-                    .padding(.horizontal, 4)
-                    .padding(.top, 8)
-                }
+                if tab != .searches { filters }
             }
-            .padding(14)
-            #if os(iOS)
-            .iosCardSurface(radius: 24)
-            #else
-            .modifier(NavigationGlassSurface(radius: 24))
-            #endif
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
+            .padding(.top, 10)
             .padding(.bottom, 8)
 
             if tab == .trips {
@@ -146,7 +138,7 @@ struct RouteHistoryView: View {
                 searchesList
             }
         }
-        .background { TripHistoryBackground() }
+        .astraScreen()
         .navigationTitle("Historia przejazdów")
         .searchable(text: $searchText, prompt: "Szukaj celu lub adresu")
         #if os(iOS)
@@ -155,33 +147,35 @@ struct RouteHistoryView: View {
         .toolbar {
             if !embeddedInNavigation {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Zamknij", action: onClose)
+                    Button("Zamknij", systemImage: "xmark", action: onClose)
                 }
             }
         }
         .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 0) {
+            VStack(spacing: 10) {
                 if let pendingRemoval {
                     HStack(spacing: 12) {
+                        Image(systemName: "trash").foregroundStyle(Color.astraDanger).accessibilityHidden(true)
                         Text("Ukryto przejazd do: \(pendingRemoval.destination.name)")
-                            .font(.subheadline).lineLimit(2)
+                            .font(.subheadline.weight(.medium)).lineLimit(2)
                         Spacer(minLength: 0)
                         Button("Cofnij") { self.pendingRemoval = nil }
-                            .font(.subheadline.weight(.semibold))
-                            .frame(minHeight: 44)
+                            .font(.headline)
+                            .foregroundStyle(Color.accentColor)
+                            .buttonStyle(.plain)
+                            .frame(minWidth: AstraGlass.target, minHeight: AstraGlass.target)
                     }
-                    .padding(.horizontal).padding(.vertical, 8)
-                    .background(.regularMaterial)
+                    .padding(.horizontal, 18).padding(.vertical, 6)
+                    .astraPanel(radius: AstraGlass.Radius.card, density: 0.5)
                     .accessibilityElement(children: .contain)
                 }
                 if let error = store.errorMessage {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .font(.caption)
-                        .padding()
-                        .frame(maxWidth: .infinity)
-                        .background(.regularMaterial)
+                    AstraNotice(error, symbol: "exclamationmark.triangle.fill", tint: .astraWarning)
+                        .astraPanel(radius: AstraGlass.Radius.card, density: 0.5)
                 }
             }
+            .padding(.horizontal, 16)
+            .padding(.bottom, pendingRemoval == nil && store.errorMessage == nil ? 0 : 8)
         }
         .task(id: pendingRemoval?.id) {
             guard let id = pendingRemoval?.id else { return }
@@ -204,20 +198,37 @@ struct RouteHistoryView: View {
     }
 
     private var filters: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { periodFilter; transportFilter }
-                VStack(alignment: .leading, spacing: 10) { periodFilter; transportFilter }
+        VStack(alignment: .leading, spacing: 10) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    if activeFilterCount > 0 {
+                        Button {
+                            period = .all; mode = nil; status = .all; vehicleFilter = .all
+                        } label: {
+                            AstraChip(title: "Wyczyść filtry", symbol: "xmark", tint: .astraDanger)
+                        }
+                        .buttonStyle(.astraPress)
+                    }
+                    periodFilter
+                    transportFilter
+                    statusFilter
+                    vehiclePicker
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 2)
             }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { statusFilter; vehiclePicker }
-                VStack(alignment: .leading, spacing: 10) { statusFilter; vehiclePicker }
-            }
+            .scrollIndicators(.hidden)
             if period == .custom {
-                DatePicker("Od", selection: $customStart, in: ...customEnd, displayedComponents: .date)
-                DatePicker("Do", selection: $customEnd, in: customStart..., displayedComponents: .date)
+                VStack(spacing: 8) {
+                    DatePicker("Od", selection: $customStart, in: ...customEnd, displayedComponents: .date)
+                    DatePicker("Do", selection: $customEnd, in: customStart..., displayedComponents: .date)
+                }
+                .astraCard(padding: 14, radius: AstraGlass.Radius.tile)
+                .padding(.horizontal, 16)
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(activeFilterCount == 0 ? "Filtry przejazdów" : "Filtry przejazdów: \(activeFilterCount)")
     }
 
     private var statusFilter: some View {
@@ -225,7 +236,7 @@ struct RouteHistoryView: View {
             Picker("Status przejazdu", selection: $status) {
                 ForEach(HistoryStatus.allCases) { Text($0.rawValue).tag($0) }
             }
-        } label: { filterLabel(status.rawValue, symbol: "flag.checkered") }
+        } label: { filterLabel(status == .all ? "Każdy wynik" : status.rawValue, symbol: "flag.checkered", active: status != .all) }
             .accessibilityLabel("Status przejazdu")
             .accessibilityValue(status.rawValue)
     }
@@ -248,7 +259,7 @@ struct RouteHistoryView: View {
                         Text(vehicle.name).tag(HistoryVehicleFilter.vehicle(vehicle.id))
                     }
                 }
-            } label: { filterLabel(vehicleFilterTitle, symbol: "car.side") }
+            } label: { filterLabel(vehicleFilterTitle, symbol: "car.side", active: vehicleFilter != .all) }
                 .accessibilityLabel("Pojazd")
                 .accessibilityValue(vehicleFilterTitle)
         }
@@ -271,7 +282,7 @@ struct RouteHistoryView: View {
                 ForEach(HistoryPeriod.allCases) { Text($0.rawValue).tag($0) }
             }
         } label: {
-            filterLabel(period == .all ? "Cała historia" : period.rawValue, symbol: "calendar")
+            filterLabel(period.rawValue, symbol: "calendar", active: period != .all)
         }
         .accessibilityLabel("Okres")
         .accessibilityValue(period.rawValue)
@@ -284,25 +295,15 @@ struct RouteHistoryView: View {
                 ForEach(TransportMode.allCases) { Text($0.title).tag(Optional($0)) }
             }
         } label: {
-            filterLabel(mode?.title ?? "Każdy", symbol: mode?.symbol ?? "car.side")
+            filterLabel(mode?.title ?? "Każdy transport", symbol: mode?.symbol ?? "arrow.triangle.swap", active: mode != nil)
         }
         .accessibilityLabel("Środek transportu")
         .accessibilityValue(mode?.title ?? "Każdy transport")
     }
 
-    private func filterLabel(_ title: String, symbol: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: symbol).accessibilityHidden(true)
-            Text(title)
-            Image(systemName: "chevron.down")
-                .font(.caption2.weight(.semibold))
-                .accessibilityHidden(true)
-        }
-        .font(.subheadline.weight(.medium))
-        .foregroundStyle(Color.accentColor)
-        .padding(.horizontal, 10)
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
+    private func filterLabel(_ title: String, symbol: String, active: Bool) -> some View {
+        AstraChip(title: title, symbol: symbol, selected: active)
+            .contentShape(Capsule())
     }
 
     private var tripsList: some View {
@@ -310,64 +311,50 @@ struct RouteHistoryView: View {
         let groupedDays = days(for: visibleTrips)
         return List {
             if visibleTrips.isEmpty {
-                ContentUnavailableView(store.trips.isEmpty ? "Brak przejazdów" : "Brak pasujących przejazdów",
-                    systemImage: "point.topleft.down.to.point.bottomright.curvepath",
-                    description: Text(store.trips.isEmpty
+                AstraEmptyState(store.trips.isEmpty ? "Brak przejazdów" : "Brak pasujących przejazdów",
+                    message: store.trips.isEmpty
                         ? "Ukończone i przerwane nawigacje pojawią się tutaj."
-                        : "Zmień filtry lub wpisaną nazwę celu, aby zobaczyć pozostałe przejazdy."))
+                        : "Zmień filtry lub wpisaną nazwę celu, aby zobaczyć pozostałe przejazdy.",
+                    symbol: "point.topleft.down.to.point.bottomright.curvepath")
+                    .historyRow()
             } else {
-                Section {
-                    VStack(alignment: .leading, spacing: 16) {
-                        Label("Podsumowanie", systemImage: "chart.bar.xaxis")
-                            .font(.headline).foregroundStyle(Color.naviTextPrimary)
-                            .accessibilityAddTraits(.isHeader)
-                        HistoryStatistics(trips: visibleTrips, compact: true)
-                        if let energyStore {
-                            let vehicles = energyStore.vehicles.filter { vehicle in
-                                visibleTrips.contains { $0.transportMode == .car && $0.vehicleID == vehicle.id }
-                            }
-                            ForEach(vehicles) { vehicle in
-                                Divider()
-                                EnergyConsumptionSummary(store: energyStore, vehicle: vehicle, trips: store.trips)
-                            }
-                            if !vehicles.isEmpty {
-                                Text("Średnie spalanie obejmuje wszystkie dostępne pomiary pojazdu, niezależnie od filtra historii.")
-                                    .font(.caption).foregroundStyle(Color.naviTextSecondary)
-                            }
+                VStack(alignment: .leading, spacing: 16) {
+                    AstraSectionHeader("Podsumowanie", symbol: "chart.bar.fill")
+                    HistoryStatistics(trips: visibleTrips, compact: true)
+                    if let energyStore {
+                        let vehicles = energyStore.vehicles.filter { vehicle in
+                            visibleTrips.contains { $0.transportMode == .car && $0.vehicleID == vehicle.id }
+                        }
+                        ForEach(vehicles) { vehicle in
+                            AstraRowDivider(inset: 0)
+                            EnergyConsumptionSummary(store: energyStore, vehicle: vehicle, trips: store.trips)
+                        }
+                        if !vehicles.isEmpty {
+                            AstraFootnote("Średnie spalanie obejmuje wszystkie dostępne pomiary pojazdu, niezależnie od filtra historii.")
                         }
                     }
-                    .padding(18)
-                    #if os(iOS)
-                    .iosCardSurface(radius: 24)
-                    #else
-                    .modifier(NavigationGlassSurface(radius: 24))
-                    #endif
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 12, trailing: 16))
                 }
+                .astraCard(padding: 18, radius: AstraGlass.Radius.sheet)
+                .historyRow()
                 ForEach(groupedDays) { day in
                     Section {
                         ForEach(day.trips) { trip in tripLink(trip) }
                     } header: {
                         Text(day.date.formatted(Date.FormatStyle(date: .complete, time: .omitted).locale(TripHistoryFormat.locale)))
-                            .font(.headline).foregroundStyle(Color.naviTextPrimary)
+                            .font(.title3.weight(.bold)).foregroundStyle(Color.naviTextPrimary)
                             .textCase(nil)
-                            .padding(.top, 8)
-                            .padding(.bottom, 6)
+                            .padding(.top, 10)
+                            .padding(.bottom, 4)
                     }
                 }
-                Section {
-                    Label {
-                        Text("Dane i ślady GPS są zapisywane lokalnie podczas nawigacji. Ślady są przechowywane dla 300 najnowszych przejazdów z ostatnich 365 dni. Statystyki starszych przejazdów pozostają w historii.")
-                    } icon: {
-                        Image(systemName: "lock.shield")
-                    }
-                    .font(.caption).foregroundStyle(Color.naviTextSecondary)
-                    .padding(.vertical, 8)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
+                Label {
+                    Text("Dane i ślady GPS są zapisywane lokalnie podczas nawigacji. Ślady są przechowywane dla 300 najnowszych przejazdów z ostatnich 365 dni. Statystyki starszych przejazdów pozostają w historii.")
+                } icon: {
+                    Image(systemName: "lock.shield")
                 }
+                .font(.footnote).foregroundStyle(Color.naviTextSecondary)
+                .padding(.vertical, 8)
+                .historyRow()
             }
         }
         .listStyle(.plain)
@@ -378,69 +365,65 @@ struct RouteHistoryView: View {
     }
 
     private func tripLink(_ trip: TripRecord) -> some View {
-        NavigationLink {
-            TripHistoryDetail(trip: trip, onPlan: { onPlanTrip(trip) }, energyStore: energyStore, places: store)
-        } label: {
-            TripHistoryRow(trip: trip, energyStore: energyStore, allTrips: store.trips)
-        }
-        .padding(16)
-        #if os(iOS)
-        .iosCardSurface(radius: 22)
-        #else
-        .modifier(NavigationGlassSurface(radius: 22, interactive: true))
-        #endif
-        .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden)
-        .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-        .contextMenu {
-            Button("Wyznacz trasę ponownie", systemImage: "arrow.triangle.turn.up.right.diamond") { onPlanTrip(trip) }
-            Button(isSaved(trip.destination) ? "Zapisano w Ulubionych" : "Zapisz cel do ulubionych", systemImage: "heart") {
-                onFavorite(trip.destination)
+        // Ukryty NavigationLink usuwa systemową strzałkę listy; karta ma własny układ.
+        TripHistoryRow(trip: trip, energyStore: energyStore, allTrips: store.trips)
+            .astraCard()
+            .background {
+                NavigationLink {
+                    TripHistoryDetail(trip: trip, onPlan: { onPlanTrip(trip) }, energyStore: energyStore, places: store)
+                } label: { EmptyView() }
+                    .opacity(0)
             }
-            .disabled(isSaved(trip.destination))
-            Button("Usuń podróż", systemImage: "trash", role: .destructive) { scheduleRemoval(trip) }
-        }
-        .swipeActions {
-            Button("Usuń", role: .destructive) { scheduleRemoval(trip) }
-        }
+            .historyRow()
+            .contextMenu {
+                Button("Wyznacz trasę ponownie", systemImage: "arrow.triangle.turn.up.right.diamond") { onPlanTrip(trip) }
+                Button(isSaved(trip.destination) ? "Zapisano w Ulubionych" : "Zapisz cel do ulubionych", systemImage: "heart") {
+                    onFavorite(trip.destination)
+                }
+                .disabled(isSaved(trip.destination))
+                Button("Usuń podróż", systemImage: "trash", role: .destructive) { scheduleRemoval(trip) }
+            }
+            .swipeActions {
+                Button("Usuń", systemImage: "trash", role: .destructive) { scheduleRemoval(trip) }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
     }
 
     private var searchesList: some View {
         let searches = store.searches.filter { matchesSearch($0.destination) }
         return List {
             if searches.isEmpty {
-                ContentUnavailableView(store.searches.isEmpty ? "Brak wyszukiwań" : "Brak pasujących miejsc", systemImage: "magnifyingglass",
-                                       description: Text(store.searches.isEmpty ? "Ostatnio wybrane miejsca pojawią się tutaj." : "Wpisz inną nazwę lub adres."))
+                AstraEmptyState(store.searches.isEmpty ? "Brak wyszukiwań" : "Brak pasujących miejsc",
+                                message: store.searches.isEmpty ? "Ostatnio wybrane miejsca pojawią się tutaj." : "Wpisz inną nazwę lub adres.",
+                                symbol: "magnifyingglass")
+                    .historyRow()
             }
             ForEach(searches) { item in
-                HStack {
+                HStack(spacing: 6) {
                     Button { onSearch(item.destination) } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(item.destination.name).foregroundStyle(Color.naviTextPrimary)
-                            Text(TripHistoryFormat.date(item.searchedAt))
-                                .font(.caption).foregroundStyle(Color.naviTextSecondary)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        AstraRow(item.destination.name, subtitle: TripHistoryFormat.date(item.searchedAt),
+                                 symbol: "clock.arrow.circlepath") { EmptyView() }
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     Button {
                         onFavorite(item.destination)
                     } label: {
-                        Label("Zapisz do ulubionych", systemImage: isSaved(item.destination) ? "checkmark" : "heart")
-                            .labelStyle(.iconOnly)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
+                        AstraIconLabel(symbol: isSaved(item.destination) ? "heart.fill" : "heart",
+                                       tint: isSaved(item.destination) ? .accentColor : .naviTextPrimary)
                     }
                     .buttonStyle(.borderless)
+                    .accessibilityLabel("Zapisz do ulubionych")
                     .disabled(isSaved(item.destination))
-                    Button(role: .destructive) { store.removeSearch(item.id) } label: {
-                        Label("Usuń wyszukiwanie", systemImage: "trash")
-                            .labelStyle(.iconOnly)
-                            .frame(minWidth: 44, minHeight: 44)
-                            .contentShape(Rectangle())
+                    Button { store.removeSearch(item.id) } label: {
+                        AstraIconLabel(symbol: "trash", tint: .astraDanger)
                     }
-                        .buttonStyle(.borderless)
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Usuń wyszukiwanie")
                 }
+                .astraCard(padding: 12, radius: AstraGlass.Radius.tile)
+                .historyRow()
             }
         }
         .listStyle(.plain)
@@ -457,81 +440,84 @@ private struct TripHistoryRow: View {
     let allTrips: [TripRecord]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top, spacing: 13) {
                 #if os(iOS)
                 if trip.trace.contains(where: { !$0.startsSegment }) {
                     TripMapThumbnail(trip: trip)
                 } else {
-                Image(systemName: trip.transportMode?.symbol ?? "point.topleft.down.to.point.bottomright.curvepath")
-                    .font(.headline)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 40, height: 40)
-                    .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
-                    .accessibilityHidden(true)
+                    placeholder
                 }
                 #else
-                Image(systemName: trip.transportMode?.symbol ?? "point.topleft.down.to.point.bottomright.curvepath")
-                    .font(.headline)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 40, height: 40)
-                    .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
-                    .accessibilityHidden(true)
+                placeholder
                 #endif
                 VStack(alignment: .leading, spacing: 4) {
                     Text(trip.destination.name)
                         .font(.headline).foregroundStyle(Color.naviTextPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(TripHistoryFormat.date(trip.startedAt))
-                        .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                        .font(.footnote).foregroundStyle(Color.naviTextSecondary)
+                    AstraBadge(title: trip.terminationDescription,
+                               symbol: trip.arrived ? "flag.checkered" : "stop.circle",
+                               tint: trip.arrived ? .astraSuccess : .naviTextSecondary)
+                        .padding(.top, 2)
                 }
+                Spacer(minLength: 0)
             }
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 16) { distanceLabel; durationLabel }
-                VStack(alignment: .leading, spacing: 6) { distanceLabel; durationLabel }
+                HStack(spacing: 22) { distanceMetric; durationMetric }
+                VStack(alignment: .leading, spacing: 10) { distanceMetric; durationMetric }
             }
-            .font(.subheadline.monospacedDigit())
-            .foregroundStyle(Color.naviTextPrimary)
             if trip.transportMode == .car, let energyStore {
                 if let estimate = energyStore.estimate(for: trip, trips: allTrips) {
                     EnergyUsageLabel(estimate: estimate, compact: true)
                 } else {
-                    Label(trip.vehicleID == nil ? "Przypisz pojazd, aby obliczyć zużycie paliwa"
-                          : "Zużycie paliwa niedostępne · brak zamkniętego pomiaru lub dystansu", systemImage: "fuelpump")
-                        .font(.caption).foregroundStyle(Color.naviTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    note(trip.vehicleID == nil ? "Przypisz pojazd, aby obliczyć zużycie paliwa"
+                         : "Zużycie paliwa niedostępne · brak zamkniętego pomiaru lub dystansu", symbol: "fuelpump")
                 }
             }
-            HStack(spacing: 6) {
-                Image(systemName: trip.arrived ? "flag.checkered" : "stop.circle")
-                Text(trip.terminationDescription)
-                Text("·")
-                Text(trip.trace.isEmpty ? "Brak śladu GPS" : "Zapis GPS")
-            }
-            .font(.caption).foregroundStyle(Color.naviTextSecondary)
             if let score = trip.drivingScore {
                 DrivingScoreHistoryLabel(score: score)
             } else if let reason = trip.scoreUnavailableReason, trip.transportMode == .car {
-                Label("Ocena niedostępna · \(reason)", systemImage: "steeringwheel")
-                    .font(.caption).foregroundStyle(Color.naviTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                note("Ocena niedostępna · \(reason)", symbol: "steeringwheel")
             }
+            if trip.trace.isEmpty { note("Brak śladu GPS", symbol: "antenna.radiowaves.left.and.right.slash") }
         }
-        .padding(.vertical, 2)
     }
 
-    private var distanceLabel: some View {
-        Label(TripHistoryFormat.distance(trip.distanceMeters), systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+    private var placeholder: some View {
+        AstraIconTile(symbol: trip.transportMode?.symbol ?? "point.topleft.down.to.point.bottomright.curvepath", size: 56)
     }
 
-    private var durationLabel: some View {
-        Label(TripHistoryFormat.duration(trip.duration), systemImage: "clock")
+    private func note(_ text: String, symbol: String) -> some View {
+        Label(text, systemImage: symbol)
+            .font(.footnote)
+            .foregroundStyle(Color.naviTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var distanceMetric: some View {
+        AstraMetric(value: TripHistoryFormat.distance(trip.distanceMeters), caption: "Dystans", emphasis: .compact)
+    }
+
+    private var durationMetric: some View {
+        AstraMetric(value: TripHistoryFormat.duration(trip.duration), caption: "Czas podróży", emphasis: .compact)
+    }
+}
+
+private extension View {
+    /// Karta na liście bez tła, separatora i systemowych odstępów.
+    func historyRow() -> some View {
+        listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
     }
 }
 
 private struct HistoryStatistics: View {
     let trips: [TripRecord]
     var compact = false
+    @State private var showsMore = false
     private var distance: Double { trips.reduce(0) { $0 + $1.distanceMeters } }
     private var moving: Double { trips.reduce(0) { $0 + $1.movingSeconds } }
 
@@ -543,8 +529,7 @@ private struct HistoryStatistics: View {
                 HistoryMetric(title: "Czas podróży", value: TripHistoryFormat.duration(trips.reduce(0) { $0 + $1.duration }), symbol: "clock")
             }
             if compact {
-                DisclosureGroup("Więcej statystyk") { additionalMetrics.padding(.top, 12) }
-                    .font(.subheadline)
+                AstraDisclosure(title: "Więcej statystyk", isExpanded: $showsMore) { additionalMetrics }
             } else {
                 additionalMetrics
             }
@@ -573,16 +558,9 @@ private struct HistoryMetric: View {
     let value: String
     let symbol: String
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Label(title, systemImage: symbol).font(.caption).foregroundStyle(Color.naviTextSecondary)
-                .labelStyle(.titleAndIcon)
-            Text(value).font(.title3.weight(.semibold).monospacedDigit()).foregroundStyle(Color.naviTextPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.accentColor.opacity(0.055), in: RoundedRectangle(cornerRadius: 16))
-        .accessibilityElement(children: .combine)
+        AstraMetric(value: value, caption: title, symbol: symbol)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
     }
 }
 
@@ -597,10 +575,13 @@ private struct TripHeatmapView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if recordedCount == 0 {
-                ContentUnavailableView("Brak danych do mapy aktywności", systemImage: "map",
-                    description: Text("Dla wybranych przejazdów nie ma dostępnego śladu GPS. Powód znajdziesz w szczegółach przejazdu. Możesz też zmienić filtry."))
+                AstraEmptyState("Brak danych do mapy aktywności",
+                    message: "Dla wybranych przejazdów nie ma dostępnego śladu GPS. Powód znajdziesz w szczegółach przejazdu. Możesz też zmienić filtry.",
+                    symbol: "map")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if loading {
                 ProgressView("Przygotowuję mapę aktywności…")
+                    .controlSize(.large)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Map {
@@ -612,21 +593,25 @@ private struct TripHeatmapView: View {
                     }
                 }
                 .mapControls { MapCompass(); MapScaleView() }
-                .clipShape(RoundedRectangle(cornerRadius: 18))
+                .clipShape(RoundedRectangle(cornerRadius: AstraGlass.Radius.card, style: .continuous))
                 .id(trips.map(\.id))
-                HStack {
-                    Circle().fill(.yellow).frame(width: 12, height: 12)
-                    Text("1 podróż")
-                    Spacer()
-                    Circle().fill(heatColor(maximumVisits)).frame(width: 12, height: 12)
-                    Text(TripHistoryFormat.journeys(maximumVisits))
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 10) {
+                        Text("1 podróż")
+                        Capsule()
+                            .fill(LinearGradient(colors: [heatColor(1), heatColor(max(1, (maximumVisits + 1) / 2)), heatColor(maximumVisits)],
+                                                 startPoint: .leading, endPoint: .trailing))
+                            .frame(height: 8)
+                            .accessibilityHidden(true)
+                        Text(TripHistoryFormat.journeys(maximumVisits))
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    AstraFootnote("\(recordedCount) z \(trips.count) podróży ma ślad GPS. Kolor pokazuje liczbę podróży w danym obszarze; postoje nie zwiększają intensywności. Luki GPS są pomijane.")
                 }
-                .font(.caption)
-                Text("\(recordedCount) z \(trips.count) podróży ma ślad GPS. Kolor pokazuje liczbę podróży w danym obszarze; postoje nie zwiększają intensywności. Luki GPS są pomijane.")
-                    .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                .astraCard()
             }
         }
-        .padding()
+        .padding(16)
         .task(id: cacheKey) {
             let key = cacheKey
             if let cached = HistoryHeatmapCache.cells[key] {
@@ -698,60 +683,12 @@ struct TripHistoryDetail: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(trip.destination.name).font(.title2.bold())
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(TripHistoryFormat.date(trip.startedAt))
-                        .foregroundStyle(Color.naviTextSecondary)
-                    Label(trip.transportMode?.title ?? "Rodzaj transportu niedostępny",
-                          systemImage: trip.transportMode?.symbol ?? "map")
-                    Label(trip.terminationDescription,
-                          systemImage: trip.arrived ? "flag.checkered" : "stop.circle")
-                        .foregroundStyle(Color.naviTextSecondary)
-                    if trip.transportMode == .car, trip.arrived, DrivingLearningEngine.shared.settings.enabled,
-                       let endpoint = learningEndpoint {
-                        if DrivingLearningEngine.shared.isRemembered(trip.id) {
-                            Label("Trasa zapamiętana", systemImage: "heart.fill")
-                                .foregroundStyle(Color.accentColor)
-                        } else if let reason = DrivingLearningEngine.shared.historyRememberUnavailableReason(trip) {
-                            Label(reason, systemImage: "info.circle")
-                                .font(.caption).foregroundStyle(Color.naviTextSecondary)
-                        } else {
-                            Button("Zapamiętaj tę trasę", systemImage: "heart") {
-                                let engine = DrivingLearningEngine.shared
-                                rememberError = engine.rememberHistoricalTrip(trip, endpoint: endpoint)
-                                    ? nil : (engine.message ?? "Nie udało się zapamiętać trasy. Spróbuj ponownie.")
-                            }
-                        }
-                        if let rememberError {
-                            Label(rememberError, systemImage: "exclamationmark.triangle")
-                                .font(.caption).foregroundStyle(Color.naviTextSecondary)
-                        }
-                    }
-                }
-                .font(.subheadline)
+            VStack(alignment: .leading, spacing: AstraGlass.Space.section) {
+                detailHeader
 
                 if trip.transportMode == .car, let energyStore, let places {
-                    HistoryDetailSection(title: "Paliwo i koszt jazdy", symbol: "fuelpump") {
-                        Picker("Pojazd tego przejazdu", selection: Binding(
-                            get: { currentTrip.vehicleID },
-                            set: { _ = places.assignVehicle($0, to: trip.id) })) {
-                            Text("Nieprzypisany").tag(nil as UUID?)
-                            ForEach(energyStore.vehicles) { Text($0.name).tag(Optional($0.id)) }
-                        }
-                        if let vehicle = energyStore.vehicles.first(where: { $0.id == currentTrip.vehicleID }) {
-                            if let estimate = energyStore.estimate(for: currentTrip, trips: places.trips) {
-                                EnergyCostLabel(estimate: estimate)
-                                Text("Zużycie oszacowano z dystansu przejazdu i aktualnej średniej pojazdu ze wszystkich dostępnych pomiarów, także późniejszych tankowań. Koszt opiera się na ostatnich zapisanych cenach. To nie jest pomiar rzeczywistego spalania tej trasy.")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            } else {
-                                EnergyConsumptionSummary(store: energyStore, vehicle: vehicle, trips: places.trips)
-                            }
-                        } else { Text("Wybierz pojazd, aby obliczyć szacowane zużycie paliwa.").foregroundStyle(.secondary) }
-                        if let error = places.errorMessage {
-                            Text(error).font(.caption).foregroundStyle(.secondary)
-                        }
+                    HistoryDetailSection(title: "Paliwo i koszt jazdy", symbol: "fuelpump.fill") {
+                        energyContent(energyStore: energyStore, places: places)
                     }
                 }
 
@@ -759,7 +696,7 @@ struct TripHistoryDetail: View {
                     DrivingScoreSummaryCard(trip: trip)
                 }
 
-                HistoryDetailSection(title: "Podsumowanie przejazdu", symbol: "chart.bar") {
+                HistoryDetailSection(title: "Podsumowanie przejazdu", symbol: "chart.bar.fill") {
                     LazyVGrid(columns: metricColumns,
                               alignment: .leading, spacing: 18) {
                         HistoryMetric(title: "Dystans", value: TripHistoryFormat.distance(trip.distanceMeters), symbol: "point.topleft.down.to.point.bottomright.curvepath")
@@ -771,40 +708,119 @@ struct TripHistoryDetail: View {
                             : trip.recordingCoverage.formatted(.percent.precision(.fractionLength(0)).locale(TripHistoryFormat.locale)),
                             symbol: "checkmark.circle")
                         HistoryMetric(title: "Średnia w ruchu", value: trip.movingSeconds > 0 ? "\(Int(trip.averageSpeedKph.rounded())) km/h" : "Brak danych", symbol: "speedometer")
-                        HistoryMetric(title: "Maks. prędkość", value: trip.maximumSpeedKph.map { "\(Int($0.rounded())) km/h" } ?? "Brak danych", symbol: "speedometer")
+                        HistoryMetric(title: "Maks. prędkość", value: trip.maximumSpeedKph.map { "\(Int($0.rounded())) km/h" } ?? "Brak danych", symbol: "gauge.with.dots.needle.67percent")
                         HistoryMetric(title: "Przeliczenia", value: "\(trip.rerouteCount)", symbol: "arrow.triangle.branch")
                     }
                     if trip.unknownSeconds > 0 {
-                        Text(trip.measuredStoppedSeconds == nil
+                        AstraFootnote(trip.measuredStoppedSeconds == nil
                             ? "W starszym zapisie nie rozdzielono postojów od braku pomiaru. Nie można określić pełnego pokrycia podróży danymi GPS."
                             : "Dystans obejmuje tylko wiarygodne pomiary. Czas bez danych GPS nie jest zaliczany do postojów.")
-                            .font(.caption).foregroundStyle(Color.naviTextSecondary)
                     }
                     if let delay = trip.delaySeconds {
-                        Divider()
-                        Label("Względem pierwotnego planu: \(delay >= 0 ? "później" : "wcześniej") o \(TripHistoryFormat.duration(abs(delay)))",
-                              systemImage: "clock.arrow.circlepath")
-                            .font(.subheadline).foregroundStyle(Color.naviTextSecondary)
+                        AstraRowDivider(inset: 0)
+                        AstraRow("\(delay >= 0 ? "Później" : "Wcześniej") o \(TripHistoryFormat.duration(abs(delay)))",
+                                 subtitle: "Względem pierwotnego planu", symbol: "clock.arrow.circlepath",
+                                 tint: delay >= 0 ? .astraWarning : .astraSuccess) { EmptyView() }
                     }
                 }
 
                 TripHistoryPlaybackView(trip: trip)
-                Button(action: onPlan) {
-                    Label("Wyznacz trasę ponownie", systemImage: "arrow.triangle.turn.up.right.diamond")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                }
-                .buttonStyle(.borderedProminent)
-                Text("Ponowne wyznaczenie korzysta z zapisanego środka transportu i punktów pośrednich oraz aktualnych ustawień planowania. Przy starszych wpisach bez rodzaju transportu użyje ustawienia domyślnego. Odtwarzanie pokazuje zapis GPS. Między wiarygodnymi pomiarami pozycja jest przybliżona. Podczas luki znacznik pozostaje na ostatniej znanej pozycji, bez odtwarzania brakującego odcinka. Czas bez pomiaru nie jest postojem.")
-                    .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                AstraFootnote("Ponowne wyznaczenie korzysta z zapisanego środka transportu i punktów pośrednich oraz aktualnych ustawień planowania. Przy starszych wpisach bez rodzaju transportu użyje ustawienia domyślnego. Odtwarzanie pokazuje zapis GPS. Między wiarygodnymi pomiarami pozycja jest przybliżona. Podczas luki znacznik pozostaje na ostatniej znanej pozycji, bez odtwarzania brakującego odcinka. Czas bez pomiaru nie jest postojem.")
             }
-            .padding(20)
-            .frame(maxWidth: 760, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            .padding(18)
+            .astraReadableColumn()
         }
         .environment(\.locale, TripHistoryFormat.locale)
-        .background { TripHistoryBackground() }
+        .astraScreen()
         .navigationTitle("Szczegóły podróży")
+        .safeAreaInset(edge: .bottom) {
+            Button(action: onPlan) {
+                HStack(spacing: 9) {
+                    Image(systemName: "arrow.triangle.turn.up.right.diamond.fill")
+                    Text("Wyznacz trasę ponownie")
+                }
+                .font(.headline)
+                .foregroundStyle(Color.astraOnAccent)
+                .frame(maxWidth: .infinity, minHeight: 54)
+                .contentShape(Capsule())
+                .astraGlass(Capsule(), tint: .accentColor, interactive: true)
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: AstraGlass.readableWidth)
+            .padding(.horizontal, 18)
+            .padding(.bottom, 8)
+        }
+    }
+
+    private var detailHeader: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(trip.destination.name)
+                .font(.largeTitle.weight(.bold))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Text(TripHistoryFormat.date(trip.startedAt))
+                .font(.subheadline)
+                .foregroundStyle(Color.naviTextSecondary)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { tripBadges }
+                VStack(alignment: .leading, spacing: 8) { tripBadges }
+            }
+            rememberContent
+        }
+    }
+
+    @ViewBuilder private var tripBadges: some View {
+        AstraBadge(title: trip.transportMode?.title ?? "Rodzaj transportu niedostępny",
+                   symbol: trip.transportMode?.symbol ?? "map")
+        AstraBadge(title: trip.terminationDescription,
+                   symbol: trip.arrived ? "flag.checkered" : "stop.circle",
+                   tint: trip.arrived ? .astraSuccess : .naviTextSecondary)
+    }
+
+    @ViewBuilder private var rememberContent: some View {
+        if trip.transportMode == .car, trip.arrived, DrivingLearningEngine.shared.settings.enabled,
+           let endpoint = learningEndpoint {
+            if DrivingLearningEngine.shared.isRemembered(trip.id) {
+                AstraBadge(title: "Trasa zapamiętana", symbol: "heart.fill")
+            } else if let reason = DrivingLearningEngine.shared.historyRememberUnavailableReason(trip) {
+                AstraFootnote(reason)
+            } else {
+                AstraActionButton("Zapamiętaj tę trasę", symbol: "heart", kind: .secondary) {
+                    let engine = DrivingLearningEngine.shared
+                    rememberError = engine.rememberHistoricalTrip(trip, endpoint: endpoint)
+                        ? nil : (engine.message ?? "Nie udało się zapamiętać trasy. Spróbuj ponownie.")
+                }
+            }
+            if let rememberError {
+                AstraNotice(rememberError, symbol: "exclamationmark.triangle.fill", tint: .astraWarning)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func energyContent(energyStore: EnergyStore, places: PlaceStore) -> some View {
+        HStack {
+            Text("Pojazd").font(.body.weight(.medium))
+            Spacer(minLength: 8)
+            Picker("Pojazd tego przejazdu", selection: Binding(
+                get: { currentTrip.vehicleID },
+                set: { _ = places.assignVehicle($0, to: trip.id) })) {
+                Text("Nieprzypisany").tag(nil as UUID?)
+                ForEach(energyStore.vehicles) { Text($0.name).tag(Optional($0.id)) }
+            }
+            .labelsHidden()
+        }
+        if let vehicle = energyStore.vehicles.first(where: { $0.id == currentTrip.vehicleID }) {
+            if let estimate = energyStore.estimate(for: currentTrip, trips: places.trips) {
+                EnergyCostLabel(estimate: estimate)
+                AstraFootnote("Zużycie oszacowano z dystansu przejazdu i aktualnej średniej pojazdu ze wszystkich dostępnych pomiarów, także późniejszych tankowań. Koszt opiera się na ostatnich zapisanych cenach. To nie jest pomiar rzeczywistego spalania tej trasy.")
+            } else {
+                EnergyConsumptionSummary(store: energyStore, vehicle: vehicle, trips: places.trips)
+            }
+        } else {
+            AstraFootnote("Wybierz pojazd, aby obliczyć szacowane zużycie paliwa.")
+        }
+        if let error = places.errorMessage { AstraFootnote(error, tint: .astraWarning) }
     }
 }
 
@@ -815,40 +831,10 @@ struct HistoryDetailSection<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Label(title, systemImage: symbol)
-                .font(.headline).foregroundStyle(Color.naviTextPrimary)
-                .accessibilityAddTraits(.isHeader)
+            AstraSectionHeader(title, symbol: symbol)
             content()
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        #if os(iOS)
-        .iosCardSurface(radius: 24)
-        #else
-        .modifier(NavigationGlassSurface(radius: 24))
-        #endif
-    }
-}
-
-/// Keep reading surfaces calm while native controls provide navigation chrome.
-private struct TripHistoryBackground: View {
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        #if os(iOS)
-        Color(uiColor: .systemGroupedBackground)
-            .ignoresSafeArea()
-            .accessibilityHidden(true)
-        #else
-        let base = Color(naviHex: colorScheme == .dark
-            ? NaviAstraColorPalette.navigationSurface : NaviAstraColorPalette.surfaceDay)
-        base
-            .overlay {
-                LinearGradient(colors: [Color.accentColor.opacity(0.12), .clear],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-            }
-            .ignoresSafeArea()
-            .accessibilityHidden(true)
-        #endif
+        .foregroundStyle(Color.naviTextPrimary)
+        .astraCard(padding: 18)
     }
 }

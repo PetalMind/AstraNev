@@ -24,60 +24,56 @@ struct SavedPlaceEditorSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section(place.kind == .favorite ? "Nazwa ulubionego miejsca" : "Nazwa miejsca") {
-                    TextField("Wpisz nazwę", text: $name)
-                }
-
-                Section("Szczegóły miejsca") {
-                    LabeledContent("Adres", value: place.destination.address ?? "Zapisane współrzędne")
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                    if place.sourceContactIdentifier != nil {
-                        Label("Adres powiązany z Kontaktami", systemImage: "person.crop.circle")
-                            .font(.caption)
+                AstraFormSection {
+                    VStack(spacing: 14) {
+                        AstraIconTile(symbol: icon.symbol, size: 76, filled: true)
+                            .contentTransition(.symbolEffect(.replace))
+                        TextField("Wpisz nazwę", text: $name)
+                            .font(.title2.weight(.bold))
+                            .multilineTextAlignment(.center)
+                            .submitLabel(.done)
+                            .accessibilityLabel(place.kind == .favorite ? "Nazwa ulubionego miejsca" : "Nazwa miejsca")
+                        Text(place.destination.address ?? "Zapisane współrzędne")
+                            .font(.subheadline)
                             .foregroundStyle(Color.naviTextSecondary)
+                            .multilineTextAlignment(.center)
+                            .textSelection(.enabled)
+                        if place.sourceContactIdentifier != nil {
+                            AstraBadge(title: "Adres powiązany z Kontaktami", symbol: "person.crop.circle")
+                        }
                     }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
                 }
 
                 if place.kind == .favorite {
-                    Section("Ikona") {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 52), spacing: 8)], spacing: 8) {
+                    AstraFormSection("Ikona", symbol: "square.grid.2x2.fill") {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 52), spacing: 10)], spacing: 10) {
                             ForEach(SavedPlaceIcon.allCases) { option in
                                 Button {
                                     icon = option
                                 } label: {
-                                    Image(systemName: option.symbol)
-                                        .font(.headline)
-                                        .foregroundStyle(icon == option ? Color.accentColor : Color.naviTextSecondary)
-                                        .frame(maxWidth: .infinity, minHeight: 48)
-                                        .background(icon == option ? Color.accentColor.opacity(0.1) : .clear,
-                                                    in: RoundedRectangle(cornerRadius: 10))
+                                    AstraIconTile(symbol: option.symbol, size: 50, filled: icon == option)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.astraPress)
                                 .accessibilityLabel(option.title)
                                 .accessibilityAddTraits(icon == option ? .isSelected : [])
                             }
                         }
                     }
-                } else {
-                    Section("Ikona") {
-                        Label(place.kind.title, systemImage: place.kind.defaultIcon.symbol)
-                            .foregroundStyle(Color.naviTextSecondary)
+                    AstraFormSection(footer: "Przypięte miejsca pojawiają się w szybkich skrótach.") {
+                        Toggle("Przypięte pod wyszukiwarką", systemImage: "pin.fill", isOn: $isPinned)
                     }
                 }
 
-                if place.kind == .favorite {
-                    Section {
-                        Toggle("Przypięte pod wyszukiwarką", isOn: $isPinned)
-                    } footer: {
-                        Text("Przypięte miejsca pojawiają się w szybkich skrótach.")
-                    }
-                }
-
-                Section {
-                    Button("Usuń miejsce", role: .destructive) { confirmingRemoval = true }
+                AstraFormSection {
+                    Button("Usuń miejsce", systemImage: "trash", role: .destructive) { confirmingRemoval = true }
+                        .foregroundStyle(Color.astraDanger)
                 }
             }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .astraSheet()
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Edytuj miejsce")
 #if os(iOS)
@@ -85,10 +81,10 @@ struct SavedPlaceEditorSheet: View {
 #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Anuluj") { dismiss() }
+                    Button("Anuluj", systemImage: "xmark") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Zapisz") {
+                    Button("Zapisz", systemImage: "checkmark") {
                         onSave(name, icon, isPinned)
                         dismiss()
                     }

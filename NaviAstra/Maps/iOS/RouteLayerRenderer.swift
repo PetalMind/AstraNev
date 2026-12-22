@@ -174,7 +174,7 @@ final class RouteLayerRenderer {
         let dark = parent.colorScheme == .dark
         let background = item.data.isSelected
             ? activeRouteColor(dark: dark)
-            : (dark ? RouteColorPalette.alternativeDark : RouteColorPalette.alternativeLight)
+            : (dark ? NaviAstraColorPalette.routeOptionNight : NaviAstraColorPalette.routeOptionDay)
         marker.backgroundColor = color(hex: background, opacity: item.data.isSelected ? 1 : 0.96)
         marker.layer.cornerRadius = 15
         marker.layer.borderWidth = item.data.isSelected ? 1.5 : 1
@@ -251,19 +251,34 @@ final class RouteLayerRenderer {
             alternativeStyleKey = ""
             layer.lineCap = NSExpression(forConstantValue: "round")
             layer.lineJoin = NSExpression(forConstantValue: "round")
-            layer.lineDashPattern = NSExpression(forConstantValue: [5, 3])
             layer.lineColorTransition = MLNTransitionMake(0.3, 0)
             layer.lineOpacityTransition = MLNTransitionMake(0.3, 0)
             if let active = style.layer(withIdentifier: "naviastra-active-route-casing") {
                 style.insertLayer(layer, below: active)
             } else { style.addLayer(layer) }
         }
+        let edgeID = "naviastra-alternative-route-edge"
+        let edge: MLNLineStyleLayer
+        if let existing = style.layer(withIdentifier: edgeID) as? MLNLineStyleLayer { edge = existing }
+        else {
+            edge = MLNLineStyleLayer(identifier: edgeID, source: source)
+            alternativeStyleKey = ""
+            edge.lineCap = NSExpression(forConstantValue: "round")
+            edge.lineJoin = NSExpression(forConstantValue: "round")
+            edge.lineOpacityTransition = MLNTransitionMake(0.3, 0)
+            style.insertLayer(edge, below: layer)
+        }
+        let dark = parent.colorScheme == .dark
         let presentation = lineStyle(for: .alternative)
-        let styleKey = "\(presentation.hex):\(presentation.opacity):\(presentation.width)"
+        let styleKey = "\(dark):\(presentation.hex):\(presentation.opacity):\(presentation.width)"
         if alternativeStyleKey != styleKey {
             layer.lineColor = NSExpression(forConstantValue: color(hex: presentation.hex, opacity: 1))
             layer.lineOpacity = NSExpression(forConstantValue: presentation.opacity)
             layer.lineWidth = NSExpression(forConstantValue: presentation.width)
+            edge.lineColor = NSExpression(forConstantValue: color(
+                hex: dark ? RouteColorPalette.casingDark : NaviAstraColorPalette.surfaceDay, opacity: 1))
+            edge.lineOpacity = NSExpression(forConstantValue: presentation.opacity)
+            edge.lineWidth = NSExpression(forConstantValue: presentation.width + 3)
             alternativeStyleKey = styleKey
         }
     }
@@ -634,34 +649,45 @@ final class RouteLayerRenderer {
         activeRouteStyleKey = key
         casing.lineColor = NSExpression(forConstantValue: color(hex: casingStyle.hex, opacity: 1))
         casing.lineOpacity = NSExpression(forConstantValue: casingStyle.opacity)
-        casing.lineWidth = NSExpression(forConstantValue: casingStyle.width)
+        casing.lineWidth = routeWidth(casingStyle.width)
         line.lineColor = NSExpression(mglJSONObject: ["to-color", ["get", "routeColor"]])
         line.lineOpacity = NSExpression(forConstantValue: activeStyle.opacity)
-        line.lineWidth = NSExpression(forConstantValue: activeStyle.width)
+        line.lineWidth = routeWidth(activeStyle.width)
         let walkingPattern: [NSNumber]? = parent.state.transportMode == .walking
             ? [NSNumber(value: 1.4), NSNumber(value: 1.2)] : nil
         line.lineDashPattern = walkingPattern.map { NSExpression(forConstantValue: $0) }
         highlight.lineColor = NSExpression(forConstantValue: color(hex: highlightStyle.hex, opacity: 1))
         highlight.lineOpacity = NSExpression(forConstantValue: highlightStyle.opacity)
-        highlight.lineWidth = NSExpression(forConstantValue: highlightStyle.width)
+        highlight.lineWidth = routeWidth(highlightStyle.width)
         let cyclingPattern: [NSNumber]? = parent.state.transportMode == .bicycle
             ? [NSNumber(value: 1.4), NSNumber(value: 2.2)] : nil
         highlight.lineDashPattern = cyclingPattern.map { NSExpression(forConstantValue: $0) }
         completedCasing.lineColor = NSExpression(forConstantValue: color(hex: completedCasingStyle.hex, opacity: 1))
         completedCasing.lineOpacity = NSExpression(forConstantValue: completedCasingStyle.opacity)
-        completedCasing.lineWidth = NSExpression(forConstantValue: completedCasingStyle.width)
+        completedCasing.lineWidth = routeWidth(completedCasingStyle.width)
         completedLine.lineColor = NSExpression(forConstantValue: color(hex: completedStyle.hex, opacity: 1))
         completedLine.lineOpacity = NSExpression(forConstantValue: completedStyle.opacity)
-        completedLine.lineWidth = NSExpression(forConstantValue: completedStyle.width)
+        completedLine.lineWidth = routeWidth(completedStyle.width)
         completedLine.lineDashPattern = walkingPattern.map { NSExpression(forConstantValue: $0) }
         for (id, presentation) in [("naviastra-completed-route-tail-casing", completedCasingStyle),
                                    ("naviastra-completed-route-tail-line", completedStyle)] {
             guard let layer = style.layer(withIdentifier: id) as? MLNLineStyleLayer else { continue }
             layer.lineColor = NSExpression(forConstantValue: color(hex: presentation.hex, opacity: 1))
             layer.lineOpacity = NSExpression(forConstantValue: presentation.opacity)
-            layer.lineWidth = NSExpression(forConstantValue: presentation.width)
+            layer.lineWidth = routeWidth(presentation.width)
             layer.lineDashPattern = id.hasSuffix("-line") ? walkingPattern.map { NSExpression(forConstantValue: $0) } : nil
         }
+    }
+
+    /// Podczas jazdy linia rośnie razem z drogą, więc z bliska nie wygląda jak nitka,
+    /// a z daleka nie zasłania skrzyżowań. W podglądzie ma stałą szerokość.
+    private func routeWidth(_ width: CGFloat) -> NSExpression {
+        guard parent.state.status == .navigating || parent.state.status == .rerouting else {
+            return NSExpression(forConstantValue: width)
+        }
+        let base = Double(width)
+        return NSExpression(mglJSONObject: ["interpolate", ["exponential", 1.5], ["zoom"],
+            13, base * 0.65, 16, base, 18, base * 1.5, 20, base * 2.3])
     }
 
     private func addJourneyLegs(_ legs: [JourneyLeg], routeID: UUID, transitionStyle: LineStyle?,
@@ -830,12 +856,14 @@ final class RouteLayerRenderer {
         switch kind {
         case .activeCasing:
             return LineStyle(hex: activeRouteCasingColor(dark: dark),
-                             opacity: 0.82, width: activeRouteWidth(navigating: navigating) + 4)
+                             opacity: dark ? 0.9 : 1, width: activeRouteWidth(navigating: navigating) + 3.5)
         case .active:
             return LineStyle(hex: activeRouteColor(dark: dark),
                              opacity: parent.state.status == .rerouting ? 0.3 : 1,
                              width: activeRouteWidth(navigating: navigating))
         case .activeHighlight:
+            // Tylko rower ma wzór na linii. Pełna linia samochodowa nie udaje pasa jezdni.
+            guard parent.state.transportMode == .bicycle else { return LineStyle(hex: 0xFFFFFF, opacity: 0, width: 1.5) }
             let opacity = parent.state.status == .rerouting ? 0.2 : (dark ? 0.76 : 0.66)
             return LineStyle(hex: 0xFFFFFF, opacity: opacity,
                              width: max(1.5, activeRouteWidth(navigating: navigating) * 0.22))
@@ -854,8 +882,8 @@ final class RouteLayerRenderer {
         case .journeyPattern:
             return LineStyle(hex: 0xFFFFFF, opacity: parent.colorScheme == .dark ? 0.68 : 0.82, width: 1.5)
         case .alternative:
-            return LineStyle(hex: dark ? RouteColorPalette.alternativeDark : RouteColorPalette.alternativeLight,
-                             opacity: navigating ? 0 : 0.46, width: 4)
+            return LineStyle(hex: dark ? NaviAstraColorPalette.routeOptionNight : NaviAstraColorPalette.routeOptionDay,
+                             opacity: navigating ? 0 : 1, width: 6)
         case .accuracy:
             return LineStyle(hex: dark ? NaviAstraColorPalette.userLocationNight
                                        : NaviAstraColorPalette.userLocationDay,
@@ -901,7 +929,7 @@ final class RouteLayerRenderer {
             case .car, .transit: break
             }
         }
-        return dark ? RouteColorPalette.casingDark : RouteColorPalette.casingLight
+        return dark ? RouteColorPalette.casingDark : NaviAstraColorPalette.routeEdgeDay
     }
 
     private func trafficLineWidth(for color: UInt32) -> CGFloat {

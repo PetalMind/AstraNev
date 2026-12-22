@@ -82,36 +82,21 @@ extension ContentView {
     @ViewBuilder var weatherMapControl: some View {
         if weatherEnabled {
             Button { showsWeatherDetails = true } label: {
-#if os(iOS)
-                VStack(spacing: 0) {
-                    WeatherIcon(state: weatherControlState, size: weatherDistanceLabel == nil ? 30 : 26,
-                                showsBackground: false)
-                    if let label = weatherDistanceLabel {
+                HStack(spacing: 7) {
+                    WeatherIcon(state: weatherControlState, size: 32, showsBackground: false)
+                    if let label = weatherDistanceLabel ?? weatherControlState?.condition.title {
                         Text(label)
-                            .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(Color.naviTextSecondary)
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(Color.naviTextPrimary)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.75)
+                            .contentTransition(.numericText())
                     }
                 }
-                .frame(width: 44, height: 44)
-                .modifier(NavigationGlassSurface(radius: 22, interactive: true))
-                .contentShape(Circle())
-#else
-                circleSurface {
-                    VStack(spacing: 1) {
-                        WeatherIcon(state: weatherControlState, size: weatherDistanceLabel == nil ? 34 : 27,
-                                    showsBackground: false)
-                        if let label = weatherDistanceLabel {
-                            Text(label)
-                                .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                                .foregroundStyle(Color.naviTextSecondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                        }
-                    }
-                }
-#endif
+                .padding(.leading, 9)
+                .padding(.trailing, 15)
+                .frame(minHeight: 48)
+                .contentShape(Capsule())
+                .astraGlass(Capsule(), interactive: true)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Pogoda: \(weatherNoticeText)")
@@ -135,105 +120,59 @@ extension ContentView {
     }
 
     private var weatherDetailsContent: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .center, spacing: 12) {
-                WeatherIcon(state: weatherControlState, size: 48)
-                VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 14) {
+                WeatherIcon(state: weatherControlState, size: 64)
+                VStack(alignment: .leading, spacing: 3) {
                     Text(upcomingWeatherSample == nil ? "Pogoda w okolicy" : "Pogoda na trasie")
-                        .font(.caption.weight(.medium))
+                        .font(.subheadline.weight(.medium))
                         .foregroundStyle(Color.naviTextSecondary)
                     Text(weatherControlState?.condition.title ?? "Brak danych")
-                        .font(.title3.weight(.semibold))
+                        .font(.title2.weight(.bold))
                         .foregroundStyle(Color.naviTextPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
-            VStack(alignment: .leading, spacing: 8) {
+
+            VStack(alignment: .leading, spacing: 9) {
                 if let distance = weatherDistanceLabel {
-                    Label(distance == "Tutaj" ? "Na tym odcinku" : "Za \(distance)", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
+                    AstraBadge(title: distance == "Tutaj" ? "Na tym odcinku" : "Za \(distance)",
+                               symbol: "point.topleft.down.to.point.bottomright.curvepath")
                 }
                 Text(weatherNoticeText)
-                    .font(.subheadline)
-                    .foregroundStyle(Color.naviTextSecondary)
+                    .font(.body)
+                    .foregroundStyle(Color.naviTextPrimary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             if let state = weatherControlState {
-#if os(iOS)
-                IOSWeatherMetrics(precipitation: "\(weatherNumber(state.precipitation)) mm",
-                    wind: "\(weatherNumber(state.windSpeed * 3.6)) km/h",
-                    visibility: weatherVisibilityLabel(state.visibility))
-#else
-                HStack(alignment: .top, spacing: 10) {
-                    weatherMetric("Opady", symbol: "drop", value: "\(weatherNumber(state.precipitation)) mm")
-                    weatherMetric("Wiatr", symbol: "wind", value: "\(weatherNumber(state.windSpeed * 3.6)) km/h")
-                }
-                HStack(spacing: 8) {
-                    Image(systemName: "eye")
-                        .foregroundStyle(Color.naviTextSecondary)
-                    Text("Widoczność")
-                        .foregroundStyle(Color.naviTextSecondary)
-                    Spacer(minLength: 4)
-                    Text(weatherVisibilityLabel(state.visibility))
-                        .fontWeight(.medium)
-                        .foregroundStyle(Color.naviTextPrimary)
-                }
-                .font(.caption)
-#endif
+                WeatherMetricsGrid(precipitation: "\(weatherNumber(state.precipitation)) mm",
+                                   wind: "\(weatherNumber(state.windSpeed * 3.6)) km/h",
+                                   visibility: weatherVisibilityLabel(state.visibility))
             }
 
             if upcomingWeatherSample != nil, let current = weatherStore.current {
-                HStack(spacing: 8) {
-                    WeatherIcon(state: current, size: 26, showsBackground: false)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Teraz w okolicy").foregroundStyle(Color.naviTextSecondary)
-                        Text(current.condition.title).fontWeight(.medium)
+                HStack(spacing: 11) {
+                    WeatherIcon(state: current, size: 34, showsBackground: false)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Teraz w okolicy").font(.caption).foregroundStyle(Color.naviTextSecondary)
+                        Text(current.condition.title).font(.subheadline.weight(.semibold))
                     }
-                    .font(.caption)
                     Spacer(minLength: 0)
                 }
-                .padding(10)
-                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12))
+                .padding(12)
+                .astraPlate()
             }
 
-            Divider().opacity(0.6)
-            if let updatedAt = weatherStore.updatedAt {
-                Label("Aktualizacja \(PolishRegionalFormat.time(updatedAt)) · prognoza",
-                      systemImage: "clock")
-                    .font(.caption2)
-                    .foregroundStyle(Color.naviTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text(weatherStore.status)
-                    .font(.caption2)
-                    .foregroundStyle(Color.naviTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(20)
-#if os(iOS)
-        .frame(maxWidth: .infinity, alignment: .leading)
-#else
-        .frame(width: 300, alignment: .leading)
-#endif
-    }
-
-    private func weatherMetric(_ title: String, symbol: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(title, systemImage: symbol)
-                .font(.caption)
+            Label(weatherStore.updatedAt.map { "Prognoza z godziny \(PolishRegionalFormat.time($0))" }
+                    ?? weatherStore.status, systemImage: "clock")
+                .font(.footnote)
                 .foregroundStyle(Color.naviTextSecondary)
-            Text(value)
-                .font(.subheadline.weight(.semibold).monospacedDigit())
-                .foregroundStyle(Color.naviTextPrimary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(22)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 14))
     }
 
     private func weatherNumber(_ value: Double) -> String {
@@ -272,33 +211,27 @@ extension ContentView {
     }
 }
 
-#if os(iOS)
-private struct IOSWeatherMetrics: View {
-    @ScaledMetric(relativeTo: .body) private var minimumWidth: CGFloat = 140
+private struct WeatherMetricsGrid: View {
+    @ScaledMetric(relativeTo: .body) private var minimumWidth: CGFloat = 96
     let precipitation: String
     let wind: String
     let visibility: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: minimumWidth), spacing: 10)], spacing: 10) {
-                metric("Opady", symbol: "drop", value: precipitation)
-                metric("Wiatr", symbol: "wind", value: wind)
-            }
-            LabeledContent("Widoczność", value: visibility)
-                .font(.subheadline).monospacedDigit()
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: minimumWidth), spacing: 8)], spacing: 8) {
+            tile("Opady", symbol: "drop.fill", value: precipitation, tint: .astraRoute)
+            tile("Wiatr", symbol: "wind", value: wind, tint: .astraSuccess)
+            tile("Widoczność", symbol: "eye.fill", value: visibility, tint: .accentColor)
         }
     }
 
-    private func metric(_ title: String, symbol: String, value: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(title, systemImage: symbol).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.headline).monospacedDigit()
-                .fixedSize(horizontal: false, vertical: true)
+    private func tile(_ title: String, symbol: String, value: String, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Image(systemName: symbol).font(.headline).foregroundStyle(tint).accessibilityHidden(true)
+            AstraMetric(value: value, caption: title, emphasis: .compact)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12).iosCardSurface(radius: 14)
-        .accessibilityElement(children: .combine)
+        .padding(12)
+        .astraPlate()
     }
 }
-#endif

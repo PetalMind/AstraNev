@@ -63,11 +63,12 @@ struct PlaceDetailsPhotoSection: View {
 #if os(iOS)
                     if lookAroundImage != nil {
                         Button(action: onOpenLookAround) {
-                            Label("Rozejrzyj się", systemImage: "viewfinder")
-                                .font(.caption.weight(.semibold))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 7)
-                                .background(.regularMaterial, in: Capsule())
+                            Label("Rozejrzyj się", systemImage: "binoculars.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 16)
+                                .frame(minHeight: AstraGlass.target)
+                                .contentShape(Capsule())
+                                .astraGlass(Capsule(), interactive: true)
                         }
                         .buttonStyle(.plain)
                         .padding(10)
@@ -75,7 +76,7 @@ struct PlaceDetailsPhotoSection: View {
 #endif
                 }
                 .frame(width: geometry.size.width, height: photoHeight)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
+                .clipShape(RoundedRectangle(cornerRadius: AstraGlass.Radius.card, style: .continuous))
             }
             .frame(height: photoHeight)
 
@@ -116,19 +117,17 @@ struct PlaceDetailsPhotoSection: View {
             }
             .frame(width: 62, height: 62)
             .padding(8)
-            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+            .background(.white, in: RoundedRectangle(cornerRadius: AstraGlass.Radius.small, style: .continuous))
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(brandName)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
+                    .font(.headline)
+                    .lineLimit(2)
                 PlaceDetailsPhotoCredit(photo: photo, sourceTitle: "Logo · Wikimedia Commons")
             }
             Spacer(minLength: 0)
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.025), in: RoundedRectangle(cornerRadius: 14))
+        .astraCard(padding: 12, radius: AstraGlass.Radius.tile)
     }
 
     private var retryLogoButton: some View {
@@ -148,34 +147,30 @@ struct PlaceDetailsPhotoSection: View {
     }
 
     private var photoPlaceholder: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             if isLoadingPlacePhoto {
-                ProgressView().controlSize(.regular)
+                ProgressView().controlSize(.large)
             } else {
-                Image(systemName: PlaceCategoryPresentation.symbol(for: category))
-                    .font(.system(size: 31, weight: .medium))
-                    .foregroundStyle(Color.accentColor)
-                Text(brandName)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
+                AstraIconTile(symbol: PlaceCategoryPresentation.symbol(for: category), size: 60)
             }
             Text(isLoadingPlacePhoto ? "Wyszukiwanie zdjęcia miejsca…" : "Zdjęcie niedostępne")
-                .font(.caption)
+                .font(.subheadline)
                 .foregroundStyle(Color.naviTextSecondary)
             if !isLoadingDetails && !isLoadingPlacePhoto {
                 Button("Spróbuj ponownie", systemImage: "arrow.clockwise", action: onRetry)
-                    .font(.caption.weight(.semibold))
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minHeight: AstraGlass.target)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.primary.opacity(0.045))
+        .background(Color.accentColor.opacity(0.08))
     }
 
     private var photoLoadingPlaceholder: some View {
         ProgressView("Ładowanie zdjęcia…")
-            .font(.caption)
+            .font(.subheadline)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.primary.opacity(0.045))
+            .background(Color.accentColor.opacity(0.08))
     }
 
 }

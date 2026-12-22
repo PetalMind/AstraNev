@@ -8,30 +8,26 @@ struct PlaceDetailsHeroSummary: View {
     let travelSummary: String?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            if showsPOIIcon {
-                Image(systemName: symbol)
-                    .font(.headline)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 38, height: 38)
-                    .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
-            }
-            VStack(alignment: .leading, spacing: 5) {
+        HStack(alignment: .top, spacing: 14) {
+            if showsPOIIcon { AstraIconTile(symbol: symbol, size: 54, filled: true) }
+            VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .font(.title2.weight(.bold))
-                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(Color.naviTextPrimary)
                     .textSelection(.enabled)
+                    .accessibilityAddTraits(.isHeader)
                 if let categoryTitle {
                     Text(categoryTitle)
                         .font(.subheadline)
                         .foregroundStyle(Color.naviTextSecondary)
                 }
                 if let travelSummary {
-                    Label(travelSummary, systemImage: "location")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.naviTextSecondary)
+                    Label(travelSummary, systemImage: "arrow.triangle.turn.up.right.diamond.fill")
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(Color.accentColor)
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -55,25 +51,13 @@ struct PlaceDetailsActionBar: View {
     @ViewBuilder
     private var actions: some View {
         if showsPrimaryAction {
-            Button(action: onPlanRoute) {
-                Label(primaryActionTitle,
-                      systemImage: isNavigating ? "plus" : "arrow.triangle.turn.up.right.diamond")
-                    .font(.subheadline.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.borderedProminent)
+            AstraActionButton(primaryActionTitle,
+                              symbol: isNavigating ? "plus" : "arrow.triangle.turn.up.right.diamond.fill",
+                              action: onPlanRoute)
         }
-
         if let onRouteFromPlace, !isNavigating {
-            Button(action: onRouteFromPlace) {
-                Label("Trasa stąd", systemImage: "arrowshape.turn.up.left")
-                    .font(.subheadline.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.bordered)
-            .accessibilityLabel("Wyznacz trasę z tego miejsca")
+            AstraActionButton("Trasa stąd", symbol: "arrowshape.turn.up.left", kind: .secondary, action: onRouteFromPlace)
+                .accessibilityLabel("Wyznacz trasę z tego miejsca")
         }
     }
 }
@@ -87,15 +71,12 @@ struct PlaceDetailsFavoriteButton: View {
 
     var body: some View {
         Button(action: onToggle) {
-            Image(systemName: isSaved ? "heart.fill" : "heart")
-                .font(.headline)
-                .foregroundStyle(isSaved ? Color.accentColor : Color.naviTextSecondary)
-                .frame(width: 44, height: 44)
-                .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
-                .contentShape(Rectangle())
+            AstraIconLabel(symbol: isSaved ? "heart.fill" : "heart",
+                           tint: isSaved ? .astraDanger : .naviTextPrimary, size: 48)
+                .contentTransition(.symbolEffect(.replace))
                 .scaleEffect(reduceMotion ? 1 : pulseScale)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.astraPress)
         .accessibilityLabel(isSaved ? "Usuń z Ulubionych" : "Dodaj do Ulubionych")
         .accessibilityHint(isSaved ? "Wymaga potwierdzenia" : "Zapisz to miejsce na później")
         .disabled(isSaved && !canRemove)
@@ -113,11 +94,11 @@ struct PlaceDetailsQuickContact: View {
                 ? AnyLayout(VStackLayout(spacing: 10))
                 : AnyLayout(HStackLayout(spacing: 10))
             layout { contactLinks }
-                .font(.subheadline.weight(.semibold))
+                .buttonStyle(.astraPress)
 
             if showsPhoneNumber, details.phoneURL != nil {
                 Text("Telefon: \(details.phoneNumbers.joined(separator: ", "))")
-                    .font(.caption)
+                    .font(.footnote)
                     .foregroundStyle(Color.naviTextSecondary)
                     .textSelection(.enabled)
             }
@@ -128,27 +109,18 @@ struct PlaceDetailsQuickContact: View {
     private var contactLinks: some View {
         if let url = details.phoneURL {
             Link(destination: url) {
-                Label("Zadzwoń", systemImage: "phone.fill")
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                AstraActionLabel(title: "Zadzwoń", symbol: "phone.fill", kind: .secondary)
             }
             .accessibilityLabel("Zadzwoń: \(details.phoneNumbers.first ?? "")")
         }
         if let url = details.websiteURL {
             Link(destination: url) {
-                Label("Witryna", systemImage: "globe")
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                AstraActionLabel(title: "Witryna", symbol: "globe", kind: .secondary)
             }
         }
         if let url = details.emailURL {
             Link(destination: url) {
-                Label("E-mail", systemImage: "envelope.fill")
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                AstraActionLabel(title: "E-mail", symbol: "envelope.fill", kind: .secondary)
             }
         }
     }

@@ -31,7 +31,7 @@ struct TripHistoryPlaybackView: View {
 
     var body: some View {
         let position = timeline.position(at: elapsed)
-        VStack(alignment: .leading, spacing: 24) {
+        VStack(alignment: .leading, spacing: AstraGlass.Space.section) {
             HistoryDetailSection(title: "Przebieg trasy", symbol: "map") {
                 if let position {
                     traceMap(position: position)
@@ -39,15 +39,12 @@ struct TripHistoryPlaybackView: View {
                     playbackControls(position: position)
                     traceAnalysisLink
                 } else {
-                    ContentUnavailableView("Brak śladu GPS", systemImage: "map",
-                        description: Text(trip.traceAvailabilityDescription))
+                    AstraEmptyState("Brak śladu GPS", message: trip.traceAvailabilityDescription, symbol: "map")
                 }
             }
             if hasSpeedData {
-                HistoryDetailSection(title: "Prędkość w czasie", symbol: "waveform.path") {
-                    TripHistorySpeedChart(tripID: trip.id, startedAt: trip.startedAt,
-                        timeline: timeline, elapsed: $elapsed, onSeek: { seek(to: $0, resume: false) })
-                }
+                TripHistorySpeedChart(tripID: trip.id, startedAt: trip.startedAt,
+                    timeline: timeline, elapsed: $elapsed, onSeek: { seek(to: $0, resume: false) })
             }
         }
         .environment(\.locale, TripHistoryFormat.locale)
@@ -82,16 +79,16 @@ struct TripHistoryPlaybackView: View {
             ForEach(timeline.segments) { segment in
                 if segment.coordinates.count > 1 {
                     MapPolyline(coordinates: segment.coordinates)
-                        .stroke(Color.accentColor.opacity(0.75), lineWidth: 4)
+                        .stroke(Color.astraRoute, style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
                 }
             }
             if let first = timeline.points.first {
                 Marker("Pierwszy pomiar GPS", systemImage: "flag", coordinate: first.coordinate.cl)
-                    .tint(.green)
+                    .tint(Color.astraSuccess)
             }
             if timeline.points.count > 1, let last = timeline.points.last {
                 Marker("Ostatni pomiar GPS", systemImage: "flag.checkered", coordinate: last.coordinate.cl)
-                    .tint(.orange)
+                    .tint(Color.accentColor)
             }
             Annotation("Pozycja odtwarzania", coordinate: position.coordinate.cl, anchor: .center) {
                 ZStack {
@@ -119,17 +116,16 @@ struct TripHistoryPlaybackView: View {
                 cameraDistance = context.camera.distance
             }
         }
-        .frame(height: 320)
-        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .frame(height: 340)
+        .clipShape(RoundedRectangle(cornerRadius: AstraGlass.Radius.tile, style: .continuous))
     }
 
     private func mapActions(position: TripPlaybackPosition) -> some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) { overviewButton; followButton }
+            HStack(spacing: 10) { overviewButton; followButton }
             VStack(alignment: .leading, spacing: 8) { overviewButton; followButton }
         }
-        .font(.subheadline)
-        .buttonStyle(.bordered)
+        .buttonStyle(.astraPress)
     }
 
     private var overviewButton: some View {
@@ -137,8 +133,7 @@ struct TripHistoryPlaybackView: View {
             followsPosition = false
             mapPosition = .region(overview)
         } label: {
-            Label("Cała trasa", systemImage: "arrow.up.left.and.arrow.down.right")
-                .frame(minHeight: 32)
+            AstraChip(title: "Cała trasa", symbol: "arrow.up.left.and.arrow.down.right")
         }
         .accessibilityHint("Dopasowuje mapę do całego zapisanego przebiegu.")
     }
@@ -151,29 +146,17 @@ struct TripHistoryPlaybackView: View {
                 updateFollowingCamera(force: true)
             }
         } label: {
-            Label(followsPosition ? "Śledzenie włączone" : "Śledź znacznik",
-                  systemImage: followsPosition ? "location.fill" : "location")
-                .frame(minHeight: 32)
+            AstraChip(title: followsPosition ? "Śledzenie włączone" : "Śledź znacznik",
+                      symbol: followsPosition ? "location.fill" : "location", selected: followsPosition)
         }
         .accessibilityValue(followsPosition ? "Włączone" : "Wyłączone")
         .accessibilityHint("Ręczne przesunięcie mapy wyłącza podążanie za znacznikiem.")
     }
 
     private func playbackControls(position: TripPlaybackPosition) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { backwardButton; playButton; forwardButton }
-                VStack(spacing: 8) {
-                    playButton
-                    HStack { backwardButton; Spacer(); forwardButton }
-                }
-            }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { restartButton; Spacer(minLength: 0); ratePicker }
-                VStack(alignment: .leading, spacing: 8) { restartButton; ratePicker }
-            }
+        VStack(alignment: .leading, spacing: 16) {
             if timeline.duration > 0 {
-                VStack(spacing: 4) {
+                VStack(spacing: 6) {
                     Slider(value: Binding(get: { elapsed }, set: { value in
                         // VoiceOver adjustments also use this setter; they do not
                         // necessarily deliver the touch editing callbacks.
@@ -186,50 +169,54 @@ struct TripHistoryPlaybackView: View {
                     .accessibilityValue("\(TripHistoryFormat.duration(elapsed)) z \(TripHistoryFormat.duration(timeline.duration))")
                     .accessibilityHint("Zmienia odtwarzany moment podróży.")
                     PlaybackGapTrack(gaps: timeline.gaps, duration: timeline.duration)
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(TripHistoryFormat.duration(elapsed))
+                        Spacer(minLength: 8)
+                        Text(TripHistoryFormat.duration(timeline.duration))
+                    }
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(Color.naviTextSecondary)
                 }
             }
-            HStack(alignment: .firstTextBaseline) {
-                Text(TripHistoryFormat.duration(elapsed))
-                Spacer(minLength: 8)
-                Text(TripHistoryFormat.duration(timeline.duration))
+            HStack(spacing: 26) {
+                backwardButton
+                playButton
+                forwardButton
             }
-            .font(.caption.monospacedDigit()).foregroundStyle(Color.naviTextSecondary)
-            Text(playbackDate(position.timelineDate))
-                .font(.subheadline.monospacedDigit())
-            VStack(alignment: .leading, spacing: 6) {
-                Label(positionTitle(position.kind), systemImage: positionSymbol(position.kind))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(positionColor(position.kind))
-                Text(positionDetail(position))
-                    .font(.caption).foregroundStyle(Color.naviTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(position.speedKph.map {
-                    $0.formatted(.number.precision(.fractionLength(0)).locale(TripHistoryFormat.locale)) + " km/h"
-                } ?? "Prędkość w tym momencie niedostępna")
-                    .font(.subheadline.monospacedDigit())
+            .frame(maxWidth: .infinity)
+            .buttonStyle(.astraPress)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { restartButton; Spacer(minLength: 0); ratePicker }
+                VStack(alignment: .leading, spacing: 8) { restartButton; ratePicker }
             }
+            AstraRowDivider(inset: 0)
+            HStack(alignment: .top, spacing: 13) {
+                AstraIconTile(symbol: positionSymbol(position.kind), tint: positionColor(position.kind))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(positionTitle(position.kind)).font(.headline)
+                    Text(playbackDate(position.timelineDate)).font(.subheadline.monospacedDigit())
+                    AstraFootnote(positionDetail(position))
+                }
+            }
+            .accessibilityElement(children: .combine)
+            AstraMetric(value: position.speedKph.map {
+                $0.formatted(.number.precision(.fractionLength(0)).locale(TripHistoryFormat.locale)) + " km/h"
+            } ?? "Brak danych", caption: "Prędkość w tym momencie", symbol: "speedometer")
             if position.kind == .gap || position.kind == .beforeFirstFix,
                let next = position.nextMeasurementElapsed {
-                Button {
+                AstraActionButton("Do następnego pomiaru", symbol: "forward.end", kind: .secondary) {
                     seek(to: next, resume: playing)
-                } label: {
-                    Label("Do następnego pomiaru", systemImage: "forward.end")
-                        .frame(minHeight: 32)
                 }
-                .buttonStyle(.bordered)
             } else if position.kind == .afterLastFix, elapsed < timeline.duration {
-                Button("Przejdź do końca zapisu", systemImage: "forward.end") {
+                AstraActionButton("Przejdź do końca zapisu", symbol: "forward.end", kind: .secondary) {
                     seek(to: timeline.duration, resume: false)
                 }
-                .frame(minHeight: 44)
             }
             if elapsed >= timeline.duration, timeline.duration > 0 {
-                Text("Odtwarzanie zakończone")
-                    .font(.caption.weight(.semibold)).foregroundStyle(Color.naviTextSecondary)
+                AstraBadge(title: "Odtwarzanie zakończone", symbol: "checkmark.circle.fill", tint: .astraSuccess)
             }
             if !timeline.gaps.isEmpty {
-                Text("Pomarańczowe odcinki osi czasu oznaczają brak ciągłego zapisu GPS. Znacznik pozostaje na ostatniej znanej pozycji; nie oznacza to postoju.")
-                    .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                AstraFootnote("Pomarańczowe odcinki osi czasu oznaczają brak ciągłego zapisu GPS. Znacznik pozostaje na ostatniej znanej pozycji; nie oznacza to postoju.")
             }
         }
     }
@@ -244,17 +231,21 @@ struct TripHistoryPlaybackView: View {
                 updateFollowingCamera(force: true)
             }
         } label: {
-            Label(playing ? "Pauza" : (elapsed >= timeline.duration ? "Odtwórz ponownie" : "Odtwórz"),
-                  systemImage: playing ? "pause.fill" : "play.fill")
-                .frame(maxWidth: .infinity, minHeight: 32)
+            Image(systemName: playing ? "pause.fill" : "play.fill")
+                .font(.system(size: 28, weight: .bold))
+                .contentTransition(.symbolEffect(.replace))
+                .foregroundStyle(Color.astraOnAccent)
+                .frame(width: 72, height: 72)
+                .background(Color.accentColor.gradient, in: Circle())
+                .contentShape(Circle())
         }
-        .buttonStyle(.borderedProminent)
+        .accessibilityLabel(playing ? "Pauza" : (elapsed >= timeline.duration ? "Odtwórz ponownie" : "Odtwórz"))
         .disabled(timeline.duration == 0)
     }
 
     private var backwardButton: some View {
         Button { seek(to: elapsed - 15, resume: playing) } label: {
-            Image(systemName: "gobackward.15").font(.title3).frame(width: 44, height: 44)
+            AstraIconLabel(symbol: "gobackward.15", size: 52)
         }
         .accessibilityLabel("Cofnij o 15 sekund")
         .disabled(elapsed <= 0)
@@ -262,39 +253,40 @@ struct TripHistoryPlaybackView: View {
 
     private var forwardButton: some View {
         Button { seek(to: elapsed + 15, resume: playing) } label: {
-            Image(systemName: "goforward.15").font(.title3).frame(width: 44, height: 44)
+            AstraIconLabel(symbol: "goforward.15", size: 52)
         }
         .accessibilityLabel("Przewiń o 15 sekund")
         .disabled(elapsed >= timeline.duration)
     }
 
     private var restartButton: some View {
-        Button("Od początku", systemImage: "backward.end") { seek(to: 0, resume: false) }
-            .frame(minHeight: 44)
-            .disabled(elapsed == 0 && !playing)
+        Button { seek(to: 0, resume: false) } label: {
+            AstraChip(title: "Od początku", symbol: "backward.end")
+        }
+        .buttonStyle(.astraPress)
+        .disabled(elapsed == 0 && !playing)
     }
 
     private var ratePicker: some View {
-        Picker("Tempo odtwarzania", selection: $rate) {
-            ForEach([1.0, 5.0, 20.0, 100.0], id: \.self) { value in
-                Text("\(Int(value))×").tag(value)
-                    .accessibilityLabel("\(Int(value)) razy")
-            }
-        }
-        .pickerStyle(.menu)
-        .frame(minHeight: 44)
-        .accessibilityValue("\(Int(rate)) razy")
+        AstraSegmentedPicker(title: "Tempo odtwarzania",
+                             items: [1.0, 5.0, 20.0, 100.0].map { .init(value: $0, title: "\(Int($0))×") },
+                             selection: $rate)
+            .frame(maxWidth: 240)
+            .accessibilityValue("\(Int(rate)) razy")
     }
 
     @ViewBuilder private var traceAnalysisLink: some View {
         if let mode = trip.transportMode, mode != .transit {
-            NavigationLink("Analizuj ślad i dopasuj do dróg") {
+            NavigationLink {
                 ValhallaTraceView(endpoint: URL(string: UserDefaults.standard.string(forKey: "routingServer")
                     ?? "https://valhalla1.openstreetmap.de") ?? URL(string: "https://valhalla1.openstreetmap.de")!,
                     preferences: (UserDefaults.standard.data(forKey: "routingPreferences")
                         .flatMap { try? JSONDecoder().decode(RoutingPreferences.self, from: $0) }) ?? RoutingPreferences(),
                     initialTrace: trip.valhallaTraceSegments, initialMode: mode)
+            } label: {
+                AstraRow("Analizuj ślad i dopasuj do dróg", symbol: "waveform.path")
             }
+            .buttonStyle(.astraPress)
         }
     }
 
@@ -363,8 +355,8 @@ struct TripHistoryPlaybackView: View {
     private func positionColor(_ kind: TripPlaybackKind) -> Color {
         switch kind {
         case .recorded, .interpolated: .accentColor
-        case .gap, .afterLastFix: .orange
-        case .beforeFirstFix: .secondary
+        case .gap, .afterLastFix: .astraWarning
+        case .beforeFirstFix: .naviTextSecondary
         }
     }
 
@@ -423,7 +415,7 @@ private struct PlaybackGapTrack: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.accentColor.opacity(0.2))
                 ForEach(gaps) { gap in
-                    Rectangle().fill(.orange.opacity(0.7))
+                    Rectangle().fill(Color.astraWarning)
                         .frame(width: max(1, geometry.size.width * gap.duration / duration))
                         .offset(x: geometry.size.width * gap.startElapsed / duration)
                 }

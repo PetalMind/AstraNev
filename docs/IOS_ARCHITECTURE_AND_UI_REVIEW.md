@@ -1,5 +1,7 @@
 # Architektura i interfejs iOS — przegląd 30 października 2026
 
+> Od iOS 1.1.188 (190) warstwę wyglądu opisuje [Astra Glass](ASTRA_GLASS.md). Zastąpiła ona `IOSDesignSystem` z tego przeglądu; ustalenia o własności stanu pozostają aktualne.
+
 Zakres obejmuje aktywną aplikację iOS i widżet Live Activity. Punktem odniesienia były zainstalowane umiejętności `swiftui-patterns`, `axiom-swiftui` (architektura, układ, prezentacje i paski narzędzi) oraz `mobile-ios-design`. Reguły macOS nie są przenoszone na iPhone'a. Weryfikacja kompilacji korzysta z `build-run-debug` w zakresie pracy z Xcode dla istniejącego celu iOS.
 
 ## Ustalenia i wdrożone zmiany
@@ -8,7 +10,7 @@ Zakres obejmuje aktywną aplikację iOS i widżet Live Activity. Punktem odniesi
 | --- | --- | --- |
 | Własność danych | `ContentView` przechowywał w `@State` modele już należące do `AppDependencies`. | Wstrzyknięte modele są zwykłymi referencjami; `@Bindable` pozostaje tam, gdzie kontrolki potrzebują wiązań. `@State` służy lokalnemu stanowi prezentacji. |
 | Prezentacja planów | Otwieranie edytora, oczekiwanie na zamknięcie biblioteki i powrót do planu zależały od czterech osobnych pól roota. | `IOSPlannedTripCoordinator` odpowiada za ten cykl, pozostawiając zapis i obliczenia w `TripPlanningService`. |
-| Wspólny wygląd | Treść kart korzystała ze szkła i lokalnych wariantów nagłówków. | `IOSDesignSystem` definiuje systemowe powierzchnie kart, zwiększony kontrast, nagłówki sekcji, minimalny cel dotyku i szerokość czytelnej kolumny. Szkło pozostaje przy kontrolkach nad mapą. |
+| Wspólny wygląd | Treść kart korzystała ze szkła i lokalnych wariantów nagłówków. | Wspólny system wyglądu definiuje powierzchnie kart, zwiększony kontrast, nagłówki sekcji, minimalny cel dotyku i szerokość czytelnej kolumny (obecnie Astra Glass). Szkło pozostaje przy kontrolkach nad mapą. |
 | Wyszukiwanie i miejsca | Ręczny nagłówek wyszukiwarki, powtarzane stany informacji i ciasne akcje ulubionych. | Natywny pasek iOS, `SearchFeedbackView`, wydzielony `SavedPlacesListView`, adaptacyjne akcje i większe pola dotyku. |
 | Wybór trasy | Rozbudowana karta wariantu wewnątrz roota; transport oznaczony tylko ikonami. | `IOSRouteVariantCard` dostaje dane i akcje, składa się pionowo przy dużym tekście. `IOSRouteTransportSelector` pokazuje ikony i polskie podpisy, z dwoma kolumnami przy rozmiarach dostępności. |
 | Plany podróży | Wyszukiwanie sieciowe i kalendarz w widokach; wielokrotne obliczanie najbliższych terminów. | Modele wyszukiwania i kalendarza, snapshot biblioteki z jednym czasem odniesienia, osobne karty/szczegóły i komponenty edytora. Grupowanie uwzględnia strefę zapisaną w planie. |
@@ -28,7 +30,7 @@ flowchart TD
     Root -->|State| Coordinator[IOSPlannedTripCoordinator]
     Root --> Screens[Ekrany funkcji]
     Screens --> Presentation[Modele wyszukiwania i kalendarza oraz snapshot listy]
-    Design[IOSDesignSystem] --> Screens
+    Design[Astra Glass] --> Screens
 ```
 
 Modele danych mają jednego właściciela. Koordynator przechowuje stan prezentacji, a komponenty ekranu otrzymują dane i akcje. Dane trwałe nie są przenoszone do koordynatora ani do wspólnej warstwy wyglądu.
@@ -37,7 +39,7 @@ Modele danych mają jednego właściciela. Koordynator przechowuje stan prezenta
 
 - Nowy ekran otrzymuje jawne dane i akcje; nie staje się kolejną wielką sekcją `ContentView`.
 - Obliczenia, pobieranie danych i anulowanie żądań należą do modeli funkcji. Widoki odpowiadają za prezentację i krótkie akcje użytkownika.
-- `IOSCardSurface` służy treści. `NavigationGlassSurface` i panel mapy zachowują swoją rolę elementów nad mapą. Nie należy nakładać szkła na szkło wewnątrz zwykłej karty.
+- `astraPlate` i `astraCard` służą treści. `astraGlass` i `astraPanel` są przeznaczone dla elementów nad mapą. Nie należy nakładać szkła na szkło wewnątrz zwykłej karty.
 - Tekst korzysta ze stylów semantycznych, a układ z dostępnego miejsca i Dynamic Type. Zmiana układu nie powinna usuwać szkicu, wyboru ani fokusu.
 - Wszystkie komunikaty i kontrolki korzystają z polskiego języka i `pl_PL`; plany zachowują zapisaną strefę czasową.
 - Nie zmieniano algorytmów prowadzenia, formatów zapisu ani chronionego kodu macOS. Istniejące zmiany innych zadań w tym samym katalogu zostały zachowane.

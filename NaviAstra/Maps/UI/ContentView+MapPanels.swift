@@ -31,10 +31,7 @@ extension ContentView {
         NavigationStack {
             Group {
                 if placeStore.selectedMapPlaces.count > 1 {
-                    List(placeStore.selectedMapPlaces) { result in
-                        mapPlaceSelectionRow(result)
-                    }
-                    .listStyle(.plain)
+                    ScrollView { selectedMapPlacesChoices.padding(18) }
                 } else if let result = placeStore.selectedMapPlaces.first {
                     selectedMapPlaceDetails(for: result)
                 }
@@ -45,7 +42,7 @@ extension ContentView {
 #endif
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Zamknij") { placeStore.selectedMapPlaces = [] }
+                    Button("Zamknij", systemImage: "xmark") { placeStore.selectedMapPlaces = [] }
                 }
             }
         }
@@ -59,74 +56,55 @@ extension ContentView {
     }
 
     func mapPlaceSelectionRow(_ result: SearchResult) -> some View {
-        return Button {
-            presentMapPlace(result)
+        Button {
+            withAnimation(AstraGlass.spring) { presentMapPlace(result) }
         } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(result.destination.name)
-                    .font(.body.weight(.semibold))
-                Text(mapPlaceSelectionSubtitle(result))
-                    .font(.caption)
-                    .foregroundStyle(Color.naviTextSecondary)
-                    .lineLimit(2)
-                if let distance = mapPlaceSelectionDistance(result) {
-                    Text(distance)
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.tertiary)
+            HStack(spacing: 13) {
+                AstraIconTile(symbol: result.isPOI ? "mappin.and.ellipse" : "mappin")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(result.destination.name)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.naviTextPrimary)
+                        .lineLimit(2)
+                    Text(mapPlaceSelectionSubtitle(result))
+                        .font(.subheadline)
+                        .foregroundStyle(Color.naviTextSecondary)
+                        .lineLimit(2)
+                    if let distance = mapPlaceSelectionDistance(result) {
+                        Text(distance)
+                            .font(.footnote.weight(.medium).monospacedDigit())
+                            .foregroundStyle(Color.accentColor)
+                            .lineLimit(1)
+                    }
                 }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 4)
+                AstraChevron()
             }
+            .padding(.vertical, 11)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.astraPress)
         .accessibilityLabel("Pokaż miejsce \(result.destination.name), \(mapPlaceSelectionSubtitle(result))")
     }
 
     var selectedMapPlacesPeek: some View {
         let results = placeStore.selectedMapPlaces
-        let result = results.first
+        let result = results.count == 1 ? results.first : nil
+        let title = result?.destination.name ?? "Miejsca w pobliżu"
+        let summary = result.map { selectedMapPlaceCompactSummary($0) }
+            ?? "Wybierz jedno z \(results.count) miejsc"
         return Button {
-            withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
-                selectedMapPlaceDetent = .medium
-            }
+            withAnimation(AstraGlass.spring) { selectedMapPlaceDetent = .medium }
         } label: {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(results.count == 1 ? (result?.destination.name ?? "Miejsce") : "Miejsca w pobliżu · \(results.count)")
-                        .font(.system(size: 15, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Color.naviTextPrimary)
-                        .lineLimit(2)
-                    if results.count == 1, let result {
-                        Text(selectedMapPlaceCompactSummary(result))
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Color.naviTextSecondary)
-                            .lineLimit(1)
-                    } else if !results.isEmpty {
-                        Text("Wybierz jedno z \(results.count) miejsc")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Color.naviTextSecondary)
-                            .lineLimit(1)
-                    } else {
-                        Text("Wybierz szczegóły jednego z miejsc")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Color.naviTextSecondary)
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.up")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.naviTextSecondary)
-                    .accessibilityHidden(true)
-            }
-            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-            .contentShape(Rectangle())
+            AstraRow(title, subtitle: summary,
+                     symbol: result == nil ? "square.stack.3d.up.fill" : "mappin.and.ellipse",
+                     filledIcon: true) { AstraChevron(symbol: "chevron.up") }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(results.count == 1
-                            ? "\(result?.destination.name ?? "Miejsce"), \(result.map { selectedMapPlaceCompactSummary($0) } ?? "")"
-                            : "Miejsca w pobliżu, liczba: \(results.count)")
-        .accessibilityHint(results.count == 1 ? "Rozwiń szczegóły miejsca" : "Rozwiń listę miejsc")
+        .buttonStyle(.astraPress)
+        .accessibilityLabel(result == nil ? "Miejsca w pobliżu, liczba: \(results.count)" : "\(title), \(summary)")
+        .accessibilityHint(result == nil ? "Rozwiń listę miejsc" : "Rozwiń szczegóły miejsca")
     }
 
     private func selectedMapPlaceCompactSummary(_ result: SearchResult) -> String {
@@ -146,58 +124,18 @@ extension ContentView {
     }
 
     var selectedMapPlacesChoices: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Wybierz miejsce")
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(Color.naviTextPrimary)
-                Spacer()
-                Text("\(placeStore.selectedMapPlaces.count)")
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(Color.naviTextSecondary)
+        VStack(alignment: .leading, spacing: 14) {
+            AstraSectionHeader("Wybierz miejsce") {
+                AstraBadge(title: "\(placeStore.selectedMapPlaces.count)")
             }
-
-            ForEach(placeStore.selectedMapPlaces) { result in
-                Button {
-                    withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
-                        presentMapPlace(result)
-                    }
-                } label: {
-                    HStack(spacing: 11) {
-                        Image(systemName: result.isPOI ? "mappin.and.ellipse" : "mappin")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Color.accentColor)
-                            .frame(width: 34, height: 34)
-                            .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 11))
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(result.destination.name)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Color.naviTextPrimary)
-                                .lineLimit(1)
-                            Text(mapPlaceSelectionSubtitle(result))
-                                .font(.caption)
-                                .foregroundStyle(Color.naviTextSecondary)
-                                .lineLimit(2)
-                            if let distance = mapPlaceSelectionDistance(result) {
-                                Text(distance)
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(.tertiary)
-                                    .lineLimit(1)
-                            }
-                        }
-                        Spacer(minLength: 4)
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .padding(.horizontal, 12)
-                    .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-                    .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            VStack(spacing: 0) {
+                ForEach(placeStore.selectedMapPlaces) { result in
+                    mapPlaceSelectionRow(result)
+                    if result.id != placeStore.selectedMapPlaces.last?.id { AstraRowDivider() }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Pokaż miejsce \(result.destination.name), \(mapPlaceSelectionSubtitle(result))")
             }
+            .padding(.horizontal, 14)
+            .astraPlate(radius: AstraGlass.Radius.card)
         }
     }
 
@@ -245,7 +183,7 @@ extension ContentView {
         if navigationStore.state.destination == nil {
             openDestinationSearchAfterPlaceDismiss = true
         }
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+        withAnimation(AstraGlass.spring) {
             placeStore.selectedMapPlaces = []
         }
         placeStore.recordSearch(destination)
@@ -257,7 +195,7 @@ extension ContentView {
 
     func planRoute(from result: SearchResult) {
         let destination = result.navigationDestination
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+        withAnimation(AstraGlass.spring) {
             placeStore.selectedMapPlaces = []
         }
         if isNavigating {
@@ -288,37 +226,25 @@ extension ContentView {
     }
 
     var header: some View {
-        HStack(alignment: .top, spacing: 10) {
-            if isNavigating {
+        GlassEffectContainer(spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                if isNavigating {
 #if os(iOS)
-                // Active iOS guidance is rendered by the dedicated overlay.
-                EmptyView()
+                    // Aktywne prowadzenie na iOS ma osobną nakładkę.
+                    EmptyView()
 #else
-                if navigationStore.state.transportMode == .transit || parkRideIsUsingTransitLeg {
-                    transitNavigationHeader
-                } else {
-                    currentStepGuidanceCard
-                }
+                    if navigationStore.state.transportMode == .transit || parkRideIsUsingTransitLeg {
+                        transitNavigationHeader
+                    } else {
+                        currentStepGuidanceCard
+                    }
 #endif
-            } else if hasRoutePreviewContext {
-                routePreviewHeader
-            } else {
-                HStack(spacing: 9) {
-                    Image(systemName: "location.north.circle.fill")
-                        .font(.title2)
-                        .foregroundStyle(Color.accentColor)
-                    Text("NaviAstra")
-                        .font(.headline)
+                } else if hasRoutePreviewContext {
+                    routePreviewHeader
+                } else {
+                    weatherMapControl
+                    Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 16)
-                .frame(height: 48)
-                .modifier(NavigationGlassSurface(radius: 24))
-                Spacer()
-                Button { appRouter.present(.settings) } label: {
-                    circleSurface { Image(systemName: "gearshape").font(.title3) }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Ustawienia")
             }
         }
     }
@@ -329,17 +255,20 @@ extension ContentView {
         let warning: (String, String, Color)? = switch navigationStore.state.gpsQuality {
         case .good, .excellent: nil
         case .predicted where fixAge < 15: nil
-        case .predicted, .weak: ("Sygnał GPS słaby", "location.circle", Color(naviHex: NaviAstraColorPalette.warning))
-        case .noSignal: ("Słaby sygnał GPS · prowadzenie może być niedokładne", "location.slash", Color(naviHex: NaviAstraColorPalette.danger))
+        case .predicted, .weak: ("Sygnał GPS słaby", "location.circle", Color.astraWarning)
+        case .noSignal: ("Słaby sygnał GPS · prowadzenie może być niedokładne", "location.slash", Color.astraDanger)
         }
         if let warning {
-            Label(warning.0, systemImage: warning.1)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(warning.2)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(.regularMaterial, in: Capsule())
-                .accessibilityLabel(warning.0)
+            HStack(spacing: 7) {
+                Image(systemName: warning.1).foregroundStyle(warning.2)
+                Text(warning.0).foregroundStyle(Color.naviTextPrimary)
+            }
+            .font(.footnote.weight(.semibold))
+            .padding(.horizontal, 13)
+            .padding(.vertical, 8)
+            .astraGlass(Capsule())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(warning.0)
         }
     }
 
@@ -468,62 +397,66 @@ extension ContentView {
         .accessibilityLabel("Wygląd i warstwy mapy")
     }
 
+    @ViewBuilder
     func mapMenuLabel(_ title: String, selected: Bool) -> some View {
-        HStack {
+        if selected {
+            Label(title, systemImage: "checkmark")
+        } else {
             Text(title)
-            Spacer()
-            if selected { Image(systemName: "checkmark") }
         }
     }
 
     var routePreviewHeader: some View {
-        HStack(spacing: 11) {
+        HStack(spacing: 10) {
             Button {
                 navigationStore.stop()
             } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.naviTextPrimary)
-                    .frame(width: 44, height: 44)
-                    .background(Color.primary.opacity(0.05), in: Circle())
+                AstraFloatingLabel(symbol: "chevron.left")
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Wróć do mapy")
 
             Text("Podgląd trasy")
-                .font(.headline.weight(.semibold))
+                .font(.headline)
+                .foregroundStyle(Color.naviTextPrimary)
                 .lineLimit(1)
+                .padding(.horizontal, 18)
+                .frame(minHeight: 48)
+                .astraGlass(Capsule())
+                .accessibilityAddTraits(.isHeader)
 
             Spacer(minLength: 0)
+            weatherMapControl
         }
-        .padding(8)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .modifier(NavigationGlassSurface(radius: 28))
     }
 
     var searchButton: some View {
-        Button(action: presentSearch) {
-            HStack(spacing: 13) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-
-                Text("Szukaj miejsca lub połączenia")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Color.naviTextPrimary)
-                    .lineLimit(1)
-
-                Spacer(minLength: 4)
-
+        HStack(spacing: 10) {
+            Button(action: presentSearch) {
+                HStack(spacing: 12) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityHidden(true)
+                    Text("Szukaj miejsca lub połączenia")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(Color.naviTextPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 18)
+                .frame(maxWidth: .infinity, minHeight: 54)
+                .astraPlate(in: Capsule())
+                .contentShape(Capsule())
             }
-            .padding(.horizontal, 18)
-            .frame(maxWidth: .infinity, minHeight: 54)
-            .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.primary.opacity(0.06)))
-            .contentShape(Capsule())
+            .buttonStyle(.astraPress)
+            .accessibilityHint("Otwiera wyszukiwanie miejsc, adresów i połączeń")
+
+            AstraIconButton("Ustawienia", symbol: "gearshape.fill", size: 54) {
+                appRouter.present(.settings)
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityHint("Otwiera wyszukiwanie miejsc, adresów i połączeń")
     }
 
     @ViewBuilder
@@ -539,95 +472,60 @@ extension ContentView {
 
     private var routeEndpointFieldsBody: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Button { appRouter.present(.originPicker) } label: {
-                    HStack(spacing: 11) {
-                        Image(systemName: routeOriginPoint?.isCurrentLocation == true
-                              ? "location.fill" : "a.circle.fill")
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(routeOriginPoint?.isCurrentLocation == true
-                                ? Color(naviHex: colorScheme == .dark
-                                    ? NaviAstraColorPalette.userLocationNight
-                                    : NaviAstraColorPalette.userLocationDay)
-                                : Color.naviTextPrimary)
-                            .frame(width: 34, height: 34)
-                            .background(Color.primary.opacity(0.055), in: Circle())
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(routeOriginPoint?.name ?? "Twoja lokalizacja")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Color.naviTextPrimary)
-                                .lineLimit(1)
-                            Text("Punkt startowy")
-                                .font(.caption)
-                                .foregroundStyle(Color.naviTextSecondary)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Punkt startowy: \(routeOriginPoint?.name ?? "Twoja lokalizacja")")
+            HStack(spacing: 8) {
+                routeEndpointRow(
+                    name: routeOriginPoint?.name ?? "Twoja lokalizacja",
+                    caption: "Punkt startowy",
+                    symbol: routeOriginPoint?.isCurrentLocation == true ? "location.fill" : "circle.circle.fill",
+                    tint: routeOriginPoint?.isCurrentLocation == true ? .astraLocation : .naviTextSecondary,
+                    accessibility: "Punkt startowy: \(routeOriginPoint?.name ?? "Twoja lokalizacja")"
+                ) { appRouter.present(.originPicker) }
 
-                Button(action: swapRouteEndpoints) {
-                    Image(systemName: "arrow.up.arrow.down")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
-                        .frame(width: 38, height: 38)
-                        .background(Color.accentColor.opacity(0.1), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Zamień punkt startowy i cel")
-                .disabled(navigationStore.state.destination == nil || routeOriginPoint == nil)
+                AstraIconButton("Zamień punkt startowy i cel", symbol: "arrow.up.arrow.down",
+                                tint: .accentColor, size: 40, action: swapRouteEndpoints)
+                    .disabled(navigationStore.state.destination == nil || routeOriginPoint == nil)
             }
-            .frame(minHeight: 48)
 
             routeWaypointRows(darkStyle: false)
+            routeWaypointConnector(darkStyle: false)
 
-            HStack(spacing: 10) {
-                Image(systemName: "arrow.turn.down.right")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.tertiary)
-                    .frame(width: 34, height: 28)
-                Rectangle()
-                    .fill(Color.primary.opacity(0.08))
-                    .frame(height: 1)
-            }
+            routeEndpointRow(
+                name: navigationStore.state.destination?.name ?? "Dokąd?",
+                caption: navigationStore.state.destination?.address ?? "Cel podróży",
+                symbol: "mappin",
+                tint: .accentColor,
+                accessibility: "Cel podróży: \(navigationStore.state.destination?.name ?? "Wybierz miejsce")",
+                action: presentSearch)
 
-            Button(action: presentSearch) {
-                HStack(spacing: 11) {
-                    Image(systemName: "b.circle.fill")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
-                        .frame(width: 34, height: 34)
-                        .background(Color.accentColor.opacity(0.1), in: Circle())
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(navigationStore.state.destination?.name ?? "Dokąd?")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.naviTextPrimary)
-                            .lineLimit(1)
-                        Text(navigationStore.state.destination?.address ?? "Cel podróży")
-                            .font(.caption)
-                            .foregroundStyle(Color.naviTextSecondary)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-                .frame(minHeight: 48)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Cel podróży: \(navigationStore.state.destination?.name ?? "Wybierz miejsce")")
-
+            AstraRowDivider(inset: 47)
             routeWaypointAddButton()
         }
-        .padding(11)
-        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .astraPlate(radius: AstraGlass.Radius.card)
+    }
+
+    private func routeEndpointRow(name: String, caption: String, symbol: String, tint: Color,
+                                  accessibility: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 13) {
+                AstraIconTile(symbol: symbol, tint: tint, size: 34)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(name)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.naviTextPrimary)
+                    Text(caption)
+                        .font(.caption)
+                        .foregroundStyle(Color.naviTextSecondary)
+                }
+                .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.astraPress)
+        .accessibilityLabel(accessibility)
     }
 
     @ViewBuilder
@@ -648,20 +546,14 @@ extension ContentView {
     }
 
     func routeWaypointConnector(darkStyle: Bool) -> some View {
-        HStack(spacing: 10) {
-            VStack(spacing: 3) {
-                ForEach(0..<3, id: \.self) { _ in
-                    Circle()
-                        .fill(darkStyle ? Color.accentColor.opacity(0.85) : Color.accentColor.opacity(0.65))
-                        .frame(width: 3, height: 3)
-                }
-            }
-            .frame(width: 34)
-            Rectangle()
-                .fill(darkStyle ? Color.white.opacity(0.08) : Color.primary.opacity(0.055))
-                .frame(height: 1)
+        HStack(spacing: 0) {
+            Capsule()
+                .fill(LinearGradient(colors: [Color.astraRoute.opacity(0.75), Color.accentColor.opacity(0.75)],
+                                     startPoint: .top, endPoint: .bottom))
+                .frame(width: 3, height: 14)
+                .frame(width: 34)
+            Spacer(minLength: 0)
         }
-        .frame(height: 11)
         .accessibilityHidden(true)
     }
 
@@ -677,49 +569,34 @@ extension ContentView {
     private func routeWaypointRowBody(_ waypoint: Destination, index: Int, darkStyle: Bool) -> some View {
         HStack(spacing: 10) {
             Text("\(index + 1)")
-                .font(.system(size: 12, weight: .bold, design: .rounded).monospacedDigit())
-                .foregroundStyle(darkStyle ? Color.white : Color.accentColor)
-                .frame(width: 30, height: 30)
-                .background(darkStyle ? Color.accentColor : Color.accentColor.opacity(0.12), in: Circle())
+                .font(.system(.footnote, design: .rounded, weight: .bold).monospacedDigit())
+                .foregroundStyle(.white)
+                .frame(width: 26, height: 26)
+                .background(Color.astraRoute.gradient, in: Circle())
+                .frame(width: 34)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(waypoint.name)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(darkStyle ? Color.white.opacity(0.94) : Color.naviTextPrimary)
-                    .lineLimit(1)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.naviTextPrimary)
                 Text(waypoint.address.map { "Przystanek \(index + 1) · \($0)" } ?? "Przystanek \(index + 1)")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(darkStyle ? Color.white.opacity(0.56) : Color.naviTextSecondary)
-                    .lineLimit(1)
+                    .font(.caption)
+                    .foregroundStyle(Color.naviTextSecondary)
             }
+            .lineLimit(1)
 
             Spacer(minLength: 3)
 
-#if os(iOS)
             AnyView(routeStopDragHandle(identifier: waypoint.id.uuidString,
                                         label: "przystanek \(index + 1)",
                                         darkStyle: darkStyle))
-#else
-            routeStopDragHandle(identifier: waypoint.id.uuidString,
-                                label: "przystanek \(index + 1)",
-                                darkStyle: darkStyle)
-#endif
 
-            Button {
+            AstraIconButton("Usuń przystanek \(index + 1)", symbol: "xmark", size: 30) {
                 Task { await navigationStore.removeWaypoint(waypoint.id) }
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(darkStyle ? Color.white.opacity(0.72) : Color.naviTextSecondary)
-                    .frame(width: 44, height: 44)
-                    .background(darkStyle ? Color.white.opacity(0.06) : Color.primary.opacity(0.04),
-                                in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
-            .buttonStyle(.plain)
             .disabled(navigationStore.state.status != .routePreview && navigationStore.state.status != .navigating)
-            .accessibilityLabel("Usuń przystanek \(index + 1)")
         }
-        .frame(minHeight: 44)
+        .frame(minHeight: AstraGlass.target)
         .dropDestination(for: String.self) { draggedIDs, location in
             guard let draggedID = draggedIDs.first else { return false }
             return acceptRouteStopDrop(draggedID,
@@ -738,229 +615,143 @@ extension ContentView {
             addingWaypoint = true
             appRouter.present(.search)
         } label: {
-            HStack(spacing: 11) {
-                Image(systemName: "plus")
-                    .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 35, height: 35)
-                    .background {
-                        Circle().fill(
-                            LinearGradient(colors: [Color.accentColor, Color.accentColor.opacity(0.78)],
-                                           startPoint: .topLeading,
-                                           endPoint: .bottomTrailing))
-                    }
+            HStack(spacing: 13) {
+                AstraIconTile(symbol: "plus", size: 34)
                 Text("Dodaj przystanek")
-                    .font(.system(size: 15, weight: .medium))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(Color.accentColor)
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(Color.accentColor)
-            .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.astraPress)
         .disabled(navigationStore.state.waypoints.count >= 8 || navigationStore.state.status != .routePreview)
-        .opacity(navigationStore.state.waypoints.count >= 8 || navigationStore.state.status != .routePreview ? 0.5 : 1)
         .accessibilityLabel("Dodaj przystanek przed celem podróży")
     }
 
     var routeOriginPicker: some View {
         NavigationStack {
-            List {
-                Section {
-                    Button {
-                        appRouter.dismiss(.originPicker)
-                        Task { await navigationStore.setRouteOrigin(nil) }
-                    } label: {
-                        Label("Moja lokalizacja", systemImage: "location.fill")
+            ScrollView {
+                VStack(alignment: .leading, spacing: AstraGlass.Space.section) {
+                    originPickerGroup(title: nil) {
+                        originPickerRow("Moja lokalizacja", subtitle: "Start z bieżącej pozycji GPS",
+                                        symbol: "location.fill", tint: .astraLocation) {
+                            appRouter.dismiss(.originPicker)
+                            Task { await navigationStore.setRouteOrigin(nil) }
+                        }
+                        AstraRowDivider()
+                        originPickerRow("Wyszukaj miejsce", symbol: "magnifyingglass") {
+                            openOriginSearchAfterPickerDismiss = true
+                            appRouter.dismiss(.originPicker)
+                        }
+                        AstraRowDivider()
+                        originPickerRow("Wybierz na mapie", symbol: "mappin.and.ellipse",
+                                        action: beginRouteOriginMapSelection)
                     }
-                    .foregroundStyle(Color(naviHex: colorScheme == .dark
-                        ? NaviAstraColorPalette.userLocationNight : NaviAstraColorPalette.userLocationDay))
-                }
 
-                Section("Dodaj punkt startowy") {
-                    Button {
-                        openOriginSearchAfterPickerDismiss = true
-                        appRouter.dismiss(.originPicker)
-                    } label: {
-                        Label("Wyszukaj miejsce", systemImage: "magnifyingglass")
+                    if !placeStore.places.isEmpty {
+                        originPickerGroup(title: "Zapisane miejsca") {
+                            ForEach(placeStore.places) { place in
+                                originPickerRow(place.displayName, subtitle: place.destination.address,
+                                                symbol: place.icon.symbol) {
+                                    applyRouteOrigin(
+                                        place.navigationDestination,
+                                        source: place.kind == .favorite ? .favorite : .savedPlace)
+                                }
+                                if place.id != placeStore.places.last?.id { AstraRowDivider() }
+                            }
+                        }
                     }
-                    Button(action: beginRouteOriginMapSelection) {
-                        Label("Wybierz na mapie", systemImage: "mappin.and.ellipse")
-                    }
-                }
 
-                if !placeStore.places.isEmpty {
-                    Section("Zapisane miejsca") {
-                        ForEach(placeStore.places) { place in
-                            Button {
-                                applyRouteOrigin(
-                                    place.navigationDestination,
-                                    source: place.kind == .favorite ? .favorite : .savedPlace)
-                            } label: {
-                                Label(place.displayName, systemImage: place.icon.symbol)
+                    let recent = recentRouteOrigins
+                    if !recent.isEmpty {
+                        originPickerGroup(title: "Ostatnie miejsca") {
+                            ForEach(recent) { destination in
+                                originPickerRow(destination.name, subtitle: destination.address,
+                                                symbol: "clock.arrow.circlepath", tint: .naviTextSecondary) {
+                                    applyRouteOrigin(destination, source: .history)
+                                }
+                                if destination.id != recent.last?.id { AstraRowDivider() }
                             }
                         }
                     }
                 }
-
-                let recent = Array((placeStore.searches.map(\.destination) + recentDestinations)
-                    .reduce(into: [Destination]()) { values, destination in
-                        if !values.contains(where: { $0.coordinate == destination.coordinate }) {
-                            values.append(destination)
-                        }
-                    }.prefix(12))
-                if !recent.isEmpty {
-                    Section("Ostatnie miejsca") {
-                        ForEach(recent) { destination in
-                            Button {
-                                applyRouteOrigin(destination, source: .history)
-                            } label: {
-                                Label(destination.name, systemImage: "clock.arrow.circlepath")
-                            }
-                        }
-                    }
-                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 28)
+                .astraReadableColumn()
             }
+            .astraSheet()
             .navigationTitle("Punkt startowy")
 #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
 #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Anuluj") { appRouter.dismiss(.originPicker) }
+                    Button("Anuluj", systemImage: "xmark") { appRouter.dismiss(.originPicker) }
                 }
             }
         }
+    }
+
+    private var recentRouteOrigins: [Destination] {
+        Array((placeStore.searches.map(\.destination) + recentDestinations)
+            .reduce(into: [Destination]()) { values, destination in
+                if !values.contains(where: { $0.coordinate == destination.coordinate }) {
+                    values.append(destination)
+                }
+            }.prefix(12))
+    }
+
+    private func originPickerGroup<Rows: View>(title: String?, @ViewBuilder rows: () -> Rows) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let title { AstraSectionHeader(title) }
+            VStack(spacing: 0) { rows() }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 4)
+                .astraPlate(radius: AstraGlass.Radius.card)
+        }
+    }
+
+    private func originPickerRow(_ title: String, subtitle: String? = nil, symbol: String,
+                                 tint: Color = .accentColor, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            AstraRow(title, subtitle: subtitle, symbol: symbol, tint: tint)
+                .padding(.vertical, 9)
+        }
+        .buttonStyle(.astraPress)
     }
 
     var routeOriginMapPicker: some View {
-        GeometryReader { geometry in
-            ZStack {
-                Image(systemName: "mappin.and.ellipse")
-                    .font(.system(size: 39, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .shadow(color: .black.opacity(0.28), radius: 5, y: 2)
-                    .offset(y: -18)
-                    .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
-                    .allowsHitTesting(false)
-
-                VStack(spacing: 0) {
-                    HStack {
-                        Button {
-                            selectingRouteOriginOnMap = false
-                            navigationStore.state.routeOriginMapSelectionActive = false
-                            appRouter.present(.originPicker)
-                        } label: {
-                            Label("Wstecz", systemImage: "chevron.left")
-                                .font(.subheadline.weight(.semibold))
-                        }
-                        .buttonStyle(.borderedProminent)
-                        Spacer()
-                        Text("Wybierz punkt startu")
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 9)
-                            .background(.regularMaterial, in: Capsule())
-                    }
-
-                    Spacer(minLength: 0)
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        Label(pickedRouteOriginAddress ?? "Przesuń mapę pod pinezkę",
-                              systemImage: pickedRouteOriginAddress == nil ? "location.magnifyingglass" : "mappin.and.ellipse")
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(2)
-                        if pickedRouteOriginCoordinate != nil {
-                            Text("Punkt pod pinezką na środku mapy")
-                                .font(.caption)
-                                .foregroundStyle(Color.naviTextSecondary)
-                        }
-                        Button(action: confirmRouteOriginMapSelection) {
-                            Label("Ustaw jako punkt startu", systemImage: "a.circle.fill")
-                                .font(.headline)
-                                .frame(maxWidth: .infinity, minHeight: 46)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(pickedRouteOriginCoordinate == nil)
-                    }
-                    .padding(16)
-                    .frame(maxWidth: 560)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .padding(.horizontal, 16)
-                }
-                .padding(.top, max(12, geometry.safeAreaInsets.top + 8))
-                .padding(.bottom, max(12, geometry.safeAreaInsets.bottom + 10))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .ignoresSafeArea()
+        AstraMapPointPicker(
+            title: "Wybierz punkt startu",
+            pinSymbol: "mappin",
+            address: pickedRouteOriginAddress,
+            hasPoint: pickedRouteOriginCoordinate != nil,
+            confirmTitle: "Ustaw jako punkt startu",
+            confirmSymbol: "checkmark",
+            onBack: {
+                selectingRouteOriginOnMap = false
+                navigationStore.state.routeOriginMapSelectionActive = false
+                appRouter.present(.originPicker)
+            },
+            onConfirm: confirmRouteOriginMapSelection)
     }
 
     func savedPlaceMapPicker(_ kind: PlaceKind) -> some View {
-        GeometryReader { geometry in
-            ZStack {
-                Image(systemName: kind.defaultIcon.symbol)
-                    .font(.system(size: 38, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .shadow(color: .black.opacity(0.28), radius: 5, y: 2)
-                    .offset(y: -18)
-                    .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
-                    .allowsHitTesting(false)
-
-                VStack(spacing: 0) {
-                    HStack {
-                        Button {
-                            savedPlaceMapGeocodingTask?.cancel()
-                            savedPlaceMapSelectionKind = nil
-                            appRouter.present(.search)
-                        } label: {
-                            Label("Wstecz", systemImage: "chevron.left")
-                                .font(.subheadline.weight(.semibold))
-                        }
-                        .buttonStyle(.borderedProminent)
-                        Spacer()
-                        Text("Zapisz \(kind.title.lowercased())")
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 9)
-                            .background(.regularMaterial, in: Capsule())
-                    }
-
-                    Spacer(minLength: 0)
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        Label(savedPlaceMapAddress ?? "Przesuń mapę pod pinezkę",
-                              systemImage: savedPlaceMapAddress == nil ? "location.magnifyingglass" : "mappin.and.ellipse")
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(2)
-                        if savedPlaceMapCoordinate != nil {
-                            Text("Punkt pod pinezką na środku mapy")
-                                .font(.caption)
-                                .foregroundStyle(Color.naviTextSecondary)
-                        }
-                        Button(action: confirmSavedPlaceMapSelection) {
-                            Label("Zapisz \(kind.title.lowercased())", systemImage: kind.defaultIcon.symbol)
-                                .font(.headline)
-                                .frame(maxWidth: .infinity, minHeight: 46)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(savedPlaceMapCoordinate == nil)
-                    }
-                    .padding(16)
-                    .frame(maxWidth: 560)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .padding(.horizontal, 16)
-                }
-                .padding(.top, max(12, geometry.safeAreaInsets.top + 8))
-                .padding(.bottom, max(12, geometry.safeAreaInsets.bottom + 10))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .ignoresSafeArea()
+        AstraMapPointPicker(
+            title: "Zapisz \(kind.title.lowercased())",
+            pinSymbol: kind.defaultIcon.symbol,
+            address: savedPlaceMapAddress,
+            hasPoint: savedPlaceMapCoordinate != nil,
+            confirmTitle: "Zapisz \(kind.title.lowercased())",
+            confirmSymbol: "checkmark",
+            onBack: {
+                savedPlaceMapGeocodingTask?.cancel()
+                savedPlaceMapSelectionKind = nil
+                appRouter.present(.search)
+            },
+            onConfirm: confirmSavedPlaceMapSelection)
     }
 
     func beginSavedPlaceMapSelection(as kind: PlaceKind) {

@@ -96,15 +96,15 @@ struct TripMapThumbnail: View {
 
     var body: some View {
         ZStack {
-            Color.secondary.opacity(0.1)
+            Color.accentColor.opacity(0.1)
             if let image = model.image {
                 Image(uiImage: image).resizable().scaledToFit()
             } else if model.failed {
-                Image(systemName: "map").foregroundStyle(.secondary)
+                Image(systemName: "map.fill").foregroundStyle(Color.accentColor)
             } else { ProgressView() }
         }
         .frame(width: 96, height: 60)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .clipShape(RoundedRectangle(cornerRadius: AstraGlass.Radius.small, style: .continuous))
         .accessibilityHidden(true)
         .onAppear { model.load(trip: trip) }
         .onDisappear { model.cancel() }

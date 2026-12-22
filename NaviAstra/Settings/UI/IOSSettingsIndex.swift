@@ -23,13 +23,16 @@ struct IOSSettingsIndex<Destination: View>: View {
         let categories = matchingCategories
         List {
             if categories.isEmpty {
-                ContentUnavailableView("Nie znaleziono ustawień", systemImage: "magnifyingglass",
-                    description: Text("Wpisz inną nazwę, na przykład „głos”, „mapa” lub „pojazd”."))
+                AstraEmptyState("Nie znaleziono ustawień",
+                                message: "Wpisz inną nazwę, na przykład „głos”, „mapa” lub „pojazd”.",
+                                symbol: "magnifyingglass")
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             } else {
                 ForEach(IOSSettingsCategory.sections, id: \.self) { section in
                     let items = categories.filter { $0.section == section }
                     if !items.isEmpty {
-                        Section(section) {
+                        AstraFormSection(section) {
                             ForEach(items) { category in
                                 NavigationLink(value: category) {
                                     IOSSettingsCategoryLabel(category: category, summary: summary(category))
@@ -41,6 +44,7 @@ struct IOSSettingsIndex<Destination: View>: View {
             }
         }
         .listStyle(.insetGrouped)
+        .astraScreen()
         .navigationDestination(for: IOSSettingsCategory.self) { category in
             destination(category)
         }
@@ -98,6 +102,16 @@ enum IOSSettingsCategory: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
+    var tint: Color {
+        switch self {
+        case .routes, .guidance, .personalization, .marker: .accentColor
+        case .energy, .history: .astraSuccess
+        case .map, .offline, .transit: .astraLocation
+        case .traffic: .astraWarning
+        case .advanced, .privacy: .astraInfo
+        }
+    }
+
     var searchTerms: String {
         switch self {
         case .routes: "samochód pieszo rower elektryczny ładowanie bateria unikanie autostrad"
@@ -119,26 +133,11 @@ enum IOSSettingsCategory: String, CaseIterable, Identifiable, Hashable {
 private struct IOSSettingsCategoryLabel: View {
     let category: IOSSettingsCategory
     let summary: String
-    @ScaledMetric(relativeTo: .body) private var iconSize = 38.0
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: category.symbol)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: iconSize, height: iconSize)
-                .background(Color.accentColor.opacity(0.10),
-                            in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(category.title).font(.body.weight(.medium)).foregroundStyle(.primary)
-                Text(summary).font(.subheadline).foregroundStyle(.secondary)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.vertical, 6)
-        .accessibilityElement(children: .combine)
+        AstraRow(category.title, subtitle: summary, symbol: category.symbol, tint: category.tint) { EmptyView() }
+            .padding(.vertical, 5)
+            .accessibilityElement(children: .combine)
     }
 }
 #endif

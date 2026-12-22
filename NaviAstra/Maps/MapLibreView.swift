@@ -543,7 +543,7 @@ struct MapLibreView: UIViewRepresentable {
             }
             var rendered = transition.target
             var renderedViewport = parent.viewportPadding
-            if usesDrivingCameraSpring {
+            if usesCameraSpring {
                 renderedViewport = followViewportTransition.step(parent.viewportPadding, timestamp: timestamp,
                     isTrackingFinger: parent.scene.isBottomSheetTrackingFinger, reduceMotion: parent.reduceMotion)
                 var context = transition.rawTarget
@@ -551,11 +551,13 @@ struct MapLibreView: UIViewRepresentable {
                 rendered = context.fittingViewport(renderedViewport,
                     width: Double(map.bounds.width), height: Double(map.bounds.height))
                 // Podczas obrotu geometria musi mieścić się także przy aktualnym
-                // kierunku kamery, zanim sprężyna osiągnie kierunek docelowy.
+                // kierunku i pochyleniu, zanim sprężyna osiągnie kadr docelowy.
                 context.bearing = map.camera.heading
+                context.pitch = followCameraSmoother.current?.pitch ?? context.pitch
                 let currentHeadingFit = context.fittingViewport(renderedViewport,
                     width: Double(map.bounds.width), height: Double(map.bounds.height))
-                rendered.zoom = min(rendered.zoom, currentHeadingFit.zoom)
+                // Obrót zaraz zwolni miejsce, więc mapa nie oddala się na zapas.
+                rendered.zoom = min(rendered.zoom, currentHeadingFit.zoom + 0.3)
                 // Keep velocity between GPS fixes, including after the old
                 // 0.85 s tween would have stopped. Limits apply after framing.
                 rendered = followCameraSmoother.step(rendered, timestamp: timestamp,
@@ -578,7 +580,7 @@ struct MapLibreView: UIViewRepresentable {
                     bottom: interpolate(transition.start.padding.bottom, transition.target.padding.bottom),
                     right: interpolate(transition.start.padding.right, transition.target.padding.right))
             }
-            if usesDrivingCameraSpring {
+            if usesCameraSpring {
                 rendered.target = followCameraHandoff.coordinate(following: frame.coordinate,
                                                                  timestamp: timestamp)
             } else {
@@ -600,11 +602,11 @@ struct MapLibreView: UIViewRepresentable {
 #endif
         }
 
-        private var usesDrivingCameraSpring: Bool {
+        private var usesCameraSpring: Bool {
 #if DEBUG
             if Self.usesLegacyCameraReplayTween { return false }
 #endif
-            return parent.state.transportMode == .car && parent.state.route?.journey == nil
+            return true
         }
 
 #if DEBUG
@@ -1195,7 +1197,7 @@ struct MapLibreView: UIViewRepresentable {
                 if seconds < -30 { return " · przed czasem \(max(1, abs(seconds) / 60)) min" }
                 return " · punktualnie"
             } ?? ""
-            return "\(mode) · aktualizacja \(vehicle.updatedAt.formatted(date: .omitted, time: .shortened))\(delay)"
+            return "\(mode) · aktualizacja \(PolishRegionalFormat.time(vehicle.updatedAt))\(delay)"
         }
 
         private func updatePOIDensity(on map: MLNMapView) {
@@ -1393,7 +1395,7 @@ struct MapLibreView: UIViewRepresentable {
                 // and viewport. Panel gestures must always follow the puck live.
                 followCameraHandoff.cancel()
             }
-            let tracksSheetFinger = usesDrivingCameraSpring
+            let tracksSheetFinger = cameraState.usesNavigationPerspective && usesCameraSpring
                 ? parent.scene.isBottomSheetTrackingFinger : parent.isBottomSheetDragging
             let followsSheetGesture = tracksSheetFinger && routePreviewPaddingChanged
             let enteringNavigationPerspective = cameraState.usesNavigationPerspective &&
@@ -1483,12 +1485,12 @@ struct MapLibreView: UIViewRepresentable {
                         bottom: Double(max(0, insets.bottom - content.bottom)),
                         right: Double(max(0, insets.right - content.right)))
                 }
-                // Tryb samochodowy dopasowuje granicę do prezentacji panelu
+                // Sprężyna kamery dopasowuje granicę do prezentacji panelu
                 // w renderFollowCamera, zamiast skakać do końcowej geometrii.
-                if routePreviewPaddingChanged && !usesDrivingCameraSpring {
+                if routePreviewPaddingChanged && !usesCameraSpring {
                     start.padding = effectiveIntent.padding
                 }
-                if usesDrivingCameraSpring,
+                if usesCameraSpring,
                    lastRenderedFollowIntent == nil || followCameraSmoother.current == nil {
                     followCameraSmoother.reset(to: start, timestamp: CACurrentMediaTime())
                 }
@@ -1507,7 +1509,7 @@ struct MapLibreView: UIViewRepresentable {
                 let generation = cameraAnimationGeneration
                 cameraAnimationInFlight = !followsSheetGesture
                 cameraAnimationIsTransition = !continuousFollow && !followsSheetGesture
-                let completesNativeFollow = cameraAnimationIsTransition && usesDrivingCameraSpring &&
+                let completesNativeFollow = cameraAnimationIsTransition && usesCameraSpring &&
                     cameraState.usesNavigationPerspective && effectiveIntent.bounds.isEmpty &&
                     effectiveIntent.followCoordinate != nil
                 let transitionPadding = parent.viewportPadding

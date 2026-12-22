@@ -46,6 +46,9 @@ struct CameraIntent: Equatable {
     /// Local route context to fit around the anchored vehicle, including bends.
     var framingCoordinates: [Coordinate] = []
 
+    /// MapLibre's fixed 36.87° field of view: distance = 0.5 / tan(fov / 2) heights.
+    private static let cameraDistanceInViewportHeights = 1.5
+
     func fittingViewport(_ occlusion: CameraPadding, width: Double, height: Double) -> Self {
         var result = self
         let horizontalMargin = min(24, max(0, width / 4))
@@ -64,10 +67,16 @@ struct CameraIntent: Equatable {
         result.padding.top += availableHeight * (2 * fraction - 1)
         result.target = followCoordinate
         if !framingCoordinates.isEmpty {
+            // A tall perspective provides little useful context in a narrow strip.
+            result.pitch = min(pitch, max(0, (availableHeight - 80) * 0.22))
             // MapLibre uses a 512-point world tile. Fit both lateral and forward
             // context in the unobscured viewport, not just the end of a chord.
+            // A tilted map foreshortens the road ahead, so the fit follows the
+            // renderer's projection. A top-down estimate zoomed out needlessly.
+            let cameraDistance = max(1, height * Self.cameraDistanceInViewportHeights)
+            let tilt = result.pitch * .pi / 180
             let metersAtZoomZero = max(1, 78_271.51696 * cos(followCoordinate.latitude * .pi / 180))
-            let horizontalPixels = max(1, (width - result.padding.left - result.padding.right) * 0.42)
+            let horizontalPixels = max(1, (width - result.padding.left - result.padding.right) * 0.46)
             let forwardPixels = max(1, availableHeight * fraction * 0.78)
             let rearPixels = max(1, availableHeight * (1 - fraction) * 0.65)
             let heading = bearing * .pi / 180
@@ -80,14 +89,15 @@ struct CameraIntent: Equatable {
                 let east = longitudeDelta * 111_320 * cos(followCoordinate.latitude * .pi / 180)
                 let lateral = east * cos(heading) - north * sin(heading)
                 let forward = north * cos(heading) + east * sin(heading)
-                requiredScale = max(requiredScale, abs(lateral) / horizontalPixels,
-                    abs(forward) / (forward >= 0 ? forwardPixels : rearPixels))
+                // For a point s·forward pixels ahead: y = s·f·cosθ / (1 + s·f·sinθ / d).
+                // Solving for the meters covered by one pixel gives linear bounds.
+                let depth = forward * sin(tilt) / cameraDistance
+                requiredScale = max(requiredScale, abs(lateral) / horizontalPixels - depth,
+                    abs(forward) * cos(tilt) / (forward >= 0 ? forwardPixels : rearPixels) - depth)
             }
             if requiredScale > 0 {
                 result.zoom = min(zoom, max(10, log2(metersAtZoomZero / requiredScale)))
             }
-            // A tall perspective provides little useful context in a narrow strip.
-            result.pitch = min(pitch, max(0, (availableHeight - 80) * 0.22))
             return result
         }
         // Fit the intended look-ahead into the space above the arrow instead of

@@ -91,7 +91,7 @@ struct ParkedCarDetailsSheet: View {
             }
 #if os(iOS)
             .navigationTitle(isEditing ? "Szczegóły postoju" : "Moje auto")
-            .background(Color(uiColor: .systemGroupedBackground))
+            .astraSheet()
             .navigationBarTitleDisplayMode(.inline)
             .onChange(of: isEditing) { _, editing in
                 selectedDetent = editing || dynamicTypeSize.isAccessibilitySize ? .large : .medium
@@ -101,17 +101,16 @@ struct ParkedCarDetailsSheet: View {
 #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(isEditing ? "Anuluj" : "Gotowe") {
+                    Button(isEditing ? "Anuluj" : "Gotowe", systemImage: "xmark") {
                         if isEditing { resetFields() }
                         if isEditing { isEditing = false } else { dismiss() }
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if isEditing {
-                        Button("Zapisz", action: saveDetails)
-                            .fontWeight(.semibold)
+                        Button("Zapisz", systemImage: "checkmark", action: saveDetails)
                     } else {
-                        Button("Edytuj") { resetFields(); isEditing = true }
+                        Button("Edytuj", systemImage: "pencil") { resetFields(); isEditing = true }
                     }
                 }
             }
@@ -200,52 +199,58 @@ struct ParkedCarDetailsSheet: View {
 #if os(iOS)
     private var details: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 16) {
                 walkingRouteSummary
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityElement(children: .combine)
 
-                VStack(spacing: 4) {
-                    Button(action: onGuide) {
-                        Label("Prowadź pieszo do auta", systemImage: "figure.walk")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color(uiColor: .systemBackground))
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .buttonStyle(.borderedProminent)
+                AstraActionButton("Prowadź pieszo do auta", symbol: "figure.walk", action: onGuide)
                     .disabled(!canGuide)
 
-                    removalButton
-                }
+                VStack(spacing: 10) {
+                    Button(action: onShowMap) {
+                        AstraRow(displayedCar.address ?? "Pokaż auto na mapie",
+                                 subtitle: "Zapisano \(PolishRegionalFormat.dateTime(displayedCar.parkedAt))",
+                                 symbol: "mappin.and.ellipse") {
+                            AstraChevron(symbol: "map")
+                        }
+                    }
+                    .buttonStyle(.astraPress)
+                    .accessibilityHint("Pokazuje zapisane miejsce parkowania na mapie")
 
-                Divider()
-                Button(action: onShowMap) {
-                    Label(displayedCar.address ?? "Pokaż auto na mapie", systemImage: "mappin.and.ellipse")
-                        .font(.subheadline.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityHint("Pokazuje zapisane miejsce parkowania na mapie")
-
-                if let parkingDetails = displayedCar.parkingDetails {
-                    Label(parkingDetails, systemImage: "parkingsign.circle")
-                }
-                if let note = displayedCar.note, !note.isEmpty {
-                    Label(note, systemImage: "note.text")
-                }
-                if let expiry = displayedCar.parkingExpiresAt {
-                    TimelineView(.periodic(from: .now, by: 30)) { context in
-                        let title = expiry <= context.date ? "Czas parkowania minął" : "Koniec parkowania"
-                        Label("\(title) · \(PolishRegionalFormat.dateTime(expiry))", systemImage: "clock")
+                    if let parkingDetails = displayedCar.parkingDetails {
+                        AstraRowDivider()
+                        AstraRow(parkingDetails, subtitle: "Miejsce parkingowe", symbol: "parkingsign",
+                                 tint: .astraLocation) { EmptyView() }
+                    }
+                    if let note = displayedCar.note, !note.isEmpty {
+                        AstraRowDivider()
+                        HStack(alignment: .top, spacing: 13) {
+                            AstraIconTile(symbol: "note.text", tint: .astraInfo)
+                            Text(note)
+                                .font(.body)
+                                .foregroundStyle(Color.naviTextPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, minHeight: AstraGlass.target, alignment: .leading)
+                        }
+                    }
+                    if let expiry = displayedCar.parkingExpiresAt {
+                        AstraRowDivider()
+                        TimelineView(.periodic(from: .now, by: 30)) { context in
+                            let expired = expiry <= context.date
+                            AstraRow(PolishRegionalFormat.dateTime(expiry),
+                                     subtitle: expired ? "Czas parkowania minął" : "Koniec parkowania",
+                                     symbol: expired ? "exclamationmark" : "clock",
+                                     tint: expired ? .astraDanger : .astraWarning, filledIcon: expired) { EmptyView() }
+                        }
                     }
                 }
+                .astraCard(padding: 14)
+
+                removalButton
             }
-            .font(.subheadline)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
+            .padding(18)
         }
         .scrollBounceBehavior(.basedOnSize)
     }
@@ -283,11 +288,7 @@ struct ParkedCarDetailsSheet: View {
                     .buttonStyle(.bordered)
                 }
                 .padding(16)
-#if os(iOS)
-                .iosCardSurface()
-#else
                 .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 20))
-#endif
 
                 if let expiration = displayedCar.parkingExpiresAt {
                     TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -302,11 +303,7 @@ struct ParkedCarDetailsSheet: View {
                         .foregroundStyle(expired ? Color(naviHex: NaviAstraColorPalette.warning) : Color.naviTextPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(16)
-#if os(iOS)
-                        .iosCardSurface()
-#else
                         .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 20))
-#endif
                     }
                 }
 
@@ -370,24 +367,21 @@ struct ParkedCarDetailsSheet: View {
 
     private var editForm: some View {
         Form {
-            Section("Miejsce parkingowe") {
+            AstraFormSection("Miejsce parkingowe", symbol: "parkingsign") {
                 TextField("Poziom", text: $floor)
                 TextField("Sektor", text: $sector)
                 TextField("Numer miejsca", text: $spot)
             }
-            Section("Notatka") {
+            AstraFormSection("Notatka", symbol: "note.text") {
                 TextField("Np. przy czerwonej windzie", text: $note, axis: .vertical)
                     .lineLimit(2...5)
             }
-            Section {
+            AstraFormSection("Koniec parkowania", symbol: "clock",
+                             footer: "Zapisana godzina jest widoczna w karcie auta. Nie wysyła powiadomienia.") {
                 Toggle("Ustaw koniec parkowania", isOn: $hasParkingExpiry)
                 if hasParkingExpiry {
                     DatePicker("Do", selection: $parkingExpiry)
                 }
-            } header: {
-                Text("Koniec parkowania")
-            } footer: {
-                Text("Zapisana godzina jest widoczna w karcie auta. Nie wysyła powiadomienia.")
             }
 #if !os(iOS)
             Section {
@@ -454,12 +448,9 @@ struct ParkedCarDetailsSheet: View {
         Button(role: .destructive) {
             showingRemovalConfirmation = true
         } label: {
-            Label("Usuń miejsce parkowania", systemImage: "trash")
-                .font(.subheadline.weight(.semibold))
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .contentShape(Rectangle())
+            AstraActionLabel(title: "Usuń miejsce parkowania", symbol: "trash", kind: .destructive)
         }
+        .buttonStyle(.astraPress)
         .confirmationDialog("Usunąć zapisane miejsce samochodu?", isPresented: $showingRemovalConfirmation,
                             titleVisibility: .visible) {
             Button("Usuń miejsce parkowania", role: .destructive) {

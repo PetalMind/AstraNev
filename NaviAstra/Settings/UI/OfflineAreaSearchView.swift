@@ -18,20 +18,23 @@ struct OfflineAreaSearchView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
+                AstraFormSection(footer: "Wyszukiwanie miejsc wymaga internetu.") {
                     HStack {
                         TextField("Miasto, adres lub miejsce", text: $query)
                             .submitLabel(.search).onSubmit { performSearch() }
+                            .frame(minHeight: AstraGlass.target)
                         Button("Szukaj", systemImage: "magnifyingglass") { performSearch() }
                             .labelStyle(.iconOnly)
+                            .frame(minWidth: AstraGlass.target, minHeight: AstraGlass.target)
                             .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
-                } footer: { Text("Wyszukiwanie miejsc wymaga internetu.") }
-                if isSearching { ProgressView("Wyszukiwanie") }
-                if let error { Text(error).foregroundStyle(.red) }
+                }
+                Group {
+                if isSearching { AstraLoadingRow(title: "Wyszukiwanie") }
+                if let error { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Color.astraDanger) }
                 if searched && !isSearching && results.isEmpty && error == nil {
                     Text("Nie znaleziono miejsc. Dopisz miejscowość lub zmień zapytanie.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.naviTextSecondary)
                 }
                 ForEach(Array(results.enumerated()), id: \.offset) { _, item in
                     Button {
@@ -40,18 +43,16 @@ struct OfflineAreaSearchView: View {
                             coordinate: Coordinate(latitude: coordinate.latitude, longitude: coordinate.longitude)))
                         dismiss()
                     } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(item.name ?? query).foregroundStyle(.primary)
-                            if let address = item.address?.fullAddress {
-                                Text(address).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
+                        AstraRow(item.name ?? query, subtitle: item.address?.fullAddress, symbol: "mappin")
                     }
                 }
+                }
+                .astraRows()
             }
+            .astraScreen()
             .navigationTitle("Znajdź obszar")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Zamknij") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Zamknij", systemImage: "xmark") { dismiss() } } }
         }
         .onChange(of: query) { _, _ in
             cancelSearch()

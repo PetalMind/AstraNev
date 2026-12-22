@@ -15,19 +15,19 @@ struct PlaceRatingSummary: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             if isLoading {
-                ProgressView("Pobieranie ocen…").font(.caption)
+                AstraLoadingRow(title: "Pobieranie ocen…")
             } else if failed {
-                Text("Oceny są chwilowo niedostępne.")
-                    .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                AstraFootnote("Oceny są chwilowo niedostępne.")
                 Button("Ponów pobieranie ocen", systemImage: "arrow.clockwise") { retry += 1 }
-                    .font(.caption)
+                    .font(.footnote.weight(.semibold))
+                    .frame(minHeight: AstraGlass.target)
             } else if let rating {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { stars(rating); ratingLabel(rating) }
                     VStack(alignment: .leading, spacing: 4) { stars(rating); ratingLabel(rating) }
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Ocena \(rating.stars.formatted(.number.precision(.fractionLength(1)))) na 5, liczba ocen: \(rating.count). Źródło: Mangrove.")
+                .accessibilityLabel("Ocena \(rating.stars.formatted(.number.precision(.fractionLength(1)).locale(PolishRegionalFormat.locale))) na 5, liczba ocen: \(rating.count). Źródło: Mangrove.")
             } else {
                 Label("Brak ocen w Mangrove", systemImage: "star")
                     .font(.caption).foregroundStyle(Color.naviTextSecondary)
@@ -70,7 +70,7 @@ struct PlaceRatingSummary: View {
                     .overlay(alignment: .leading) {
                         GeometryReader { geometry in
                             Image(systemName: "star.fill")
-                                .foregroundStyle(Color(naviHex: NaviAstraColorPalette.warning))
+                                .foregroundStyle(Color.astraWarning)
                                 .frame(width: geometry.size.width, height: geometry.size.height)
                                 .mask(alignment: .leading) {
                                     Rectangle().frame(width: geometry.size.width * fraction)
@@ -79,12 +79,12 @@ struct PlaceRatingSummary: View {
                     }
             }
         }
-        .font(.caption)
+        .font(.subheadline)
     }
 
     private func ratingLabel(_ rating: PlaceRating) -> some View {
-        Text("\(rating.stars.formatted(.number.precision(.fractionLength(1)))) / 5 · Liczba ocen: \(rating.count)")
-            .font(.caption.weight(.medium))
+        Text("\(rating.stars.formatted(.number.precision(.fractionLength(1)).locale(PolishRegionalFormat.locale))) / 5 · Liczba ocen: \(rating.count)")
+            .font(.subheadline.weight(.medium))
             .foregroundStyle(Color.naviTextSecondary)
     }
 }

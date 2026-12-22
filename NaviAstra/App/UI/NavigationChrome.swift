@@ -3,84 +3,22 @@ import SwiftUI
 import UIKit
 #endif
 
-/// Shared floating surfaces. Keep nested content opaque enough for map legibility.
+/// Kontrolka lub karta ze szkła nad mapą.
 struct NavigationGlassSurface: ViewModifier {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.colorScheme) private var colorScheme
-    var radius: CGFloat = 26
+    var radius: CGFloat = AstraGlass.Radius.card
     var interactive = false
 
-    @ViewBuilder
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let tint = colorScheme == .dark
-            ? Color(naviHex: NaviAstraColorPalette.navigationSurface).opacity(0.32)
-            : Color.white.opacity(0.26)
-        if reduceTransparency || contrast == .increased {
-            content
-                .background(colorScheme == .dark
-                    ? Color(naviHex: NaviAstraColorPalette.navigationSurface)
-                    : Color.white, in: shape)
-                .overlay(shape.strokeBorder(Color.primary.opacity(0.2)))
-        } else if #available(iOS 26.0, macOS 26.0, *) {
-            content
-                .glassEffect(.regular.tint(tint).interactive(interactive), in: shape)
-        } else {
-            content
-                .background {
-                    shape.fill(.regularMaterial)
-                        .overlay(shape.fill(tint))
-                }
-                .overlay(shape.strokeBorder(.white.opacity(0.3)))
-                .shadow(color: .black.opacity(0.1), radius: 18, y: 6)
-        }
+        content.astraGlass(RoundedRectangle(cornerRadius: radius, style: .continuous), interactive: interactive)
     }
 }
 
+/// Gęstsze szkło dla informacji krytycznych podczas jazdy.
 struct NavigationStableSurface: ViewModifier {
-    @Environment(\.colorScheme) private var colorScheme
-    var radius: CGFloat = 20
+    var radius: CGFloat = AstraGlass.Radius.tile
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        content
-            .background(Color(naviHex: colorScheme == .dark
-                ? NaviAstraColorPalette.navigationSurface : 0xF9FCFF), in: shape)
-            .overlay(shape.strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.13 : 0.09), lineWidth: 1))
-            .shadow(color: .black.opacity(colorScheme == .dark ? 0.24 : 0.1), radius: 16, y: 5)
-    }
-}
-
-/// Match the panel surface to the same appearance as its semantic text colors.
-struct NavigationGlassPanelSurface: ViewModifier {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.colorScheme) private var colorScheme
-    let shape: UnevenRoundedRectangle
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        let tint = Color(naviHex: colorScheme == .dark
-            ? NaviAstraColorPalette.navigationSurface : NaviAstraColorPalette.surfaceDay)
-        if reduceTransparency || contrast == .increased {
-            content
-                .background(tint, in: shape)
-                .overlay(shape.strokeBorder(Color.primary.opacity(0.24), lineWidth: 1))
-        } else if #available(iOS 26.0, macOS 26.0, *) {
-            content
-                .glassEffect(.regular.tint(tint.opacity(0.72)), in: shape)
-                .overlay(shape.strokeBorder(Color.primary.opacity(0.16), lineWidth: 1))
-                .shadow(color: .black.opacity(0.2), radius: 22, y: -8)
-        } else {
-            content
-                .background {
-                    shape.fill(.regularMaterial)
-                        .overlay(shape.fill(tint.opacity(0.72)))
-                }
-                .overlay(shape.strokeBorder(Color.primary.opacity(0.16), lineWidth: 1))
-                .shadow(color: .black.opacity(0.2), radius: 22, y: -8)
-        }
+        content.astraPanel(radius: radius, density: 0.72)
     }
 }
 
@@ -116,7 +54,7 @@ nonisolated private struct NavigationBottomSheetMeasurement: Equatable, Sendable
     let height: CGFloat
 }
 
-/// A map-attached sheet with shared detents, drag physics, and scroll handoff.
+/// Szklany panel mapy: wspólne wysokości, fizyka przeciągania i przekazywanie przewijania.
 struct NavigationBottomSheet<Content: View, Footer: View, PinnedHeader: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding private var detent: NavigationBottomSheetDetent
@@ -129,11 +67,11 @@ struct NavigationBottomSheet<Content: View, Footer: View, PinnedHeader: View>: V
     private let minimumPeekHeight: CGFloat?
     private let minimumMediumHeight: CGFloat?
     private let dragHandleHeight: CGFloat
-    private let hidesExpandedChevron: Bool
     private let resizesFromContent: Bool
     private let fitsCompactContent: Bool
     private let fitsPeekToHeader: Bool
     private let bottomContentInset: CGFloat
+    private let floatsAboveEdges: Bool
     private let onClose: (() -> Void)?
     private let closeAccessibilityLabel: String
     private let pinnedHeader: (NavigationBottomSheetDetent, CGFloat) -> PinnedHeader
@@ -159,12 +97,12 @@ struct NavigationBottomSheet<Content: View, Footer: View, PinnedHeader: View>: V
          mediumHeightFraction: CGFloat = 0.48,
          minimumPeekHeight: CGFloat? = nil,
          minimumMediumHeight: CGFloat? = nil,
-         dragHandleHeight: CGFloat = 60,
-         hidesExpandedChevron: Bool = false,
+         dragHandleHeight: CGFloat = 44,
          resizesFromContent: Bool = true,
          fitsCompactContent: Bool = false,
          fitsPeekToHeader: Bool = false,
          bottomContentInset: CGFloat = 0,
+         floatsAboveEdges: Bool = false,
          onClose: (() -> Void)? = nil,
          closeAccessibilityLabel: String = "Zamknij panel",
          @ViewBuilder pinnedHeader: @escaping (NavigationBottomSheetDetent, CGFloat) -> PinnedHeader = { _, _ in EmptyView() },
@@ -178,11 +116,11 @@ struct NavigationBottomSheet<Content: View, Footer: View, PinnedHeader: View>: V
         self.minimumPeekHeight = minimumPeekHeight
         self.minimumMediumHeight = minimumMediumHeight
         self.dragHandleHeight = max(44, dragHandleHeight)
-        self.hidesExpandedChevron = hidesExpandedChevron
         self.resizesFromContent = resizesFromContent
         self.fitsCompactContent = fitsCompactContent
         self.fitsPeekToHeader = fitsPeekToHeader
         self.bottomContentInset = max(0, bottomContentInset)
+        self.floatsAboveEdges = floatsAboveEdges
         self.onClose = onClose
         self.closeAccessibilityLabel = closeAccessibilityLabel
         self._isDragging = isDragging
@@ -251,7 +189,9 @@ struct NavigationBottomSheet<Content: View, Footer: View, PinnedHeader: View>: V
         return min(1, max(0, (height - detentHeights[0]) / range))
     }
 
-    private var cornerRadius: CGFloat { 32 - 12 * progress }
+    /// Panel dochodzący do krawędzi ekranu unosi się w stanach zwiniętych,
+    /// a po pełnym rozwinięciu płynnie przylega do krawędzi.
+    private var edgeInset: CGFloat { floatsAboveEdges ? 8 * (1 - progress) : 0 }
 
     private var scrollsPinnedHeader: Bool {
         fitsPeekToHeader && (expandedHeight < 240
@@ -283,14 +223,11 @@ struct NavigationBottomSheet<Content: View, Footer: View, PinnedHeader: View>: V
             .onDisappear { resetDrag() }
     }
 
-    @ViewBuilder
     private var styledSheet: some View {
-        if appearance == .navigation {
-            sheetBody
-                .modifier(NavigationGlassPanelSurface(shape: sheetShape))
-        } else {
-            sheetBody.modifier(NavigationGlassSurface(radius: cornerRadius))
-        }
+        sheetBody
+            .modifier(AstraPanelSurface(shape: sheetShape, density: appearance == .navigation ? 0.6 : 0.42))
+            .padding(.horizontal, edgeInset)
+            .padding(.bottom, edgeInset)
     }
 
     private var sheetBody: some View {
@@ -366,7 +303,7 @@ struct NavigationBottomSheet<Content: View, Footer: View, PinnedHeader: View>: V
         .frame(maxWidth: .infinity)
         .frame(height: height, alignment: .top)
         .clipShape(sheetShape)
-        .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.86), value: detent)
+        .animation(reduceMotion ? nil : AstraGlass.spring, value: detent)
     }
 
     private var measuredPinnedHeader: some View {
@@ -383,10 +320,10 @@ struct NavigationBottomSheet<Content: View, Footer: View, PinnedHeader: View>: V
         ZStack {
             Button(action: advanceDetent) {
                 Capsule()
-                    .fill(Color.naviTextSecondary.opacity(0.7 + 0.25 * min(1, abs(height - restingHeight) / 30)))
-                    .frame(width: 38, height: 5)
-                    .scaleEffect(x: isDragging ? 1.06 : 1, y: 1, anchor: .center)
-                    .frame(width: 60, height: 44)
+                    .fill(Color.primary.opacity(isDragging ? 0.45 : 0.26))
+                    .frame(width: isDragging ? 46 : 36, height: 5)
+                    .animation(reduceMotion ? nil : AstraGlass.snappy, value: isDragging)
+                    .frame(width: 84, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -398,28 +335,17 @@ struct NavigationBottomSheet<Content: View, Footer: View, PinnedHeader: View>: V
                            : max(0, selectedIndex - 1))
             }
 
-            HStack {
-                Spacer(minLength: 0)
-                if let onClose {
+            if let onClose {
+                HStack {
+                    Spacer(minLength: 0)
                     Button(action: onClose) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Color.naviTextSecondary)
-                            .frame(width: 44, height: 44)
-                            .background(Color.primary.opacity(0.06), in: Circle())
-                            .contentShape(Circle())
+                        AstraIconLabel(symbol: "xmark", size: 32)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.astraPress)
                     .accessibilityLabel(closeAccessibilityLabel)
-                } else if !hidesExpandedChevron || selectedIndex < detentHeights.count - 1 {
-                    Image(systemName: selectedIndex == detentHeights.count - 1 ? "chevron.down" : "chevron.up")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Color.naviTextSecondary)
-                        .frame(width: 40, height: 40)
-                        .accessibilityHidden(true)
                 }
+                .padding(.trailing, 10)
             }
-            .padding(.trailing, 16)
         }
         .frame(maxWidth: .infinity, minHeight: dragHandleHeight)
         .contentShape(Rectangle())
@@ -427,9 +353,12 @@ struct NavigationBottomSheet<Content: View, Footer: View, PinnedHeader: View>: V
     }
 
     private var sheetShape: UnevenRoundedRectangle {
-        UnevenRoundedRectangle(
-            cornerRadii: RectangleCornerRadii(topLeading: cornerRadius, bottomLeading: 0,
-                                              bottomTrailing: 0, topTrailing: cornerRadius),
+        // Dolne narożniki są współśrodkowe z ekranem, gdy panel unosi się przy krawędzi.
+        let top = AstraGlass.Radius.sheet
+        let bottom = floatsAboveEdges ? 44 * (1 - progress) : top
+        return UnevenRoundedRectangle(
+            cornerRadii: RectangleCornerRadii(topLeading: top, bottomLeading: bottom,
+                                              bottomTrailing: bottom, topTrailing: top),
             style: .continuous)
     }
 
@@ -517,7 +446,7 @@ struct NavigationBottomSheet<Content: View, Footer: View, PinnedHeader: View>: V
         let nextDetent = NavigationBottomSheetDetent(rawValue: boundedIndex) ?? .expanded
         if nextDetent != detent { selectionHaptic() }
         isDragging = true
-        withAnimation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.86),
+        withAnimation(reduceMotion ? nil : AstraGlass.spring,
                       completionCriteria: .logicallyComplete) {
             detent = nextDetent
             interactiveHeight = nil
@@ -546,7 +475,7 @@ struct NavigationBottomSheet<Content: View, Footer: View, PinnedHeader: View>: V
     }
 }
 
-/// Discovery shares the map sheet physics while keeping its compact search surface.
+/// Panel eksploracji na ekranie startowym.
 struct DiscoveryDrawer<Content: View>: View {
     var maximumHeight: CGFloat
     var collapseRequest: Int
@@ -565,7 +494,7 @@ struct DiscoveryDrawer<Content: View>: View {
             EmptyView()
         }
         .onChange(of: collapseRequest) { _, _ in
-            withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) { detent = .peek }
+            withAnimation(AstraGlass.spring) { detent = .peek }
         }
     }
 }

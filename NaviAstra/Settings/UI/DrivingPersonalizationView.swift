@@ -16,28 +16,25 @@ struct DrivingPersonalizationView: View {
 
     var body: some View {
         Form {
-            Section {
+            AstraFormSection("Uczenie tras", symbol: "point.3.connected.trianglepath.dotted",
+                             footer: "Zapamiętuj powtarzane przejazdy samochodem, aby otrzymywać propozycje znajomych tras.") {
                 Toggle("Ucz się moich tras", isOn: setting(\.enabled))
                 Toggle("Zapamiętuj własne warianty", isOn: setting(\.shortcuts)).disabled(!engine.settings.enabled)
                 Toggle("Ucz się preferowanych dróg", isOn: setting(\.roads)).disabled(!engine.settings.enabled)
                 Toggle("Ucz się sposobu dojazdu do miejsc", isOn: setting(\.destinationApproach))
                     .disabled(!engine.settings.enabled)
-            } header: {
-                Text("Uczenie tras")
-            } footer: {
-                Text("Zapamiętuj powtarzane przejazdy samochodem, aby otrzymywać propozycje znajomych tras.")
             }
-            Section("Prywatność") {
+            AstraFormSection("Prywatność", symbol: "hand.raised.fill") {
                 Toggle("Pozwól wysyłać przejazdy do analizy", isOn: setting(\.allowRemoteMatching))
                     .disabled(!engine.settings.enabled)
                 Text("Historia i preferencje pozostają na urządzeniu. Ta opcja pozwala dodatkowo wysyłać zapis przejechanej drogi do usługi wyznaczania tras. Uczenie działa również bez niej.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                 #if os(macOS)
                 Text("Na Macu dopasowanie śladów wymaga zezwolenia na użycie serwera.")
                     .font(.footnote).foregroundStyle(.secondary)
                 #endif
                 Text("Dane uczenia przechowujemy przez rok, dla maksymalnie 300 przejazdów. Możesz je usunąć poniżej.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(Color.naviTextSecondary)
             }
             #if !os(iOS)
             Section("Diagnostyka uczenia") {
@@ -55,35 +52,32 @@ struct DrivingPersonalizationView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
             #endif
-            Section("Nauczone preferencje") {
+            AstraFormSection("Nauczone preferencje", symbol: "brain") {
                 if engine.patterns.isEmpty {
-                    Label {
-                        Text("Preferencje pojawią się po kolejnych przejazdach.")
-                    } icon: {
-                        Image(systemName: "point.3.connected.trianglepath.dotted")
-                    }
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    Text("Preferencje pojawią się po kolejnych przejazdach.")
+                        .font(.subheadline).foregroundStyle(Color.naviTextSecondary)
                 }
                 ForEach(engine.patterns) { pattern in
                     NavigationLink {
                         preferenceDetails(pattern)
                     } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Do: \(pattern.representative.destinationName)")
-                            Text("\(pattern.usageCount) przejazdów · \(pattern.confirmed ? "Zapamiętana trasa" : pattern.confidence > 0 ? "Powtarzana trasa" : "Obserwacja")")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
+                        AstraRow("Do: \(pattern.representative.destinationName)",
+                                 subtitle: "Przejazdy: \(pattern.usageCount) · \(pattern.confirmed ? "Zapamiętana trasa" : pattern.confidence > 0 ? "Powtarzana trasa" : "Obserwacja")",
+                                 symbol: pattern.confirmed ? "checkmark.seal.fill" : "arrow.triangle.turn.up.right.diamond",
+                                 tint: pattern.confirmed ? .astraSuccess : .accentColor) { EmptyView() }
                     }
                 }
             }
             alternativeSection
             roadSection
             approachSection
-            Section {
-                Button("Usuń wszystkie preferencje i dane uczenia", role: .destructive) { confirmClear = true }
+            AstraFormSection {
+                Button("Usuń wszystkie preferencje i dane uczenia", systemImage: "trash", role: .destructive) { confirmClear = true }
+                    .foregroundStyle(Color.astraDanger)
             }
         }
         .formStyle(.grouped)
+        .astraScreen()
         .navigationTitle("Personalizacja tras")
         .environment(\.locale, PolishRegionalFormat.locale)
         #if os(iOS)
@@ -96,13 +90,13 @@ struct DrivingPersonalizationView: View {
     }
 
     private var alternativeSection: some View {
-        Section("Własne warianty drogi") {
-            if engine.shortcuts.isEmpty { Text("Brak zarejestrowanych własnych wariantów.").foregroundStyle(.secondary) }
+        AstraFormSection("Własne warianty drogi", symbol: "arrow.triangle.branch") {
+            if engine.shortcuts.isEmpty { Text("Brak zarejestrowanych własnych wariantów.").foregroundStyle(Color.naviTextSecondary) }
             ForEach(engine.shortcuts) { shortcut in
                 VStack(alignment: .leading, spacing: 5) {
                     Text(shortcut.deviation.preferred.flatMap(\.names).uniqued().joined(separator: ", ").nonEmpty ?? "Własny wariant drogi")
                     Text(shortcut.kind.title).font(.caption.weight(.medium))
-                    Text("\(shortcut.uses) przejazdów")
+                    Text("Przejazdy: \(shortcut.uses)").font(.subheadline).foregroundStyle(Color.naviTextSecondary)
                     #if !os(iOS)
                     Group {
                         if let offered = shortcut.offeredCount {
@@ -116,26 +110,25 @@ struct DrivingPersonalizationView: View {
                         .font(.caption).foregroundStyle(.secondary)
                     #endif
                     if let duration = shortcut.averageObservedDuration {
-                        Text("Średni zarejestrowany czas wariantu: " + TripHistoryFormat.duration(duration)).font(.caption)
+                        Text("Średni zarejestrowany czas wariantu: " + TripHistoryFormat.duration(duration)).font(.footnote)
                     }
                     #if !os(iOS)
                     Text("Oszczędność czasu: brak porównywalnego pomiaru alternatywy")
                         .font(.caption).foregroundStyle(.secondary)
                     #endif
-                    Button("Usuń preferencję wariantu", role: .destructive) { engine.removeShortcut(shortcut.id) }
-                        .font(.caption)
+                    removeButton("Usuń preferencję wariantu") { engine.removeShortcut(shortcut.id) }
                 }
             }
         }
     }
 
     private var roadSection: some View {
-        Section("Preferowane i omijane drogi") {
-            if engine.roads.isEmpty { Text("Brak powtarzanych wyborów konkretnych dróg.").foregroundStyle(.secondary) }
+        AstraFormSection("Preferowane i omijane drogi", symbol: "road.lanes") {
+            if engine.roads.isEmpty { Text("Brak powtarzanych wyborów konkretnych dróg.").foregroundStyle(Color.naviTextSecondary) }
             ForEach(Array(engine.roads.prefix(100))) { road in
                 VStack(alignment: .leading, spacing: 5) {
                     Text(road.names.joined(separator: ", ").nonEmpty ?? "Odcinek drogi bez nazwy")
-                    Text("\(road.uses) przejazdów · \(road.selfSelected) własnych wyborów · \(road.avoided) ominięć").font(.caption).foregroundStyle(.secondary)
+                    Text("Przejazdy: \(road.uses) · własne wybory: \(road.selfSelected) · ominięcia: \(road.avoided)").font(.footnote).foregroundStyle(Color.naviTextSecondary)
                     #if !os(iOS)
                     if road.offeredCountKnown {
                         Text("Zaproponowano \(road.offeredCount) razy · wybrano z propozycji \(road.chosenCount)").font(.caption).foregroundStyle(.secondary)
@@ -143,27 +136,33 @@ struct DrivingPersonalizationView: View {
                         Text("Dawne propozycje odcinka: brak danych").font(.caption).foregroundStyle(.secondary)
                     }
                     #endif
-                    Button("Usuń preferencję drogi", role: .destructive) { engine.removeRoad(road.id) }
-                        .font(.caption)
+                    removeButton("Usuń preferencję drogi") { engine.removeRoad(road.id) }
                 }
             }
         }
     }
 
     private var approachSection: some View {
-        Section("Preferowany dojazd do miejsc") {
+        AstraFormSection("Preferowany dojazd do miejsc", symbol: "mappin.and.ellipse") {
             let approaches = engine.approaches.filter { $0.confidence > 0 }
-            if approaches.isEmpty { Text("Brak powtarzanego sposobu dojazdu.").foregroundStyle(.secondary) }
+            if approaches.isEmpty { Text("Brak powtarzanego sposobu dojazdu.").foregroundStyle(Color.naviTextSecondary) }
             ForEach(approaches) { approach in
                 VStack(alignment: .leading, spacing: 5) {
                     Text(approach.name)
-                    Text("\(approach.trips.count) dojazdów · " + approach.segments.flatMap(\.names).uniqued().joined(separator: ", "))
-                        .font(.caption).foregroundStyle(.secondary)
-                    Button("Usuń preferencję dojazdu", role: .destructive) { engine.removeApproach(approach.id) }
-                        .font(.caption)
+                    Text("Dojazdy: \(approach.trips.count) · " + approach.segments.flatMap(\.names).uniqued().joined(separator: ", "))
+                        .font(.footnote).foregroundStyle(Color.naviTextSecondary)
+                    removeButton("Usuń preferencję dojazdu") { engine.removeApproach(approach.id) }
                 }
             }
         }
+    }
+
+    private func removeButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(title, systemImage: "trash", role: .destructive, action: action)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.astraDanger)
+            .buttonStyle(.borderless)
+            .frame(minHeight: AstraGlass.target)
     }
 
     private static func timeWindow(_ bucket: Int) -> String {
@@ -178,46 +177,48 @@ struct DrivingPersonalizationView: View {
 
     private func preferenceDetails(_ pattern: DrivingRoutePattern) -> some View {
         Form {
-            Section("Preferowana trasa") {
-                Text("Do: \(pattern.representative.destinationName)")
-                LabeledContent("Liczba przejazdów", value: "\(pattern.usageCount)")
-                LabeledContent("Średni zarejestrowany czas", value: TripHistoryFormat.duration(pattern.averageDuration))
+            AstraFormSection("Preferowana trasa", symbol: "arrow.triangle.turn.up.right.diamond.fill") {
+                Text("Do: \(pattern.representative.destinationName)").font(.headline)
+                AstraValueRow("Liczba przejazdów", "\(pattern.usageCount)")
+                AstraValueRow("Średni zarejestrowany czas", TripHistoryFormat.duration(pattern.averageDuration))
                 #if !os(iOS)
                 LabeledContent("Pewność dowodów", value: pattern.confidence.formatted(.percent.precision(.fractionLength(0)).locale(PolishRegionalFormat.locale)))
                 LabeledContent("Siła preferencji", value: pattern.strength.formatted(.percent.precision(.fractionLength(0)).locale(PolishRegionalFormat.locale)))
                 #endif
-                LabeledContent("Potwierdzona przez Ciebie", value: pattern.confirmed ? "Tak" : "Nie")
+                AstraValueRow("Potwierdzona przez Ciebie", pattern.confirmed ? "Tak" : "Nie")
                 Text("Średni czas opisuje wcześniejsze przejazdy. Nie zastępuje przewidywanego czasu nowej trasy.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                 let buckets = Set(pattern.trips.map { $0.context.hourBucket }).sorted()
                 Text("Pora jazdy: " + buckets.map(Self.timeWindow).joined(separator: ", "))
                 let days = Set(pattern.trips.map { $0.context.weekday }).sorted()
                 Text("Dni: " + days.map(PolishRegionalFormat.weekday).joined(separator: ", "))
             }
-            Section("Powtarzane odstępstwa i omijane drogi") {
+            AstraFormSection("Powtarzane odstępstwa i omijane drogi", symbol: "arrow.triangle.branch") {
                 let groups = Dictionary(grouping: pattern.trips.flatMap(\.deviations), by: \.id)
-                if groups.isEmpty { Text("Brak wiarygodnych odstępstw od proponowanej trasy.").foregroundStyle(.secondary) }
+                if groups.isEmpty { Text("Brak wiarygodnych odstępstw od proponowanej trasy.").foregroundStyle(Color.naviTextSecondary) }
                 ForEach(groups.keys.sorted(), id: \.self) { key in
                     if let group = groups[key], let deviation = group.first {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(deviation.preferred.flatMap(\.names).uniqued().joined(separator: ", ").nonEmpty ?? "Własny wariant drogi")
-                            Text("\(group.count) użyć · \(TripHistoryFormat.distance(deviation.preferred.reduce(0) { $0 + $1.length }))")
-                                .font(.caption).foregroundStyle(.secondary)
+                            Text("Użycia: \(group.count) · \(TripHistoryFormat.distance(deviation.preferred.reduce(0) { $0 + $1.length }))")
+                                .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                             let avoided = deviation.avoided.flatMap(\.names).uniqued().joined(separator: ", ")
-                            if !avoided.isEmpty { Text("Omijane: " + avoided).font(.caption).foregroundStyle(.secondary) }
+                            if !avoided.isEmpty { Text("Omijane: " + avoided).font(.footnote).foregroundStyle(Color.naviTextSecondary) }
                         }
                     }
                 }
             }
-            Section {
+            AstraFormSection {
                 if !pattern.confirmed, let endpoint {
-                    Button("Zapamiętaj tę trasę") { engine.remember(pattern.representative.id, endpoint: endpoint) }
+                    Button("Zapamiętaj tę trasę", systemImage: "checkmark.seal") { engine.remember(pattern.representative.id, endpoint: endpoint) }
                 }
-                Button("Usuń preferencję", role: .destructive) { engine.remove(pattern) }
+                Button("Usuń preferencję", systemImage: "trash", role: .destructive) { engine.remove(pattern) }
+                    .foregroundStyle(Color.astraDanger)
             }
         }
         .navigationTitle("Preferencja trasy")
         .formStyle(.grouped)
+        .astraScreen()
         .environment(\.locale, PolishRegionalFormat.locale)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

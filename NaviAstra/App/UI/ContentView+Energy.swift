@@ -47,16 +47,16 @@ extension ContentView {
                 fuelStopEntryCandidates = fuelStopStore.candidates
                 showsFuelStopEntry = true
             } label: {
-                circleSurface {
+                HStack(spacing: 7) {
                     Image(systemName: "fuelpump.fill")
-                        .font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
+                    Text("Tankowanie")
                 }
-                .overlay(alignment: .topTrailing) {
-                    Image(systemName: "plus.circle.fill")
-                        .foregroundStyle(Color.accentColor, Color(naviHex: NaviAstraColorPalette.surfaceDay))
-                        .font(.caption)
-                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.astraOnAccent)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 48)
+                .contentShape(Capsule())
+                .astraGlass(Capsule(), tint: .accentColor, interactive: true)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Dodaj tankowanie")
@@ -72,29 +72,38 @@ extension ContentView {
            let estimate = energyStore.estimate(vehicleID: energyStore.selectedVehicle?.id,
                kilometers: route.distance / 1000, trips: placeStore.trips) {
             let quantity = estimate.components.map { "~\(EnergyNumber.text($0.quantity)) \($0.kind.unit)" }.joined(separator: " + ")
-            Label("\(quantity) · ~\(EnergyNumber.money(estimate.cost))", systemImage: "fuelpump")
-                .font(.caption).foregroundStyle(.secondary)
+            Label("\(quantity) · ~\(EnergyNumber.money(estimate.cost))", systemImage: "fuelpump.fill")
+                .font(.footnote.weight(.medium)).foregroundStyle(Color.naviTextSecondary)
                 .lineLimit(1).minimumScaleFactor(0.8)
         }
     }
 
     @ViewBuilder func routeEnergyPreview(_ route: NavigationRoute) -> some View {
-        if let vehicle = energyStore.selectedVehicle {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(vehicle.name).font(.caption).foregroundStyle(.secondary)
+        Button { appRouter.present(.energy) } label: {
+            if let vehicle = energyStore.selectedVehicle {
                 if let estimate = energyStore.estimate(vehicleID: vehicle.id,
                     kilometers: route.distance / 1000, trips: placeStore.trips) {
-                    EnergyCostLabel(estimate: estimate)
-                    Text("Szacunek ze średniego zużycia i ostatnich cen. Nie uwzględnia warunków na tej trasie.")
-                        .font(.caption2).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 10) {
+                        AstraRow("Koszt przejazdu", subtitle: vehicle.name,
+                                 symbol: "fuelpump.fill", tint: .astraSuccess)
+                        EnergyCostLabel(estimate: estimate)
+                        Text("Szacunek ze średniego zużycia i ostatnich cen. Nie uwzględnia warunków na tej trasie.")
+                            .font(.caption)
+                            .foregroundStyle(Color.naviTextSecondary)
+                            .multilineTextAlignment(.leading)
+                    }
+                    .astraCard(padding: 14)
                 } else {
-                    Text("Brak danych paliwa do oszacowania kosztu").font(.caption).foregroundStyle(.secondary)
+                    AstraRow(vehicle.name, subtitle: "Brak danych paliwa do oszacowania kosztu",
+                             symbol: "fuelpump.fill", tint: .astraSuccess)
+                        .astraCard(padding: 14)
                 }
-                Button("Paliwo i pojazdy") { appRouter.present(.energy) }.font(.caption)
+            } else {
+                AstraRow("Oblicz koszt jazdy", subtitle: "Dodaj pojazd i jego zużycie",
+                         symbol: "fuelpump.fill", tint: .astraSuccess)
+                    .astraCard(padding: 14)
             }
-        } else {
-            Button("Dodaj pojazd i oblicz koszt jazdy", systemImage: "fuelpump") { appRouter.present(.energy) }
-                .font(.subheadline)
         }
+        .buttonStyle(.astraPress)
     }
 }
