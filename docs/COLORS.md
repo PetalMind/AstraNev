@@ -68,7 +68,11 @@ Szkło jest warstwą pływającą nad mapą, a płytki leżą na nim lub na tle 
 | Tło | `#F3F2EF` | `#171C24` |
 | Budynki bez znanego przeznaczenia | sześć jasnych, neutralnych odcieni od `#D8DFE3` do `#EDEAE4` | sześć ciemnych odcieni od `#26333F` do `#302F36` |
 | Parki | `#CFE6C3` | `#253D32` |
-| Woda | `#BFD9DE` | `#223A46` |
+| Lasy | `#BFDCB4` | `#21362B` |
+| Woda | `#A9D5E8` | `#1C3E52` |
+| Baseny | `#93DAE8` | `#23566A` |
+| Płycizna przy brzegu | `#D3EEF6` | `#2F5A6F` |
+| Miękki brzeg na lądzie | `#EFE9D2` | `#33423F` |
 | Drogi lokalne z daleka | `#FFFFFF` z obrysem `#D8D5CF` | `#36414D` z obrysem `#0F1319` |
 | Drogi główne z daleka — eksploracja | `#FFE9AE` z obrysem `#E3CD94` | `#5A6979` |
 | Drogi główne — aktywna nawigacja | jak w eksploracji | `#4C5B6B` |
@@ -79,7 +83,7 @@ Między zoomem 15,4 a 16,6 drogi przechodzą z koloru klasy w kolor asfaltu, na 
 
 ### Łagodniejsza prezentacja wód na iOS — 14 października 2026 r.
 
-Woda korzysta z przygaszonego błękitu z domieszką zieleni. Brzegi zachowują geometrię kafli oraz natywne wygładzanie krawędzi, bez kontrastowego obrysu. Delikatna, rozmyta linia w kolorze wody znajduje się pod jej wypełnieniem: łagodzi przejście na ląd, a wypełnienie przykrywa wewnętrzną część linii i krawędzie podziału kafli. Linie rzek i kanałów mają zaokrąglone połączenia i końce oraz niewielkie rozmycie zależne od powiększenia.
+Woda korzysta z czystego, spokojnego błękitu. Brzegi zachowują geometrię kafli oraz natywne wygładzanie krawędzi, bez kontrastowego obrysu. Pod wypełnieniem leżą dwie rozmyte linie: jasna płycizna i szerszy, piaskowy brzeg. Wypełnienie przykrywa ich wewnętrzną część, krawędzie kafli oraz styki kolejnych fragmentów tej samej rzeki. Linie rzek i kanałów mają zaokrąglone połączenia i końce oraz niewielkie rozmycie zależne od powiększenia.
 
 Jedna tekstura krótkich, jasnych refleksów pojawia się płynnie między zoomem 12 a 17, bez przełączenia wzoru przy zoomie 15. Podczas prowadzenia jej intensywność spada do 55%. Refleksy respektują filtr bazowej warstwy wody i pomijają zbiorniki okresowe. To statyczna dekoracja, bez symulacji fal ani głębokości. Nazwy akwenów i cieków mają stonowany kolor i delikatne halo; preferowane jest `name:pl`, a w razie jego braku oryginalna nazwa.
 

@@ -31,9 +31,12 @@ elementów wyposażenia; każdy ma dwa poziomy geometrii. Zasoby zajmują około
 
 ## Powiązanie z mapą
 
-- Drzewa zastępują wyłącznie rzeczywiste punkty `tree`. Wariant jest stabilny dla
+- Pojedyncze drzewa zastępują rzeczywiste punkty `tree`; lasy opisuje osobna
+  sekcja poniżej. Wariant jest stabilny dla
   identyfikatora/lokalizacji. Neutralne sylwetki nie potwierdzają gatunku;
-  wariant iglasty wymaga jawnego `leaf_type=needleleaved`.
+  wariant iglasty wymaga jawnego `leaf_type=needleleaved`. Każde drzewo ma stały,
+  własny odcień zieleni i obrót. Bez wymiarów w danych ma też własny wzrost,
+  około 6,6–9,5 m.
 - Ławki, latarnie, słupki i sygnalizatory wykorzystują istniejące punkty i reguły
   dopasowania wyposażenia ulic. Wymiary są umowne, chyba że źródło poda poprawne
   wartości. Kotwica latarni i drzew jest przy podstawie, a nie w środku korony
@@ -55,8 +58,35 @@ elementów wyposażenia; każdy ma dwa poziomy geometrii. Zasoby zajmują około
   Poprawny `roof_color` w formacie `#RRGGBB` określa kolor dachu; domyślny jest
   stonowany. Proceduralne okna są wyłączane dla zastąpionych budynków.
 - Pozostałe obiekty, m.in. ogrodzenia, fontanny, ładowarki, automaty paczkowe
-  i znaki, zachowują istniejące renderery. Lasy pozostają powierzchniami;
-  nie obsadzamy ich losowo dodatkowymi punktami drzew.
+  i znaki, zachowują istniejące renderery.
+
+## Drzewa w lasach
+
+Od iOS **1.1.190 (192)** pobliskie lasy w widoku 3D mają modele drzew od z15,5.
+Źródłem jest wielokąt lasu z kafli. **Położenie, wysokość i kształt pojedynczych
+drzew są umowne** i nie opisują terenu. Parków bez wielokąta lasu nie
+obsadzamy: tam widać tylko drzewa zapisane w danych.
+
+- `MapForestPlanting` stawia najwyżej jedno drzewo w komórce 8,5 m. Siatka jest
+  przypięta do współrzędnych świata, więc drzewo nie zmienia miejsca przy ruchu
+  kamery ani na styku kafli.
+- Drzewa omijają wodę, budynki, boiska, parkingi, drogi, ścieżki i tory. Odstęp od
+  osi drogi zależy od jej klasy: od 4,5 m przy ścieżce do 15 m przy autostradzie.
+  Dane o przeszkodach pochodzą z OpenMapTiles.
+- Gęstość maleje ku granicy zasięgu, a dalej las pokazuje wzór koron w tych samych
+  zieleniach.
+- `MapForestRenderer` czyta kafle z zapasem 200 m, zwykle co 5 s, a zestaw drzew
+  przelicza po przesunięciu o 25 m.
+- Miękkie cienie są natywną warstwą kół pod budynkami i trasą. Dotyczą także
+  pojedynczych drzew z danych.
+
+| Limit drzew w lasach | Nawigacja | Przeglądanie | Oszczędzanie |
+| --- | --- | --- | --- |
+| Liczba drzew | 600 | 800 | 120 |
+| Zasięg | 300 m | do 420 m | 180 m |
+
+Ten budżet jest osobny od limitów z następnej sekcji. Uproszczone drzewo ma średnio
+około 90 trójkątów.
 
 ## Renderowanie i wydajność
 
@@ -64,7 +94,8 @@ elementów wyposażenia; każdy ma dwa poziomy geometrii. Zasoby zajmują około
 rodzaju jest przesyłana raz i współdzielona przez instancje. Oświetlenie uwzględnia
 normalne ścian, tryb dzienny/nocny i stonowaną paletę roślinności. Dodatkowy
 przebieg samych głębokości obserwowanych budynków i pozostałych brył zapobiega
-prześwitywaniu modeli przez natywną zabudowę. Nie dodajemy dynamicznych cieni.
+prześwitywaniu modeli przez natywną zabudowę. Nie dodajemy dynamicznych cieni
+budynków; drzewa mają stały, miękki cień na ziemi.
 
 Budynki, drzewa i wyposażenie są dostępne **od z15**. Fizyczne wymiary nie są
 powiększane przy oddalaniu kamery. Rozmiar jest liczony po projekcji przestrzennej

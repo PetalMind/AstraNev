@@ -1,17 +1,16 @@
 #if os(iOS)
 import CoreGraphics
 
-/// Small, seamless fields of flat facets, shared by all map surface materials.
-/// This is cartographic decoration, not a model of terrain elevation or waves.
+/// Small, seamless fields of flat facets, for ground materials.
+/// Water, grass and tree crowns use MapNaturePattern. This is cartographic
+/// decoration, not a model of terrain elevation.
 enum MapTerrainPattern {
     enum Material: String, CaseIterable {
-        case water = "Water", grass = "Grass", forestGround = "ForestGround"
+        case forestGround = "ForestGround"
         case sand = "Sand", rock = "Rock", asphalt = "Asphalt"
 
         func palette(dark: Bool) -> UInt32 {
             switch self {
-            case .water: return dark ? 0x254754 : 0xB5DCE5
-            case .grass: return dark ? 0x344638 : 0xDCE8CF
             case .forestGround: return dark ? 0x293A2D : 0xB9C6A4
             case .sand: return dark ? 0x4A4435 : 0xEEE5CF
             case .rock: return dark ? 0x3C4142 : 0xD6D7D2
@@ -21,8 +20,6 @@ enum MapTerrainPattern {
 
         fileprivate var grid: (columns: Int, rows: Int) {
             switch self {
-            case .water: return (4, 7) // Wider, quieter facets on water.
-            case .grass: return (5, 5)
             case .forestGround: return (4, 5)
             case .sand: return (4, 4)
             case .rock: return (5, 4)
@@ -32,8 +29,6 @@ enum MapTerrainPattern {
 
         fileprivate var amplitude: CGFloat {
             switch self {
-            case .water: return 18
-            case .grass: return 14
             case .forestGround: return 16
             case .sand: return 12
             case .rock: return 17
@@ -43,8 +38,6 @@ enum MapTerrainPattern {
 
         fileprivate var seed: UInt32 {
             switch self {
-            case .water: return 17
-            case .grass: return 43
             case .forestGround: return 71
             case .sand: return 101
             case .rock: return 137

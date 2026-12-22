@@ -19,7 +19,7 @@ func label(_ text: String, x: Int, y: Int, size: CGFloat, color: NSColor = .dark
 }
 label("NaviAstra · powierzchnie low poly", x: 32, y: height - 48, size: 24)
 label("Próbki dnia i nocy · każda pokazuje powtórzenie 2 × 2 · pełne krycie", x: 32, y: height - 77, size: 14)
-let names = ["Water": "Woda", "Grass": "Trawa i łąki", "ForestGround": "Podłoże lasu",
+let names = ["ForestGround": "Podłoże lasu",
              "Sand": "Piasek", "Rock": "Skały", "Asphalt": "Parkingi"]
 for (index, material) in MapTerrainPattern.Material.allCases.enumerated() {
     let x = 32 + (index % 3) * 552

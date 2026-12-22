@@ -67,15 +67,18 @@ enum MapTilerEnvironmentStyle {
         }
         let forestPattern = MLNFillStyleLayer(identifier: prefix + "wood-pattern", source: source)
         forestPattern.sourceLayerIdentifier = "wood"
-        forestPattern.minimumZoomLevel = 16
+        forestPattern.minimumZoomLevel = 14
+        forestPattern.fillAntialiased = NSExpression(forConstantValue: false)
         if let wood = style.layer(withIdentifier: prefix + "wood") {
             style.insertLayer(forestPattern, above: wood)
         } else { insert(forestPattern, into: style, below: landscape) }
         if let grass = style.layer(withIdentifier: prefix + "grass") {
             let pattern = MLNFillStyleLayer(identifier: prefix + "grass-pattern", source: source)
             pattern.sourceLayerIdentifier = "grass"
-            pattern.predicate = NSPredicate(format: "class IN %@", ["grass", "grassland", "meadow", "wet_meadow"])
-            pattern.minimumZoomLevel = 15
+            pattern.predicate = NSPredicate(format: "class IN %@", ["grass", "grassland", "meadow", "wet_meadow",
+                "park", "garden", "golf_course"])
+            pattern.minimumZoomLevel = 14
+            pattern.fillAntialiased = NSExpression(forConstantValue: false)
             style.insertLayer(pattern, above: grass)
         }
         for (id, spaces, minZoom): (String, Bool, Float) in [("parking-edge", false, 15), ("parking-space-edge", true, 17)] {
@@ -290,16 +293,17 @@ enum MapTilerEnvironmentStyle {
                 || id == prefix + "crossing-road-geometry" { continue }
             if let fill = layer as? MLNFillStyleLayer {
                 if id == prefix + "wood" || id == prefix + "forest" {
-                    fill.fillColor = color(dark ? 0x21362B : 0xB9D3B2)
+                    fill.fillColor = color(dark ? NaviAstraColorPalette.mapWoodNight : NaviAstraColorPalette.mapWoodDay)
                     fill.fillOpacity = NSExpression(forConstantValue: 1)
                 } else if id == prefix + "wood-pattern" {
-                    fill.fillPattern = NSExpression(forConstantValue: "naviastra-forest-" + (dark ? "dark" : "light") + "-unknown")
-                    fill.fillOpacity = fade(16, 17, maximum: 0.10 * quiet)
+                    fill.fillPattern = MapTerrainTextureStyle.canopyPattern(dark: dark)
+                    fill.fillOpacity = MapTerrainTextureStyle.canopyOpacity(navigating: navigating,
+                        models: MapStreetFurnitureRenderer.usesModels(in: style, settings: settings))
                 } else if id == prefix + "grass-pattern" {
                     let suffix = dark ? "dark" : "light"
                     fill.fillPattern = NSExpression(mglJSONObject: ["match", ["get", "class"],
                         "wet_meadow", "naviastra-low-vegetation-sprite-wetland-" + suffix,
-                        "naviastra-low-vegetation-sprite-grass-" + suffix])
+                        MapTerrainTextureStyle.natureName(.grass, dark: dark)])
                     fill.fillOpacity = MapTerrainTextureStyle.grassOpacity(navigating: navigating)
                 } else if id == prefix + "grass" {
                     fill.fillColor = NSExpression(mglJSONObject: ["match", ["get", "class"],
@@ -363,10 +367,10 @@ enum MapTilerEnvironmentStyle {
                 }
             } else if let circle = layer as? MLNCircleStyleLayer {
                 let tree = id.hasSuffix("trees")
-                circle.circleColor = color(tree ? (dark ? 0x56725A : 0xA6C398) : (dark ? 0x77787B : 0xC5C2BB))
+                circle.circleColor = color(tree ? (dark ? 0x3F5E44 : 0x8DB872) : (dark ? 0x77787B : 0xC5C2BB))
                 circle.circleRadius = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"],
-                    15, tree ? 1 : 1.5, 17, tree ? 2 : 1.5, 20, tree ? 5 : 2.5])
-                circle.circleOpacity = fade(tree ? 15 : 18, tree ? 16 : 18.5, maximum: (tree ? 0.45 : 0.7) * quiet)
+                    15, tree ? 1.5 : 1.5, 17, tree ? 4 : 1.5, 20, tree ? 13 : 2.5])
+                circle.circleOpacity = fade(tree ? 15 : 18, tree ? 16 : 18.5, maximum: (tree ? 0.85 : 0.7) * quiet)
                 if tree, MapStreetFurnitureRenderer.replacesTrees(in: style, settings: settings) {
                     circle.maximumZoomLevel = Float(MapStreetFurnitureRenderer.minimumZoom)
                     circle.isVisible = true
@@ -375,7 +379,7 @@ enum MapTilerEnvironmentStyle {
                     circle.isVisible = true
                 }
                 circle.circleStrokeWidth = NSExpression(forConstantValue: tree ? 0.5 : 0)
-                circle.circleStrokeColor = color(dark ? 0x405F48 : 0x8FAC82)
+                circle.circleStrokeColor = color(dark ? 0x2A4331 : 0x6E9A5A)
                 circle.circlePitchAlignment = NSExpression(forConstantValue: "map")
                 circle.circleScaleAlignment = NSExpression(forConstantValue: "map")
             } else if let symbol = layer as? MLNSymbolStyleLayer {

@@ -175,15 +175,13 @@ final class NaviAstraMapStyle {
             if id == "natural_earth" { layer.isVisible = !dark }
             if let layer = layer as? MLNFillStyleLayer {
                 if id == "naviastra-forest-tree-pattern" {
-                    layer.fillPattern = forestPatternExpression(dark: dark, dense: false)
-                    continue
-                }
-                if id == "naviastra-forest-tree-pattern-dense" {
-                    layer.fillPattern = forestPatternExpression(dark: dark, dense: true)
+                    layer.fillPattern = MapTerrainTextureStyle.canopyPattern(dark: dark)
+                    layer.fillOpacity = MapTerrainTextureStyle.canopyOpacity(navigating: navigating,
+                        models: MapStreetFurnitureRenderer.usesModels(in: style, settings: settings))
                     continue
                 }
                 if id == "naviastra-water-wave-pattern" {
-                    layer.fillPattern = NSExpression(forConstantValue: waterPatternName(dark: dark))
+                    layer.fillPattern = NSExpression(forConstantValue: MapTerrainTextureStyle.natureName(.water, dark: dark))
                     layer.fillOpacity = MapTerrainTextureStyle.waterOpacity(navigating: navigating)
                     continue
                 }
@@ -199,7 +197,7 @@ final class NaviAstraMapStyle {
                 case "water":
                     layer.fillColor = waterColorExpression(dark: dark)
                     // Use the native antialiased edge in the fill color,
-                    // wit  hout a contrasting outline.
+                    // without a contrasting outline.
                     layer.fillAntialiased = NSExpression(forConstantValue: true)
                     layer.fillOutlineColor = nil
                     layer.fillOpacity = NSExpression(mglJSONObject: [
@@ -246,7 +244,13 @@ final class NaviAstraMapStyle {
             if let layer = layer as? MLNLineStyleLayer {
                 let source = layer.sourceLayerIdentifier ?? ""
                 if id == "naviastra-water-soft-shore" {
-                    layer.lineColor = NSExpression(forConstantValue: water)
+                    layer.lineColor = NSExpression(forConstantValue: color(
+                        dark ? NaviAstraColorPalette.mapShallowNight : NaviAstraColorPalette.mapShallowDay))
+                    continue
+                }
+                if id == "naviastra-water-bank" {
+                    layer.lineColor = NSExpression(forConstantValue: color(
+                        dark ? NaviAstraColorPalette.mapBankNight : NaviAstraColorPalette.mapBankDay))
                     continue
                 }
                 if source == "transportation" {
@@ -384,17 +388,7 @@ final class NaviAstraMapStyle {
 
     private func configure(_ style: MLNStyle) {
         for dark in [false, true] {
-            for leaf in ["unknown", "broadleaved", "needleleaved", "mixed"] {
-                for dense in [false, true] {
-                    style.setImage(forestTreePattern(dark: dark, dense: dense, leaf: leaf),
-                                   forName: forestPatternName(dark: dark, dense: dense, leaf: leaf))
-                }
-            }
-            for wetland in [false, true] {
-                style.setImage(vegetationPattern(dark: dark, wetland: wetland),
-                               forName: vegetationPatternName(dark: dark, wetland: wetland))
-            }
-            style.setImage(waterWavePattern(dark: dark), forName: waterPatternName(dark: dark))
+            style.setImage(wetlandPattern(dark: dark), forName: vegetationPatternName(dark: dark, wetland: true))
         }
         for layer in style.layers {
             if let layer = layer as? MLNSymbolStyleLayer, layer.sourceLayerIdentifier == "poi" {
@@ -544,8 +538,10 @@ final class NaviAstraMapStyle {
             layer.predicate = wetland
                 ? NSPredicate(format: "class == %@ OR subclass IN %@", "wetland",
                               ["marsh", "reedbed", "swamp", "bog", "wetland", "saltmarsh", "tidalflat", "wet_meadow"])
-                : NSPredicate(format: "subclass IN %@", ["grass", "grassland", "meadow"])
-            layer.minimumZoomLevel = 15
+                : NSPredicate(format: "subclass IN %@", ["grass", "grassland", "meadow", "park", "garden",
+                    "golf_course", "recreation_ground", "village_green"])
+            layer.minimumZoomLevel = 14
+            layer.fillAntialiased = NSExpression(forConstantValue: false)
             layer.fillPattern = NSExpression(forConstantValue: vegetationPatternName(dark: false, wetland: wetland))
             layer.fillOpacity = vegetationPatternOpacity(navigating: false)
             // Water, paths and roads remain above the terrain symbols.
@@ -555,7 +551,8 @@ final class NaviAstraMapStyle {
     }
 
     private func vegetationPatternName(dark: Bool, wetland: Bool) -> String {
-        "naviastra-low-vegetation-sprite-\(wetland ? "wetland" : "grass")-\(dark ? "dark" : "light")"
+        wetland ? "naviastra-low-vegetation-sprite-wetland-\(dark ? "dark" : "light")"
+            : MapTerrainTextureStyle.natureName(.grass, dark: dark)
     }
 
     private func vegetationPatternOpacity(navigating: Bool) -> NSExpression {
@@ -563,8 +560,7 @@ final class NaviAstraMapStyle {
     }
 
     /// Decorative cartographic marks inside provider polygons, not individual plants.
-    private func vegetationPattern(dark: Bool, wetland: Bool) -> UIImage {
-        if !wetland, let texture = MapTerrainTextureStyle.image(.grass, dark: dark) { return texture }
+    private func wetlandPattern(dark: Bool) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = false
@@ -576,7 +572,7 @@ final class NaviAstraMapStyle {
             context.setStrokeColor(color(dark ? 0x85A99A : 0x668C72).cgColor)
             let positions: [(CGFloat, CGFloat)] = [(15, 18), (63, 12), (40, 49), (79, 69), (18, 82)]
             for (x, y) in positions {
-                let height: CGFloat = wetland ? 7 : 3.5
+                let height: CGFloat = 7
                 context.move(to: CGPoint(x: x - 3, y: y))
                 context.addLine(to: CGPoint(x: x - 5, y: y - height * 0.7))
                 context.move(to: CGPoint(x: x, y: y))
@@ -584,13 +580,11 @@ final class NaviAstraMapStyle {
                 context.move(to: CGPoint(x: x + 3, y: y))
                 context.addLine(to: CGPoint(x: x + 5, y: y - height * 0.8))
                 context.strokePath()
-                if wetland {
-                    context.setStrokeColor(color(dark ? 0x719CA4 : 0x739CA0).cgColor)
-                    context.move(to: CGPoint(x: x - 6, y: y + 3))
-                    context.addLine(to: CGPoint(x: x + 5, y: y + 3))
-                    context.strokePath()
-                    context.setStrokeColor(color(dark ? 0x85A99A : 0x668C72).cgColor)
-                }
+                context.setStrokeColor(color(dark ? 0x719CA4 : 0x739CA0).cgColor)
+                context.move(to: CGPoint(x: x - 6, y: y + 3))
+                context.addLine(to: CGPoint(x: x + 5, y: y + 3))
+                context.strokePath()
+                context.setStrokeColor(color(dark ? 0x85A99A : 0x668C72).cgColor)
             }
         }
     }
@@ -606,24 +600,18 @@ final class NaviAstraMapStyle {
                   let layer = $0 as? MLNVectorStyleLayer else { return false }
             return layer.sourceLayerIdentifier == "water" || layer.sourceLayerIdentifier == "waterway"
         }
-        let layers: [(String, Float, Float, Bool)] = [
-            ("naviastra-forest-tree-pattern", 16, 18, false),
-            ("naviastra-forest-tree-pattern-dense", 18, 24, true)
-        ]
-        for (identifier, minimumZoom, maximumZoom, dense) in layers
-            where style.layer(withIdentifier: identifier) == nil {
-            let layer = MLNFillStyleLayer(identifier: identifier, source: source)
-            layer.sourceLayerIdentifier = "landcover"
-            layer.predicate = forestFilter
-            layer.minimumZoomLevel = minimumZoom
-            layer.maximumZoomLevel = maximumZoom
-            layer.fillPattern = forestPatternExpression(dark: false, dense: dense)
-            layer.fillOpacity = NSExpression(mglJSONObject: [
-                "interpolate", ["linear"], ["zoom"], 16, 0, 17, 0.10, 18, 0.12
-            ])
-            if let waterAnchor { style.insertLayer(layer, below: waterAnchor) }
-            else { style.insertLayer(layer, above: lastLandcoverFill) }
-        }
+        let identifier = "naviastra-forest-tree-pattern"
+        guard style.layer(withIdentifier: identifier) == nil else { return }
+        let layer = MLNFillStyleLayer(identifier: identifier, source: source)
+        layer.sourceLayerIdentifier = "landcover"
+        layer.predicate = forestFilter
+        layer.minimumZoomLevel = 14
+        layer.fillPattern = MapTerrainTextureStyle.canopyPattern(dark: false)
+        layer.fillOpacity = NSExpression(forConstantValue: 0)
+        // Wygładzone krawędzie półprzezroczystego wzoru rysowałyby granice kafli.
+        layer.fillAntialiased = NSExpression(forConstantValue: false)
+        if let waterAnchor { style.insertLayer(layer, below: waterAnchor) }
+        else { style.insertLayer(layer, above: lastLandcoverFill) }
     }
 
     private func installWaterShorelineLayer(in style: MLNStyle) {
@@ -642,17 +630,35 @@ final class NaviAstraMapStyle {
         shore.lineJoin = NSExpression(forConstantValue: "round")
         shore.lineCap = NSExpression(forConstantValue: "round")
         shore.lineWidth = NSExpression(mglJSONObject: [
-            "interpolate", ["linear"], ["zoom"], 8, 0.6, 12, 2.0, 16, 3.5
+            "interpolate", ["exponential", 1.6], ["zoom"], 8, 0.6, 12, 2, 16, 7, 18, 14, 20, 32
         ])
         shore.lineBlur = NSExpression(mglJSONObject: [
-            "interpolate", ["linear"], ["zoom"], 8, 0.5, 12, 1.2, 16, 2.0
+            "interpolate", ["exponential", 1.6], ["zoom"], 8, 0.3, 12, 0.8, 16, 2, 18, 4, 20, 9
         ])
         shore.lineOpacity = NSExpression(mglJSONObject: [
-            "case", ["==", ["get", "intermittent"], 1], 0.12, 0.24
+            "case", ["==", ["get", "intermittent"], 1], 0.35, 1
         ])
-        // The opaque water fill masks the inner half and clipped tile edges.
-        // Only a faint feather remains on land along the real shoreline.
+        // The opaque water fill masks the inner half and clipped tile edges, and
+        // the seams between neighboring parts of one river. Only a light band of
+        // shallow water and a soft bank remain along the real shoreline.
         style.insertLayer(shore, below: waterFill)
+        let bank = MLNLineStyleLayer(identifier: "naviastra-water-bank", source: source)
+        bank.sourceLayerIdentifier = "water"
+        bank.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            waterFill.predicate, NSPredicate(format: "class != %@", "swimming_pool"),
+            NSPredicate(format: "intermittent == nil OR intermittent != 1")
+        ].compactMap { $0 })
+        bank.minimumZoomLevel = 12
+        bank.lineJoin = NSExpression(forConstantValue: "round")
+        bank.lineCap = NSExpression(forConstantValue: "round")
+        bank.lineWidth = NSExpression(mglJSONObject: [
+            "interpolate", ["exponential", 1.6], ["zoom"], 12, 3, 16, 13, 18, 28, 20, 64
+        ])
+        bank.lineBlur = NSExpression(mglJSONObject: [
+            "interpolate", ["exponential", 1.6], ["zoom"], 12, 1.5, 16, 6, 18, 13, 20, 28
+        ])
+        bank.lineOpacity = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"], 12, 0, 13.5, 0.75])
+        style.insertLayer(bank, below: shore)
     }
 
     private func installWaterWavePatternLayers(in style: MLNStyle) {
@@ -672,15 +678,16 @@ final class NaviAstraMapStyle {
         ].compactMap { $0 })
         layer.minimumZoomLevel = 12
         layer.maximumZoomLevel = 24
-        layer.fillPattern = NSExpression(forConstantValue: waterPatternName(dark: false))
+        layer.fillPattern = NSExpression(forConstantValue: MapTerrainTextureStyle.natureName(.water, dark: false))
         layer.fillOpacity = NSExpression(forConstantValue: 0)
+        layer.fillAntialiased = NSExpression(forConstantValue: false)
         // One texture fades in continuously instead of switching at zoom 15.
         style.insertLayer(layer, above: lastWaterFill)
     }
 
     private func landcoverColorExpression(dark: Bool) -> NSExpression {
         let park = hexColor(dark ? 0x293E32 : 0xD3E3C6)
-        let forest = hexColor(dark ? 0x21362B : 0xB9D3B2)
+        let forest = hexColor(dark ? NaviAstraColorPalette.mapWoodNight : NaviAstraColorPalette.mapWoodDay)
         let scrub = hexColor(dark ? 0x2D4032 : 0xC5D8B9)
         let grass = hexColor(dark ? 0x324437 : 0xDCE8CF)
         let meadow = hexColor(dark ? 0x344638 : 0xE0E9D2)
@@ -722,99 +729,10 @@ final class NaviAstraMapStyle {
             "river", water,
             "pond", water,
             "dock", water,
-            "swimming_pool", water,
+            "swimming_pool", hexColor(dark ? NaviAstraColorPalette.mapPoolNight : NaviAstraColorPalette.mapPoolDay),
             water
         ]
         return NSExpression(mglJSONObject: expression)
-    }
-
-    private func forestPatternName(dark: Bool, dense: Bool, leaf: String = "unknown") -> String {
-        "naviastra-forest-\(dense ? "dense-" : "")\(dark ? "dark" : "light")-\(leaf)"
-    }
-
-    private func forestPatternExpression(dark: Bool, dense: Bool) -> NSExpression {
-        NSExpression(mglJSONObject: [
-            "match", ["get", "leaf_type"],
-            "broadleaved", forestPatternName(dark: dark, dense: dense, leaf: "broadleaved"),
-            "needleleaved", forestPatternName(dark: dark, dense: dense, leaf: "needleleaved"),
-            "mixed", forestPatternName(dark: dark, dense: dense, leaf: "mixed"),
-            forestPatternName(dark: dark, dense: dense)
-        ])
-    }
-
-    private func waterPatternName(dark: Bool) -> String {
-        "naviastra-water-\(dark ? "dark" : "light")"
-    }
-
-    private func forestTreePattern(dark: Bool, dense: Bool, leaf: String) -> UIImage {
-        let tileSize: CGFloat = 64
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = false
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: tileSize, height: tileSize), format: format)
-        return renderer.image { rendererContext in
-            let context = rendererContext.cgContext
-            let positions: [(CGFloat, CGFloat, CGFloat)] = dense
-                ? [(7, 8, 8), (23, 6, 9), (42, 9, 8), (56, 17, 9), (13, 26, 8),
-                   (34, 25, 9), (52, 36, 8), (4, 47, 8), (24, 48, 9), (43, 53, 8)]
-                : [(12, 12, 10), (43, 17, 11), (28, 36, 10), (54, 48, 10), (5, 53, 9)]
-            let canopy = color(dark ? 0x5C846D : 0x729A7C).withAlphaComponent(0.78).cgColor
-            let highlight = color(dark ? 0x426B56 : 0x91B398).withAlphaComponent(0.74).cgColor
-
-            for (index, tree) in positions.enumerated() {
-                let (x, y, size) = tree
-                let half = size / 2
-                context.setFillColor(index.isMultiple(of: 2) ? canopy : highlight)
-                if leaf == "needleleaved" || (leaf == "mixed" && index.isMultiple(of: 2)) {
-                    let path = CGMutablePath()
-                    path.move(to: CGPoint(x: x, y: y - half))
-                    path.addLine(to: CGPoint(x: x - half * 0.8, y: y + half * 0.7))
-                    path.addLine(to: CGPoint(x: x + half * 0.8, y: y + half * 0.7))
-                    path.closeSubpath()
-                    context.addPath(path)
-                    context.fillPath()
-                } else {
-                    // Unknown leaf types get neutral grain, never an inferred species.
-                    let diameter = leaf == "unknown" ? size * 0.4 : size * 0.85
-                    context.fillEllipse(in: CGRect(x: x - diameter / 2, y: y - diameter / 2,
-                                                   width: diameter, height: diameter * 0.9))
-                }
-            }
-        }
-    }
-
-    private func waterWavePattern(dark: Bool) -> UIImage {
-        if let texture = MapTerrainTextureStyle.image(.water, dark: dark) { return texture }
-        let tileSize: CGFloat = 128
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = false
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: tileSize, height: tileSize), format: format)
-        return renderer.image { rendererContext in
-            let context = rendererContext.cgContext
-            // Short, staggered highlights stay inside the tile so repeats have
-            // no cut wave ends or visible seams. This is decorative texture.
-            let ripples: [(CGFloat, CGFloat, CGFloat)] = [
-                (14, 22, 27), (76, 43, 33), (29, 78, 31), (83, 108, 22)
-            ]
-            context.setAllowsAntialiasing(true)
-            context.setShouldAntialias(true)
-            context.setLineCap(.round)
-            context.setStrokeColor(color(dark ? 0xA3C4CA : 0xEDF6F5)
-                .withAlphaComponent(dark ? 0.20 : 0.32).cgColor)
-            context.setLineWidth(1.2)
-            context.setShadow(offset: .zero, blur: 1.5,
-                              color: color(dark ? 0xA3C4CA : 0xEDF6F5).withAlphaComponent(0.10).cgColor)
-            for (x, y, length) in ripples {
-                let path = CGMutablePath()
-                path.move(to: CGPoint(x: x, y: y))
-                path.addCurve(to: CGPoint(x: x + length, y: y),
-                              control1: CGPoint(x: x + length * 0.33, y: y - 1.8),
-                              control2: CGPoint(x: x + length * 0.67, y: y + 1.8))
-                context.addPath(path)
-                context.strokePath()
-            }
-        }
     }
 
     private func hexColor(_ hex: UInt32) -> String {

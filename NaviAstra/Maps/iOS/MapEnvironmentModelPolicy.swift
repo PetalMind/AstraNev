@@ -5,6 +5,8 @@ import Foundation
 /// mesh; subpixel objects retain the map's existing fallback presentation.
 struct MapEnvironmentModelPolicy {
     static let minimumZoom = 15.0
+    /// Niżej las pokazuje płaski wzór koron.
+    static let minimumForestZoom = 15.5
     let navigating: Bool
     let constrained: Bool
     var entrySpan: Double { navigating ? 1.8 : 2.8 }
@@ -17,6 +19,9 @@ struct MapEnvironmentModelPolicy {
     var buildingTriangles: Int { constrained ? 18_000 : (navigating ? 90_000 : 110_000) }
     var totalTriangles: Int { constrained ? 30_000 : (navigating ? 130_000 : 160_000) }
     var buildingReserve: Int { constrained ? 10_000 : 35_000 }
+    /// Posadzone drzewa mają osobny budżet: średnio około 90 trójkątów na drzewo.
+    var maximumForestTrees: Int { constrained ? 120 : (navigating ? 600 : 800) }
+    var forestRadius: Double { constrained ? 180 : (navigating ? 300 : 420) }
     var refreshInterval: TimeInterval { constrained ? 0.9 : (navigating ? 0.5 : 0.4) }
 }
 #endif

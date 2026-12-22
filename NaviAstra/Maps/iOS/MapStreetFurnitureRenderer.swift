@@ -66,6 +66,7 @@ final class MapStreetFurnitureRenderer {
     private var lightLayer: MapStreetLampLightLayer?
     private var modelLayer: MapEnvironmentModelLayer?
     private let buildingModels = MapExternalBuildingModels()
+    private let forest = MapForestRenderer()
     private var dark = false
 
     static func usesModels(in style: MLNStyle, settings: MapSettings) -> Bool {
@@ -91,6 +92,7 @@ final class MapStreetFurnitureRenderer {
     func suspend() {
         pauseRefresh()
         modelLayer?.isVisible = false
+        forest.hideShadows()
         buildingModels.reset()
     }
 
@@ -118,10 +120,12 @@ final class MapStreetFurnitureRenderer {
         projectionLayer = nil
         modelLayer = nil
         buildingModels.reset()
+        forest.reset()
     }
 
     func configure(in style: MLNStyle) {
         reset()
+        forest.configure(in: style)
         if style.source(withIdentifier: Self.sourceID) != nil {
             signLayer = style.layer(withIdentifier: MapSignFaceLayer.layerID) as? MapSignFaceLayer
             lightLayer = style.layer(withIdentifier: MapStreetLampLightLayer.layerID) as? MapStreetLampLightLayer
@@ -247,6 +251,7 @@ final class MapStreetFurnitureRenderer {
         let models = Self.usesModels(in: style, settings: settings)
         modelLayer?.updateVisibility(settings: settings, dark: dark)
         if !models { buildingModels.reset(); modelLayer?.isVisible = false }
+        forest.apply(to: style, dark: dark, visible: models)
         if !settings.overlays.buildings3D { buildingModels.reset() }
         style.layer(withIdentifier: Self.probeID)?.isVisible = models && settings.overlays.poi
         style.layer(withIdentifier: Self.treeProbeID)?.isVisible = models
@@ -284,7 +289,7 @@ final class MapStreetFurnitureRenderer {
         }
         let dots = style.layer(withIdentifier: Self.treeIconsID) as? MLNCircleStyleLayer
         dots?.isVisible = models
-        dots?.circleColor = NSExpression(forConstantValue: UIColor(naviHex: dark ? 0x56725A : 0xA6C398))
+        dots?.circleColor = NSExpression(forConstantValue: UIColor(naviHex: dark ? 0x3F5E44 : 0x8DB872))
     }
 
     func refresh(on map: MLNMapView, settings: MapSettings, enabled: Bool,
@@ -579,6 +584,15 @@ final class MapStreetFurnitureRenderer {
                 if candidate.kind == .tree || candidate.kind == .bollard {
                     meshPose.scale *= SIMD3(bounds.maximum.x - bounds.minimum.x,
                         bounds.maximum.y - bounds.minimum.y, bounds.maximum.z)
+                    if candidate.kind == .tree {
+                        // Bez wymiarów w danych każde drzewo ma własny, stały wzrost.
+                        if candidate.input?.width == nil, candidate.input?.height == nil {
+                            meshPose.scale *= 1.05 + 0.45 * MapEnvironmentMeshCatalog.variation(key: candidate.key, salt: 1)
+                        }
+                        if candidate.input?.bearing == nil {
+                            meshPose.bearing = (360 * MapEnvironmentMeshCatalog.variation(key: candidate.key, salt: 2)).rounded()
+                        }
+                    }
                 } else if candidate.kind == .bench {
                     let width = bounds.maximum.x - bounds.minimum.x
                     let height = width / mesh.aspect.x
@@ -588,12 +602,16 @@ final class MapStreetFurnitureRenderer {
                     meshPose.scale *= SIMD3(mesh.aspect.x * height, mesh.aspect.y * height, height)
                 }
                 externalModels.append(MapEnvironmentModelInstance(key: candidate.key, mesh: mesh,
-                    pose: meshPose, isTree: candidate.kind == .tree))
+                    pose: meshPose, isTree: candidate.kind == .tree,
+                    roofColor: candidate.kind == .tree ? MapEnvironmentMeshCatalog.crownColor(
+                        tone: MapEnvironmentMeshCatalog.variation(key: candidate.key, salt: 3),
+                        conifer: pose.conifer) : nil))
                 externalKeys.insert(candidate.key); triangleBudget -= mesh.triangleCount; furnitureBudget -= mesh.triangleCount
             }
             buildingModels.refresh(on: map, settings: settings, availableTriangles: triangleBudget,
                 focus: focus, route: route, projection: projection)
             externalModels += buildingModels.instances
+            forest.refresh(on: map, policy: policy, focus: focus)
         } else { buildingModels.reset() }
         let now = ProcessInfo.processInfo.systemUptime
         for (candidate, detail) in selected.sorted(by: { $0.0.key < $1.0.key }) {
@@ -657,7 +675,9 @@ final class MapStreetFurnitureRenderer {
             guard let feature = shape as? MLNFeature, feature.attributes["_external"] as? Bool != true else { return nil }
             return feature
         }
-        let uploaded = modelLayer?.update(on: map, instances: externalModels, occluders: occluders, dark: dark) == true
+        let uploaded = modelLayer?.update(on: map, instances: externalModels, forest: forest.instances,
+            forestRevision: forest.revision, occluders: occluders, dark: dark) == true
+        forest.updateShadows(in: style, trees: externalModels.filter(\.isTree), visible: uploaded)
         if uploaded { buildingModels.applyMasks() }
         else {
             buildingModels.reset()
@@ -683,7 +703,7 @@ final class MapStreetFurnitureRenderer {
                 let point = MLNPointFeature()
                 point.coordinate = candidate.coordinate
                 point.attributes = ["_kind": candidate.kind.rawValue,
-                    "_opacity": modeled[candidate.key] != nil ? 0.0 : (candidate.kind == .tree ? 0.45 : 0.8)]
+                    "_opacity": modeled[candidate.key] != nil ? 0.0 : (candidate.kind == .tree ? 0.85 : 0.8)]
                 return point
             }
             icons.shape = MLNShapeCollectionFeature(shapes: fallback)
@@ -729,7 +749,7 @@ final class MapStreetFurnitureRenderer {
             let standard = selected.filter { $0.1 == .standard }.count
             let full = selected.filter { $0.1 == .full }.count
             let milliseconds = (ProcessInfo.processInfo.systemUptime - started) * 1_000
-            let report = "Modele mapy: z=\(map.zoomLevel), punkty=\(candidates.count), proste=\(simple), średnie=\(standard), pełne=\(full), za_małe=\(tooSmall), poza_widokiem=\(offscreen), poza_gruntem=\(unsupportedPlane), limit=\(budgetRejected), uproszczone_przez_budżet=\(budgetSimplified), koszt=\(spent), zewnętrzne=\(uploaded ? externalModels.count : 0), budynki_zewnętrzne=\(buildingModels.instances.count), trójkąty=\(externalModels.reduce(0) { $0 + $1.mesh.triangleCount }), światła=\(lightCoordinates.count), macierz=\(projection != nil), ms=\(milliseconds)"
+            let report = "Modele mapy: z=\(map.zoomLevel), punkty=\(candidates.count), proste=\(simple), średnie=\(standard), pełne=\(full), za_małe=\(tooSmall), poza_widokiem=\(offscreen), poza_gruntem=\(unsupportedPlane), limit=\(budgetRejected), uproszczone_przez_budżet=\(budgetSimplified), koszt=\(spent), zewnętrzne=\(uploaded ? externalModels.count : 0), budynki_zewnętrzne=\(buildingModels.instances.count), trójkąty=\(externalModels.reduce(0) { $0 + $1.mesh.triangleCount }), las=\(forest.instances.count), światła=\(lightCoordinates.count), macierz=\(projection != nil), ms=\(milliseconds)"
             logger.debug("\(report, privacy: .public)")
             print(report)
             if ProcessInfo.processInfo.environment["NAVIASTRA_MAP_AUDIT_CAMERA"] != nil {

@@ -50,16 +50,17 @@ final class MapEnvironmentModelLayer: MLNCustomStyleLayer {
     }
 
     @MainActor func update(on map: MLNMapView, instances: [MapEnvironmentModelInstance],
+                           forest: [MapEnvironmentModelInstance] = [], forestRevision: Int = 0,
                            occluders: [MLNFeature], dark: Bool) -> Bool {
         guard let device, isReady else { return false }
-        guard !instances.isEmpty else { clear(); return true }
+        guard !instances.isEmpty || !forest.isEmpty else { clear(); return true }
         let geometry = BuildingMeshGenerator.make(features: occluders, map: map, heightKey: "_top", baseKey: "_base")
-        let next = "\(geometry.origin):\(geometry.signature):\(dark):" + instances.map {
+        let next = "\(geometry.origin):\(geometry.signature):\(dark):\(forestRevision):\(forest.count):" + instances.map {
             "\($0.key):\($0.mesh.id):\($0.pose.key):\($0.base):\(String(describing: $0.roofColor))"
         }.joined(separator: "|")
         guard key != next else { return true }
         var groups: [String: [(MapEnvironmentMesh, Instance)]] = [:]
-        for model in instances {
+        for model in instances + forest {
             let p = BuildingMeshGenerator.mercator(model.pose.coordinate)
             var delta = p - geometry.origin; delta.x -= delta.x.rounded()
             let origin = delta * geometry.metersPerWorld
@@ -220,11 +221,14 @@ final class MapEnvironmentModelLayer: MLNCustomStyleLayer {
         float ambient = mix(0.66, 0.34, lighting.x);
         float shade = ambient + diffuse * mix(0.34, 0.16, lighting.x);
         float3 color = in.color;
-        // A muted palette fits the map. Facets and branches remain source geometry.
+        // Each crown has its own natural green; night cools and dims it. Facets
+        // and branches remain source geometry.
         if (in.tree > 0.5) {
             float green = step(color.r * 1.2, color.g);
-            color = mix(color, float3(0.30, 0.49, 0.25), green * 0.65);
-            shade *= mix(0.77, 1.0, smoothstep(0.0, 0.7, in.height));
+            float3 crown = in.roof * mix(float3(1.0), float3(0.80, 0.90, 1.05), lighting.x);
+            color = mix(float3(0.47, 0.37, 0.28), crown, green);
+            shade = mix(0.80, 0.34, lighting.x) + diffuse * mix(0.30, 0.16, lighting.x);
+            shade *= 0.72 + 0.36 * smoothstep(0.1, 0.95, in.height);
         }
         if (in.building > 0.5 && color.g > color.r * 1.35 && color.g > color.b * 1.05 && in.height > 0.28) {
             color = in.roof;
