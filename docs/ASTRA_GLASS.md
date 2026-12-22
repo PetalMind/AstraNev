@@ -27,6 +27,21 @@ Kod znajduje się w `NaviAstra/App/UI/Glass/`.
 
 `NaviAstra/Navigation/UI/ManeuverLens.swift` rysuje soczewkę manewru na panelu prowadzenia. Widżet jest osobnym celem i ma własne odpowiedniki stylu w `NaviAstraWidgets/NavigationLiveActivityWidget.swift`.
 
+## Dolny panel mapy
+
+`NavigationBottomSheet` w `NaviAstra/App/UI/NavigationChrome.swift` ma trzy wysokości: zwinięty, średni i rozwinięty.
+
+- Zwinięty panel można unieść za całą powierzchnię. Szybki ruch prowadzi do najbliższej wysokości w jego kierunku, licząc od położenia pod palcem.
+- Gest przerwany przez system kończy się na najbliższej wysokości w każdym panelu, nie tylko podczas jazdy.
+- `fitsPeekContent` dopasowuje zwinięty panel do treści, więc dwuwierszowa nazwa miejsca i duży tekst nie są ucinane. Treść sama rezerwuje miejsce na dolną krawędź systemową.
+- Podsumowanie jazdy pokazuje przyjazd, pozostały czas i dystans. Kolumna przyjazdu zajmuje tylko swoją szerokość. Przy opóźnieniu od 1 minuty podpis czasu zmienia się na „+6 min korki”, a przy zamknięciu na „Zamknięcie”.
+- Pieszo, rowerem i w komunikacji „Zakończ nawigację” jest widoczne od średniej wysokości. Panel komunikacji nie ma już krzyżyka, który bez pytania kończył podróż.
+- Panel planowania zostaje na miejscu podczas liczenia trasy, np. po zmianie środka transportu.
+- Lista manewrów przewija się razem z panelem, bez osobnego przewijania w środku.
+- Podsumowanie korków jest zapamiętywane w `RouteCongestionCache`, żeby przeciąganie panelu nie liczyło całej trasy przy każdej klatce.
+
+W poziomym układzie telefonu miejsca nad mapą jest mało, więc trzy wysokości panelu jazdy prawie się nie różnią.
+
 ## Dostępność
 
 - „Zmniejsz przezroczystość” i „Zwiększ kontrast” zamieniają szkło i płytki na nieprzezroczyste powierzchnie z wyraźną krawędzią.

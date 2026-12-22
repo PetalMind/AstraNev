@@ -92,12 +92,49 @@ private struct RouteCongestionSummary {
     }
 }
 
+/// Podsumowanie wymaga przejścia całej trasy, a panel odświeża się przy każdej klatce
+/// przeciągania. Wynik zmienia się dopiero z danymi o ruchu, pozycją lub upływem czasu.
+final class RouteCongestionCache {
+    fileprivate struct Key: Equatable {
+        let routeID: UUID
+        let trafficUpdatedAt: Date?
+        let segmentCounts: [Int]
+        let distanceStep: Int
+        let timeStep: Int
+    }
+
+    fileprivate var key: Key?
+    fileprivate var summary = RouteCongestionSummary()
+}
+
 extension ContentView {
+    /// Opóźnienie widoczne także w zwiniętym panelu jazdy.
+    var journeyTrafficNote: (caption: String, spoken: String, tint: Color)? {
+        guard let summary = congestionSummary(at: Date()) else { return nil }
+        if summary.hasClosure {
+            return ("Zamknięcie", "Zamknięcie na trasie, czas wymaga przeliczenia", .astraDanger)
+        }
+        guard let delay = summary.routeDelay, delay >= 60 else { return nil }
+        let minutes = Int((delay / 60).rounded())
+        return ("+\(minutes) min korki", "Ruch wydłuża trasę o około \(minutes) min", .astraWarning)
+    }
+
     private func congestionSummary(at date: Date) -> RouteCongestionSummary? {
         guard navigationStore.state.transportMode == .car, let route = navigationStore.state.route,
               navigationStore.state.status != .routePreview || navigationStore.state.journeyTimeMode == .now else { return nil }
-        return .make(route: route, from: navigationStore.state.roadAlertRouteDistance,
-                     traffic: navigationStore.state.traffic, now: date)
+        let start = navigationStore.state.roadAlertRouteDistance
+        let traffic = navigationStore.state.traffic
+        let key = RouteCongestionCache.Key(
+            routeID: route.id, trafficUpdatedAt: traffic?.updatedAt,
+            segmentCounts: [traffic?.routeFlowSegments.count ?? 0, traffic?.routeColorSegments.count ?? 0,
+                            traffic?.incidents.count ?? 0],
+            distanceStep: start.isFinite ? Int(start / 50) : -1,
+            timeStep: Int(date.timeIntervalSinceReferenceDate / 15))
+        if routeCongestionCache.key != key {
+            routeCongestionCache.summary = .make(route: route, from: start, traffic: traffic, now: date)
+            routeCongestionCache.key = key
+        }
+        return routeCongestionCache.summary
     }
 
     private func congestionDuration(_ seconds: Double) -> String {

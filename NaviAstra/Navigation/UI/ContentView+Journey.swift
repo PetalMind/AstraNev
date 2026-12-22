@@ -275,8 +275,11 @@ extension ContentView {
         } ?? "—"
         let duration = remainingTime.map(time) ?? "—"
         let remaining = remainingDistance.map(distance) ?? "—"
+        let traffic = journeyTrafficNote
 
         return Button {
+            // Puszczenie palca po przeciągnięciu nie może dodatkowo przełączyć panelu.
+            guard !isMapBottomSheetDragging else { return }
             withAnimation(reduceMotion ? nil : AstraGlass.spring) {
                 navigationPanelDetent = navigationPanelDetent == .expanded ? .peek
                     : (navigationPanelDetent == .peek ? .medium : .expanded)
@@ -285,9 +288,10 @@ extension ContentView {
             HStack(alignment: .lastTextBaseline, spacing: compact ? 10 : 16) {
                 AstraMetric(value: arrival, caption: "Przyjazd", tint: .accentColor,
                             emphasis: compact ? .regular : .hero)
-                    .frame(maxWidth: .infinity, alignment: .leading)
                     .layoutPriority(1)
-                AstraMetric(value: duration, caption: "Pozostało", emphasis: compact ? .compact : .regular)
+                AstraMetric(value: remainingTime.map(journeyMetricTime) ?? "—",
+                            caption: traffic?.caption ?? "Pozostało", tint: traffic?.tint,
+                            emphasis: compact ? .compact : .regular)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 AstraMetric(value: remaining, caption: "Do celu", emphasis: compact ? .compact : .regular)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -295,7 +299,8 @@ extension ContentView {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Przyjazd o \(arrival), pozostało \(duration), do celu \(remaining)")
+        .accessibilityLabel("Przyjazd o \(arrival), pozostało \(duration), do celu \(remaining)"
+            + (traffic.map { ". \($0.spoken)" } ?? ""))
         .accessibilityHint(navigationPanelDetent == .expanded
             ? "Zwiń opcje podróży" : "Rozwiń opcje podróży")
         .padding(.horizontal, 22)
@@ -391,12 +396,10 @@ extension ContentView {
                               isDragging: $isMapBottomSheetDragging,
                               mediumHeightFraction: navigationStore.state.transportMode == .transit ? 0.62 : 0.30,
                               minimumPeekHeight: navigationStore.state.transportMode == .transit ? 156 : nil,
-                              minimumMediumHeight: navigationStore.state.transportMode == .transit ? nil : 280,
+                              minimumMediumHeight: navigationStore.state.transportMode == .transit ? 400 : 380,
                               resizesFromContent: false,
-                              floatsAboveEdges: true,
-                              onClose: navigationStore.state.transportMode == .transit
-                                ? { navigationStore.stop() } : nil,
-                              closeAccessibilityLabel: "Zakończ nawigację") { detent, _ in
+                              fitsPeekContent: true,
+                              floatsAboveEdges: true) { detent, _ in
             Group {
                 if navigationStore.state.transportMode == .transit {
                     transitJourneyPanelContent(detent: detent)
@@ -405,11 +408,11 @@ extension ContentView {
                 }
             }
             .padding(.horizontal, 18)
-            .padding(.bottom, detent == .peek ? 2 : 14)
+            .padding(.bottom, detent == .peek ? max(2, bottomInset - 8) : 14)
         } footer: { detent, _ in
-            if detent == .expanded {
+            if detent != .peek {
                 VStack(spacing: 10) {
-                    journeyNavigationPrimaryActions
+                    if detent == .expanded { journeyNavigationPrimaryActions }
                     AstraActionButton("Zakończ nawigację", symbol: "stop.fill", kind: .destructive) {
                         navigationStore.stop()
                     }
@@ -728,14 +731,14 @@ extension ContentView {
         let remainingDistance = navigationStore.state.progress?.remainingDistance
 
         return Button {
+            guard !isMapBottomSheetDragging else { return }
             navigationPanelDetent = detent == .expanded ? .medium : .expanded
         } label: {
             HStack(alignment: .lastTextBaseline, spacing: 16) {
                 AstraMetric(value: remainingTime.map(arrivalTime) ?? "—", caption: "Przyjazd",
                             tint: .accentColor, emphasis: .hero)
-                    .frame(maxWidth: .infinity, alignment: .leading)
                     .layoutPriority(1)
-                AstraMetric(value: remainingTime.map(time) ?? "—", caption: "Pozostało")
+                AstraMetric(value: remainingTime.map(journeyMetricTime) ?? "—", caption: "Pozostało")
                     .frame(maxWidth: .infinity, alignment: .leading)
                 AstraMetric(value: remainingDistance.map(distance) ?? "—", caption: "Do celu")
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -845,6 +848,14 @@ extension ContentView {
                                     on: route.coordinates))
     }
 
+    /// Krótki zapis, który mieści się w kolumnie podsumowania także przy trasach dłuższych niż godzina.
+    private func journeyMetricTime(_ seconds: TimeInterval) -> String {
+        guard seconds.isFinite, seconds >= 0 else { return "—" }
+        let totalMinutes = max(1, Int(ceil(seconds / 60)))
+        guard totalMinutes >= 60 else { return "\(totalMinutes) min" }
+        return totalMinutes % 60 == 0 ? "\(totalMinutes / 60) h" : "\(totalMinutes / 60) h \(totalMinutes % 60) min"
+    }
+
     private var journeyRemainingTime: TimeInterval? {
         if navigationStore.state.transportMode == .transit,
            let arrival = navigationStore.state.route?.journey?.arrival {
@@ -886,24 +897,21 @@ extension ContentView {
                 if route.maneuvers.isEmpty {
                     AstraNotice("Instrukcje manewrów niedostępne", symbol: "info.circle")
                 } else if !maneuvers.isEmpty {
-                    ScrollView(.vertical) {
-                        LazyVStack(alignment: .leading, spacing: 14) {
-                            ForEach(Array(maneuvers.enumerated()), id: \.element.id) { index, maneuver in
-                                let previousShapeIndex = index == 0
-                                    ? (upcoming.first?.shapeIndex ?? journeyRoadManeuverStartShapeIndex)
-                                    : maneuvers[index - 1].shapeIndex
-                                journeyRoadManeuverRow(
-                                    maneuver,
-                                    distanceToStep: routeDistance(
-                                        from: previousShapeIndex,
-                                        through: maneuver.shapeIndex,
-                                        on: route.coordinates))
-                            }
+                    // Lista przewija się razem z panelem. Osobne przewijanie w środku
+                    // zwijało panel podczas powrotu na początek listy.
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        ForEach(Array(maneuvers.enumerated()), id: \.element.id) { index, maneuver in
+                            let previousShapeIndex = index == 0
+                                ? (upcoming.first?.shapeIndex ?? journeyRoadManeuverStartShapeIndex)
+                                : maneuvers[index - 1].shapeIndex
+                            journeyRoadManeuverRow(
+                                maneuver,
+                                distanceToStep: routeDistance(
+                                    from: previousShapeIndex,
+                                    through: maneuver.shapeIndex,
+                                    on: route.coordinates))
                         }
                     }
-                    .scrollIndicators(.hidden)
-                    .scrollBounceBehavior(.basedOnSize)
-                    .frame(maxHeight: 260)
                 }
                 RouteInformationView(route: route).id(route.id)
             }

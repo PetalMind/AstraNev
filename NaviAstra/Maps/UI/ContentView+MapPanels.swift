@@ -96,6 +96,7 @@ extension ContentView {
         let summary = result.map { selectedMapPlaceCompactSummary($0) }
             ?? "Wybierz jedno z \(results.count) miejsc"
         return Button {
+            guard !isMapBottomSheetDragging else { return }
             withAnimation(AstraGlass.spring) { selectedMapPlaceDetent = .medium }
         } label: {
             AstraRow(title, subtitle: summary,

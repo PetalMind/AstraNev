@@ -191,6 +191,10 @@ extension ContentView {
                 navigationPanelDetent = .peek
             } else if navigating, navigationStore.state.transportMode == .transit {
                 navigationPanelDetent = .medium
+            } else if navigating {
+#if os(iOS)
+                navigationPanelDetent = .peek
+#endif
             } else if !navigating {
                 journeyGuidanceExpanded = false
                 currentStepExpandedOverride = nil
@@ -346,7 +350,13 @@ extension ContentView {
             if isNavigating {
                 let standardPanelHeight = min(geometry.size.height * 0.88,
                                               max(140, geometry.size.height - mapHeaderInset - 28))
-                let drivingDockInset = drivingMapDockHeight > 0 ? drivingMapDockHeight + 12 : 0
+                // Rozwinięty panel chowa przyciski mapy, więc nie rezerwuje na nie miejsca.
+                // Inaczej jego górna granica zmieniałaby się w trakcie rozwijania.
+                // Niskie ekrany i telefony bez dolnej krawędzi systemowej nie mają na to zapasu.
+                let hidesDockControls = geometry.size.height >= 500 && geometry.safeAreaInsets.bottom > 0
+                let drivingDockInset = hidesDockControls
+                    ? (drivingRoadAlertsHeight > 0 ? min(drivingRoadAlertsHeight, 128) + 28 : 0)
+                    : (drivingMapDockHeight > 0 ? drivingMapDockHeight + 12 : 0)
                 journeyNavigationPanel(
                     maxHeight: isOnRoadDrivingLeg
                         ? min(geometry.size.height * 0.88, max(180, standardPanelHeight - drivingDockInset))
@@ -526,6 +536,7 @@ extension ContentView {
                               isDragging: $isMapBottomSheetDragging,
                               mediumHeightFraction: 0.58,
                               minimumMediumHeight: 400,
+                              fitsPeekContent: true,
                               floatsAboveEdges: true,
                               onClose: dismissSelectedMapPlaces,
                               closeAccessibilityLabel: "Zamknij szczegóły miejsca") { detent, _ in
@@ -560,7 +571,7 @@ extension ContentView {
             }
             .padding(.horizontal, 18)
             .padding(.top, 2)
-            .padding(.bottom, detent == .peek ? 14 : 18)
+            .padding(.bottom, detent == .peek ? max(14, bottomInset - 8) : 18)
         } footer: { detent, _ in
             if detent != .peek,
                placeStore.selectedMapPlaces.count == 1,

@@ -69,6 +69,7 @@ struct NavigationBottomSheet<Content: View, Footer: View, PinnedHeader: View>: V
     private let dragHandleHeight: CGFloat
     private let resizesFromContent: Bool
     private let fitsCompactContent: Bool
+    private let fitsPeekContent: Bool
     private let fitsPeekToHeader: Bool
     private let bottomContentInset: CGFloat
     private let floatsAboveEdges: Bool
@@ -100,6 +101,7 @@ struct NavigationBottomSheet<Content: View, Footer: View, PinnedHeader: View>: V
          dragHandleHeight: CGFloat = 44,
          resizesFromContent: Bool = true,
          fitsCompactContent: Bool = false,
+         fitsPeekContent: Bool = false,
          fitsPeekToHeader: Bool = false,
          bottomContentInset: CGFloat = 0,
          floatsAboveEdges: Bool = false,
@@ -118,6 +120,7 @@ struct NavigationBottomSheet<Content: View, Footer: View, PinnedHeader: View>: V
         self.dragHandleHeight = max(44, dragHandleHeight)
         self.resizesFromContent = resizesFromContent
         self.fitsCompactContent = fitsCompactContent
+        self.fitsPeekContent = fitsPeekContent
         self.fitsPeekToHeader = fitsPeekToHeader
         self.bottomContentInset = max(0, bottomContentInset)
         self.floatsAboveEdges = floatsAboveEdges
@@ -166,12 +169,16 @@ struct NavigationBottomSheet<Content: View, Footer: View, PinnedHeader: View>: V
     }
 
     private func contentHeight(for detent: NavigationBottomSheetDetent) -> CGFloat {
-        guard fitsCompactContent else { return 0 }
+        guard fitsCompactContent || (fitsPeekContent && detent == .peek) else { return 0 }
         // Reserve room for the entire content above the fixed footer, including
         // the grabber and the scroll position marker. On short screens the
         // maximum sheet height still wins and the content remains scrollable.
         return dragHandleHeight + pinnedHeaderHeight + (contentHeights[detent.rawValue] ?? 0)
             + (footerHeights[detent.rawValue] ?? 0) + bottomContentInset + 1
+    }
+
+    private func measuresContent(for detent: NavigationBottomSheetDetent) -> Bool {
+        fitsPeekToHeader || (fitsCompactContent && detent != .expanded) || (fitsPeekContent && detent == .peek)
     }
 
     private var selectedIndex: Int {
@@ -210,7 +217,7 @@ struct NavigationBottomSheet<Content: View, Footer: View, PinnedHeader: View>: V
     var body: some View {
         styledSheet
             .onChange(of: dragGestureIsActive) { _, active in
-                guard fitsPeekToHeader, !active, ownsCurrentDrag else { return }
+                guard !active, ownsCurrentDrag else { return }
                 // GestureState also resets when iOS cancels a recognizer, when
                 // onEnded is not delivered (for example, an interruption).
                 let target = nearestDetent(to: height)
@@ -260,7 +267,7 @@ struct NavigationBottomSheet<Content: View, Footer: View, PinnedHeader: View>: V
                                 NavigationBottomSheetMeasurement(
                                     detent: detent, height: geometry.size.height.rounded(.up))
                             } action: { measurement in
-                                guard fitsPeekToHeader || (fitsCompactContent && measurement.detent != .expanded) else { return }
+                                guard measuresContent(for: measurement.detent) else { return }
                                 contentHeights[measurement.detent.rawValue] = measurement.height
                             }
                     }
@@ -270,8 +277,10 @@ struct NavigationBottomSheet<Content: View, Footer: View, PinnedHeader: View>: V
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollDisabled(detent == .peek || (fitsPeekToHeader && ownsCurrentDrag)
                     || (detent == .medium && resizesFromContent && !fitsPeekToHeader))
+                // Zwinięty panel nie przewija treści, więc zawsze można go unieść
+                // za całą powierzchnię. `.subviews` zostawia działające przyciski.
                 .simultaneousGesture(dragGesture(fromContent: true),
-                                     including: resizesFromContent ? .all : .none)
+                                     including: resizesFromContent || detent == .peek ? .all : .subviews)
                 .clipped()
                 .contentShape(Rectangle())
                 .onPreferenceChange(NavigationBottomSheetScrollOffsetKey.self) { minY in
@@ -290,7 +299,7 @@ struct NavigationBottomSheet<Content: View, Footer: View, PinnedHeader: View>: V
                     NavigationBottomSheetMeasurement(
                         detent: detent, height: geometry.size.height.rounded(.up))
                 } action: { measurement in
-                    guard fitsPeekToHeader || (fitsCompactContent && measurement.detent != .expanded) else { return }
+                    guard measuresContent(for: measurement.detent) else { return }
                     footerHeights[measurement.detent.rawValue] = measurement.height
                 }
                 .simultaneousGesture(dragGesture(fromContent: false))
@@ -313,7 +322,7 @@ struct NavigationBottomSheet<Content: View, Footer: View, PinnedHeader: View>: V
                 pinnedHeaderHeight = $0
             }
             .simultaneousGesture(dragGesture(fromContent: false),
-                                 including: scrollsPinnedHeader ? .none : .all)
+                                 including: scrollsPinnedHeader ? .subviews : .all)
     }
 
     private var dragHandle: some View {
@@ -411,10 +420,12 @@ struct NavigationBottomSheet<Content: View, Footer: View, PinnedHeader: View>: V
                 let projectedHeight = startHeight - (value.predictedEndTranslation.height - startTranslation)
                 let velocity = -(value.predictedEndTranslation.height - value.translation.height) / 0.25
                 var targetIndex = nearestDetent(to: projectedHeight)
+                // Szybki ruch prowadzi do najbliższej wysokości w jego kierunku,
+                // licząc od miejsca, w którym panel jest pod palcem.
                 if velocity > 650 {
-                    targetIndex = min(detentHeights.count - 1, selectedIndex + 1)
+                    targetIndex = detentHeights.firstIndex { $0 > height + 1 } ?? detentHeights.count - 1
                 } else if velocity < -650 {
-                    targetIndex = max(0, selectedIndex - 1)
+                    targetIndex = detentHeights.lastIndex { $0 < height - 1 } ?? 0
                 }
                 clearDragTracking()
                 moveDetent(to: targetIndex)
