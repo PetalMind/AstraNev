@@ -77,7 +77,7 @@ struct TripTraceSegment: Identifiable {
     let coordinates: [CLLocationCoordinate2D]
 }
 
-extension TripRecord {
+@MainActor extension TripRecord {
     var traceSegments: [TripTraceSegment] {
         var segments: [[CLLocationCoordinate2D]] = []
         for point in trace {

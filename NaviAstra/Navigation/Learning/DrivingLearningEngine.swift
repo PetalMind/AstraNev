@@ -765,9 +765,10 @@ final class DrivingLearningEngine {
         let safe = routes.filter { route in
             guard let snapshot = traffic[route.id] else { return true }
             let start = starts[route.id] ?? 0
-            let end = RouteProgressGeometry(route).length
+            let geometry = RouteProgressGeometry(route)
             return !ConfirmedRoadClosure.evidence(in: snapshot, route: route, now: date).contains { closure in
-                closure.distanceAhead(on: route, after: start, through: end, now: date) != nil
+                closure.distanceAhead(on: route, after: start, through: geometry.length, now: date,
+                                      geometry: geometry) != nil
             }
         }
         let base = RouteScoringEngine.ranked(safe, preference: preference, from: starts, traffic: traffic)

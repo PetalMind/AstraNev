@@ -22,11 +22,25 @@ final class NavigationLiveActivityManager {
         Task { for item in orphaned { await item.end(nil, dismissalPolicy: .immediate) } }
     }
 
+    static func maneuverKey(type: Int, roadName: String, instruction: String,
+                            isRerouting: Bool, gpsSignalLost: Bool) -> String {
+        "\(type)|\(roadName)|\(instruction)|\(isRerouting)|\(gpsSignalLost)"
+    }
+
+    /// Location fixes arrive every second, while an update is allowed every few seconds.
+    /// Asking first avoids building the route sketch and measuring the payload for nothing.
+    func accepts(maneuverKey: String, movementBucket: Int) -> Bool {
+        activity == nil
+            ? !lifecycle.attemptedStart
+            : updatePolicy.shouldPublish(maneuverKey: maneuverKey, movementBucket: movementBucket, at: Date())
+    }
+
     func update(destinationName: String, state: NavigationActivityAttributes.ContentState,
                 canStart: Bool) {
         guard NavigationActivityPayload.isWithinBudget(state) else { return }
         let now = Date()
-        let maneuverKey = "\(state.maneuver)|\(state.roadName)|\(state.instruction)|\(state.isRerouting)|\(state.gpsSignalLost)"
+        let maneuverKey = Self.maneuverKey(type: state.maneuver, roadName: state.roadName,
+            instruction: state.instruction, isRerouting: state.isRerouting, gpsSignalLost: state.gpsSignalLost)
         if activity == nil {
             guard lifecycle.requestStart(isForeground: canStart,
                 systemAuthorized: ActivityAuthorizationInfo().areActivitiesEnabled) else { return }
@@ -70,7 +84,8 @@ final class NavigationLiveActivityManager {
                 guard let state = self.pending else { return }
                 self.pending = nil
                 self.lastPublished = state
-                let key = "\(state.maneuver)|\(state.roadName)|\(state.instruction)|\(state.isRerouting)|\(state.gpsSignalLost)"
+                let key = Self.maneuverKey(type: state.maneuver, roadName: state.roadName,
+                    instruction: state.instruction, isRerouting: state.isRerouting, gpsSignalLost: state.gpsSignalLost)
                 self.updatePolicy.didPublish(maneuverKey: key, movementBucket: state.movementBucket, at: Date())
                 await activity.update(ActivityContent(state: state,
                     staleDate: Date().addingTimeInterval(45)))
@@ -98,14 +113,22 @@ extension NavigationSession {
             (-1...15).contains(Date().timeIntervalSince($0.timestamp)) && $0.accuracy.isFinite && (0...50).contains($0.accuracy)
         } ?? false
         let signalLost = !freshGPS || state.gpsQuality == .noSignal || state.weakGPS
+        let shortInstruction = String(instruction.prefix(100))
+        let roadName = String((maneuver?.streetName ?? "").prefix(60))
+        let movementBucket = progress.traveledDistance.isFinite
+            ? Int(max(0, min(400_000_000, progress.traveledDistance)) / 40) : 0
+        guard liveActivity.accepts(
+            maneuverKey: NavigationLiveActivityManager.maneuverKey(type: maneuver?.type ?? 0, roadName: roadName,
+                instruction: shortInstruction, isRerouting: state.status == .rerouting, gpsSignalLost: signalLost),
+            movementBucket: movementBucket) else { return }
         let total = progress.traveledDistance + progress.remainingDistance
         let routeProgress = total.isFinite && total > 0 && progress.traveledDistance.isFinite
             ? min(1, max(0, progress.traveledDistance / total)) : 0
         var content = NavigationActivityAttributes.ContentState(
             maneuver: maneuver?.type ?? 0,
             symbolName: maneuver?.iconName ?? (usesJourneyVoiceGuidance ? "tram.fill" : "arrow.up"),
-            instruction: String(instruction.prefix(100)),
-            roadName: String((maneuver?.streetName ?? "").prefix(60)),
+            instruction: shortInstruction,
+            roadName: roadName,
             maneuverDistance: progress.distanceToNextManeuver.isFinite && progress.distanceToNextManeuver >= 0
                 ? progress.distanceToNextManeuver : nil,
             remainingDistance: metric?.distance,
@@ -119,7 +142,7 @@ extension NavigationSession {
                 NavigationActivitySketchBuilder.make(route: $0, progress: progress,
                     location: location?.coordinate, course: location?.course)
             },
-            movementBucket: progress.traveledDistance.isFinite ? Int(max(0, min(400_000_000, progress.traveledDistance)) / 40) : 0)
+            movementBucket: movementBucket)
         if !NavigationActivityPayload.isWithinBudget(content) { content.routeSketch = nil; content.roundabout = nil }
         liveActivity.update(destinationName: destination.name, state: content, canStart: appIsForeground)
 #endif

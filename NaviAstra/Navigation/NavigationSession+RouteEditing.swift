@@ -285,7 +285,8 @@ extension NavigationSession {
             await preview(destination)
         } catch {
             guard generation == requestGeneration, RoadRoutingContext.cancellationToken?.isCancelled != true else { return }
-            state.errorMessage = "Nie udało się zoptymalizować kolejności: \(error.localizedDescription)"
+            state.errorMessage = "Nie udało się zoptymalizować kolejności: " +
+                UserFacingError.message(for: error, fallback: "Spróbuj ponownie za chwilę.")
         }
     }
 

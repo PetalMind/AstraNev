@@ -165,11 +165,13 @@ extension NavigationSession {
             state.routeOptions = []
             state.transitPlanningPhase = nil
             state.status = .error
-            state.errorMessage = error.localizedDescription
+            let message = UserFacingError.message(for: error,
+                fallback: "Nie udało się wyznaczyć trasy. Spróbuj ponownie za chwilę.")
+            state.errorMessage = message
             if state.transportMode == .car, !(error is CancellationError) {
                 RoutingDiagnostics.shared.publish(.make(routes: [], preference: state.routingPreferences.advanced.effectiveRoutePreference,
                     selected: nil, source: "preview-error", calculationSeconds: ProcessInfo.processInfo.systemUptime - calculationStarted,
-                    failure: error.localizedDescription))
+                    failure: message))
             }
         }
     }

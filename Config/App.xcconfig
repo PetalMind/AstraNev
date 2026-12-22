@@ -3,4 +3,6 @@
 DETAILED_ENVIRONMENT_TILEJSON_URL =
 // Opcjonalna własna usługa współdzielonych zgłoszeń; puste = tylko lokalne.
 ROAD_REPORTS_SERVER_URL =
+// Opcjonalny pośrednik TomTom (tools/tomtom-proxy); wtedy klucz nie trafia do aplikacji.
+TOMTOM_PROXY_URL =
 #include "Secrets.local.xcconfig"

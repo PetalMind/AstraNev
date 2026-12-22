@@ -24,6 +24,7 @@ struct AppDependencies {
         let navigationDependencies = NavigationSessionDependencies.live(
             routeEndpoint: endpoint,
             trafficAPIKey: TrafficCredential.read(),
+            trafficProxy: TrafficCredential.proxyURL(),
             transitProvider: transitProvider,
             transitDataProvider: transitDataProvider)
         let placeStore = PlaceStore()
@@ -69,6 +70,7 @@ struct AppDependencies {
 
     #if os(iOS)
     func recoverDrivingHistoryAfterLaunch() async {
+        await placeStore.waitUntilHistoryLoads()
         await DrivingLearningEngine.shared.recoverHistoricalTripsAfterLaunch(
             records: { placeStore.trips }, historyRevision: { placeStore.historyRevision })
     }

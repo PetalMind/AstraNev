@@ -309,7 +309,16 @@ struct RouteHistoryView: View {
         let visibleTrips = trips
         let groupedDays = days(for: visibleTrips)
         return List {
-            if visibleTrips.isEmpty {
+            if store.isLoadingHistory {
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Wczytywanie historii…").foregroundStyle(Color.naviTextSecondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            if visibleTrips.isEmpty, store.isLoadingHistory {
+                EmptyView()
+            } else if visibleTrips.isEmpty {
                 ContentUnavailableView(store.trips.isEmpty ? "Brak przejazdów" : "Brak pasujących przejazdów",
                     systemImage: "point.topleft.down.to.point.bottomright.curvepath",
                     description: Text(store.trips.isEmpty

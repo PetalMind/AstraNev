@@ -121,7 +121,7 @@ final class RoutingDiagnostics {
         guard recordingEnabled else { return }
         Task {
             do { try await RoutingDiagnosticsArchive.shared.save(record); archiveError = nil }
-            catch { archiveError = error.localizedDescription }
+            catch { archiveError = UserFacingError.message(for: error, fallback: "Nie udało się zapisać decyzji routingu.") }
         }
     }
 }

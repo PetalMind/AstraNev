@@ -66,6 +66,7 @@ final class NavigationState {
     var routeRevealProgress = 1.0
     var weakGPS = false
     var gpsQuality: GPSQuality = .noSignal
+    var locationAccuracyReduced = false
     var estimatedArrival: Date?
     var lastTrip: TripRecord?
     var errorMessage: String?

@@ -151,6 +151,12 @@ extension ContentView {
                 errorNotice(message)
                     .padding(.horizontal, usesFullBleedNavigationPanel ? 16 : 0)
             }
+#if os(iOS)
+            if navigationStore.state.locationAccuracyReduced, !isMapBottomSheetExpanded {
+                preciseLocationButton
+                    .padding(.horizontal, usesFullBleedNavigationPanel ? 16 : 0)
+            }
+#endif
 #if !os(iOS)
             if isNavigating && !isMapBottomSheetExpanded {
                 gpsStatusIndicator

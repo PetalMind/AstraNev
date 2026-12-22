@@ -127,6 +127,7 @@ final class NavigationStore {
     func begin() { session.begin() }
     func stop() { session.stop() }
     #if os(iOS)
+    func requestPreciseLocation() { session.requestPreciseLocation() }
     func voiceRouteEstimate(preferences: RoutingPreferences, removingWaypointID: UUID? = nil) async -> TimeInterval? {
         await session.voiceRouteEstimate(preferences: preferences, removingWaypointID: removingWaypointID)
     }

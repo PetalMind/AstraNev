@@ -44,7 +44,8 @@ final class TripPlanningService {
             }
         } catch {
             canWrite = false
-            errorMessage = "Nie udało się wczytać planowanych podróży. Zapis wstrzymany, aby zachować dane: \(error.localizedDescription)"
+            errorMessage = "Nie udało się wczytać planowanych podróży. Zapis wstrzymany, aby zachować dane. " +
+                UserFacingError.message(for: error, fallback: "Uruchom aplikację ponownie po odblokowaniu urządzenia.")
         }
     }
 
@@ -80,7 +81,8 @@ final class TripPlanningService {
             errorMessage = nil
             return true
         } catch {
-            errorMessage = "Nie udało się zapisać podróży: \(error.localizedDescription)"
+            errorMessage = "Nie udało się zapisać podróży. " +
+                UserFacingError.message(for: error, fallback: "Spróbuj ponownie.")
             return false
         }
     }
@@ -89,7 +91,9 @@ final class TripPlanningService {
         do {
             let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
             reminderMessage = granted ? nil : "Powiadomienia są wyłączone. Możesz włączyć je w ustawieniach systemu."
-        } catch { reminderMessage = error.localizedDescription }
+        } catch {
+            reminderMessage = UserFacingError.message(for: error, fallback: "Nie udało się włączyć powiadomień. Spróbuj ponownie.")
+        }
         await reschedule()
     }
 
@@ -122,7 +126,10 @@ final class TripPlanningService {
                 currentTraffic: result.measured, matched: result.matched, trafficNote: result.note)
             updated.refreshError = nil
         } catch is CancellationError { return }
-        catch { updated.refreshError = "Nie udało się odświeżyć trasy: \(error.localizedDescription)" }
+        catch {
+            updated.refreshError = "Nie udało się odświeżyć trasy: " +
+                UserFacingError.message(for: error, fallback: "Spróbuj ponownie za chwilę.")
+        }
         // A route response must not resurrect a deleted or edited plan.
         guard trips.first(where: { $0.id == id }) == original else { return }
         if save(updated) { await reschedule() }
@@ -145,6 +152,7 @@ final class TripPlanningService {
         let endpoint = URL(string: UserDefaults.standard.string(forKey: "routingServer") ?? "")
             ?? URL(string: "https://valhalla1.openstreetmap.de")!
         let session = NavigationSession(dependencies: routingDependencies ?? .live(routeEndpoint: endpoint, trafficAPIKey: TrafficCredential.read(),
+            trafficProxy: TrafficCredential.proxyURL(),
             transitProvider: TransitousRouteProvider(), transitDataProvider: TransitousTransitDataProvider()))
         session.plannedTripCalculation = true
         session.state.transportMode = trip.transportMode
@@ -261,7 +269,10 @@ final class TripPlanningService {
         repeat {
             scheduleAgain = false
             do { reminderMessage = try await scheduler.replace(trips: trips) }
-            catch { reminderMessage = "Nie udało się ustawić przypomnień: \(error.localizedDescription)" }
+            catch {
+                reminderMessage = "Nie udało się ustawić przypomnień. " +
+                    UserFacingError.message(for: error, fallback: "Sprawdź ustawienia powiadomień i spróbuj ponownie.")
+            }
         } while scheduleAgain && !Task.isCancelled
     }
 }

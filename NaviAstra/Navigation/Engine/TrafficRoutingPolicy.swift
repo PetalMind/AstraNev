@@ -17,9 +17,9 @@ nonisolated struct ConfirmedRoadClosure: Sendable {
     }
 
     func distanceAhead(on route: NavigationRoute, after start: Double, through end: Double,
-                       now: Date = .now) -> Double? {
+                       now: Date = .now, geometry cachedGeometry: RouteProgressGeometry? = nil) -> Double? {
         guard isFresh(at: now) else { return nil }
-        let routeGeometry = RouteProgressGeometry(route)
+        let routeGeometry = cachedGeometry ?? RouteProgressGeometry(route)
         guard let projection = RouteTrafficMonitor.incidentProjection(incident, geometry: routeGeometry,
                                                                        route: route, at: now) else { return nil }
         let upper = geometry.compactMap { point -> Double? in

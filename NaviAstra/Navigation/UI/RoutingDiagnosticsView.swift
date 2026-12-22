@@ -28,7 +28,10 @@ struct RoutingDiagnosticsView: View {
                 Text("Zapis zawiera warianty i współrzędne tras. Pozostaje na urządzeniu: maksymalnie 20 zapisów i 20 MB. Nie jest wysyłany do serwera.")
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Usuń zapisane decyzje", role: .destructive) {
-                    Task { do { try await RoutingDiagnosticsArchive.shared.clear() } catch { self.error = error.localizedDescription } }
+                    Task {
+                        do { try await RoutingDiagnosticsArchive.shared.clear() }
+                        catch { self.error = UserFacingError.message(for: error, fallback: "Nie udało się usunąć zapisanych decyzji.") }
+                    }
                 }
                 if let archiveError = diagnostics.archiveError { Text(archiveError).foregroundStyle(.orange) }
             }
@@ -124,7 +127,7 @@ struct RoutingDiagnosticsView: View {
                             let records = try await RoutingDiagnosticsArchive.shared.records()
                             guard !records.isEmpty else { error = "Brak zapisanych decyzji do odtworzenia."; return }
                             run { RoutingBenchmarkSuite.replay(records) }
-                        } catch { self.error = error.localizedDescription }
+                        } catch { self.error = UserFacingError.message(for: error, fallback: "Nie udało się odczytać zapisanych decyzji.") }
                     }
                 }.disabled(busy)
                 Button("Importuj decyzję JSON do odtworzenia") { importing = true }.disabled(busy)
@@ -147,7 +150,7 @@ struct RoutingDiagnosticsView: View {
         .navigationTitle("Diagnostyka routingu")
         .fileExporter(isPresented: $exporting, document: document, contentType: .json,
                       defaultFilename: "NaviAstra-routing-diagnostics") { result in
-            if case .failure(let failure) = result { error = failure.localizedDescription }
+            if case .failure(let failure) = result { error = UserFacingError.message(for: failure, fallback: "Nie udało się zapisać pliku.") }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
             do {
@@ -160,7 +163,7 @@ struct RoutingDiagnosticsView: View {
                 let record = try decoder.decode(RoutingDecisionRecord.self, from: Data(contentsOf: url))
                 guard record.isReplayable else { throw ValhallaFeatureError.message("Nieobsługiwana wersja diagnostyki.") }
                 run { RoutingBenchmarkSuite.replay([record]) }
-            } catch { self.error = error.localizedDescription }
+            } catch { self.error = UserFacingError.message(for: error, fallback: "Nie udało się odczytać pliku diagnostyki.") }
         }
     }
     private func percent(_ value: Double) -> String { "\(Int((min(1, max(0, value)) * 100).rounded()))%" }
@@ -178,6 +181,6 @@ struct RoutingDiagnosticsView: View {
             let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]; encoder.dateEncodingStrategy = .iso8601
             encoder.nonConformingFloatEncodingStrategy = .convertToString(positiveInfinity: "Infinity", negativeInfinity: "-Infinity", nan: "NaN")
             document = RoutingDiagnosticDocument(data: try encoder.encode(value)); exporting = true
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = UserFacingError.message(for: error, fallback: "Nie udało się przygotować pliku.") }
     }
 }

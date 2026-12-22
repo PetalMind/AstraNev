@@ -323,6 +323,21 @@ extension ContentView {
         }
     }
 
+#if os(iOS)
+    var preciseLocationButton: some View {
+        Button { navigationStore.requestPreciseLocation() } label: {
+            Label("Włącz dokładną lokalizację", systemImage: "location.slash")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color(naviHex: NaviAstraColorPalette.danger))
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .background(.regularMaterial, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Bez niej aplikacja nie zna pozycji potrzebnej do prowadzenia.")
+    }
+#endif
+
     @ViewBuilder
     var gpsStatusIndicator: some View {
         let fixAge = navigationStore.state.location.map { Date().timeIntervalSince($0.timestamp) } ?? .infinity

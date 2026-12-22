@@ -248,6 +248,39 @@ extension NavigationSession {
         }
     }
 
+    /// Keeps distances and the next manoeuvre moving in a tunnel, where GPS is silent.
+    /// It assumes the last confirmed speed on the confirmed route. The estimate changes only
+    /// the presentation: it never records distance, speaks, reroutes or reports an arrival.
+    func advancePredictedProgress(from location: NavigationLocation, age: TimeInterval) -> NavigationLocation? {
+        guard state.status == .navigating, state.transportMode == .car, state.deviationState == .onRoute,
+              let route = state.route, route.journey == nil,
+              let match = state.routeMatch, match.routeID == route.id, !match.isAmbiguous,
+              match.locationTimestamp == location.timestamp, match.match.confidence >= 0.5 else { return nil }
+        let geometry = routeProgressTracker.cameraGeometry(for: route)
+        guard let distance = TunnelProgressEstimator.distance(
+                  from: match.match.projection.alongRoute, speed: location.speed,
+                  age: age, routeLength: geometry.length),
+              let coordinate = geometry.coordinate(at: distance) else { return nil }
+        let next = route.maneuvers.first {
+            geometry.cumulativeDistances.indices.contains($0.shapeIndex) &&
+                geometry.cumulativeDistances[$0.shapeIndex] > distance
+        }
+        let fraction = geometry.length > 0 ? min(1, distance / geometry.length) : 0
+        let remainingTime = routeProgressTracker.estimateRoadETA(route: route, from: distance, traffic: state.traffic)
+        state.laneGuidance = next.flatMap { LaneGuidanceEngine.guidance(for: $0) }
+        state.progress = RouteProgress(
+            traveledDistance: route.distance * fraction,
+            remainingDistance: route.distance * (1 - fraction),
+            remainingTime: remainingTime.isFinite ? max(0, remainingTime) : state.progress?.remainingTime ?? 0,
+            distanceToNextManeuver: next.map { geometry.cumulativeDistances[$0.shapeIndex] - distance } ?? 0,
+            nextManeuver: next,
+            geometryProgress: state.progress?.geometryProgress ?? 0,
+            geometryRouteID: route.id)
+        return NavigationLocation(coordinate: coordinate, speed: location.speed, course: location.course,
+                                  accuracy: location.accuracy + age * 3, timestamp: location.timestamp,
+                                  speedAccuracy: location.speedAccuracy, courseAccuracy: location.courseAccuracy)
+    }
+
     func updateJourneyVoiceProgress(reuseExistingMatch: Bool = false) -> TransitNavigationProgress? {
         guard usesJourneyVoiceGuidance,
               let route = state.route, let journey = route.journey else {
@@ -354,7 +387,7 @@ extension NavigationSession {
                                            after traveledDistance: Double) -> Double? {
         if let observedAt = incident.observedAt, Date().timeIntervalSince(observedAt) > 120 { return nil }
         guard let projection = RouteTrafficMonitor.incidentProjection(
-            incident, geometry: RouteProgressGeometry(route), route: route) else { return nil }
+            incident, geometry: routeProgressTracker.cameraGeometry(for: route), route: route) else { return nil }
         return projection.alongRoute - traveledDistance
     }
 

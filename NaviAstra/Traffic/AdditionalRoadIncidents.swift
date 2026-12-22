@@ -142,8 +142,11 @@ nonisolated final class GDDKiAIncidentParser: NSObject, XMLParserDelegate {
 /// A failed optional provider never discards another provider's valid response.
 struct CombinedTrafficProvider: TrafficProvider {
     let tomTom: TomTomTrafficProvider?
-    init(apiKey: String?) {
-        tomTom = apiKey.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : TomTomTrafficProvider(apiKey: $0) }
+    init(apiKey: String?, proxy: URL? = nil) {
+        let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        // With a proxy the application never needs, reads or sends the key itself.
+        if let proxy { tomTom = TomTomTrafficProvider(apiKey: "", proxy: proxy) }
+        else { tomTom = key.isEmpty ? nil : TomTomTrafficProvider(apiKey: key) }
     }
     func snapshot(near point: Coordinate, incidentRadiusMeters: Double) async throws -> TrafficSnapshot {
         let boxes = [TrafficBoundingBox.around(point, radiusMeters: incidentRadiusMeters)]

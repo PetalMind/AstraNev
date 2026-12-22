@@ -198,6 +198,9 @@ final class NavigationSession {
             }
             self.refreshEnergyPolicy()
         }
+        locationManager.onReducedAccuracy = { [weak self] isReduced in
+            self?.state.locationAccuracyReduced = isReduced
+        }
         locationManager.onFailure = { [weak self] _ in
             guard self?.state.location == nil else { return }
             self?.state.gpsQuality = .noSignal
@@ -217,6 +220,15 @@ final class NavigationSession {
         }
         refreshEnergyPolicy()
     }
+
+#if os(iOS)
+    func requestPreciseLocation() {
+        locationManager.requestFullAccuracy { [weak self] granted in
+            guard let self, !granted, self.state.locationAccuracyReduced else { return }
+            self.state.errorMessage = "Bez dokładnej lokalizacji prowadzenie nie działa. Włącz „Dokładne położenie” w Ustawieniach systemu, w sekcji Prywatność i ochrona, Usługi lokalizacji, NaviAstra."
+        }
+    }
+#endif
 
     func setAppIsForeground(_ isForeground: Bool) {
         guard appIsForeground != isForeground else { return }
@@ -300,7 +312,8 @@ final class NavigationSession {
             return
         }
         let age = Date().timeIntervalSince(lastAcceptedFix)
-        if age > 30 {
+        let predicted = age > 5 ? advancePredictedProgress(from: location, age: age) : nil
+        if age > 30, predicted == nil {
             state.gpsQuality = .noSignal
             state.weakGPS = true
         } else if age > 5 {
@@ -311,7 +324,8 @@ final class NavigationSession {
         clearSpeedLimit()
         if state.status == .navigating || state.status == .rerouting {
             guard appIsForeground else { return }
-            state.cameraLocation = CameraPlanner.predictedLocation(from: location, elapsed: age, route: state.route)
+            state.cameraLocation = predicted
+                ?? CameraPlanner.predictedLocation(from: location, elapsed: age, route: state.route)
             updateNavigationCameraState()
         }
     }
@@ -912,7 +926,7 @@ final class NavigationSession {
         }
     }
 
-    func loadRoadData(for route: NavigationRoute, isRetry: Bool = false) {
+    func loadRoadData(for route: NavigationRoute, isRetry: Bool = false, failures: Int = 0) {
         guard usesRoadVoiceGuidance else { return }
         let roadCoordinates = route.coordinates
         guard roadCoordinates.count > 1 else { return }
@@ -965,12 +979,22 @@ final class NavigationSession {
                 guard !Task.isCancelled, generation == self.roadDataGeneration,
                       self.state.route?.id == routeID,
                       self.usesRoadVoiceGuidance else { return }
-                self.speedLimitDistanceTracker.sourcesChanged()
-                self.state.speedLimitRemainingMeters = nil
-                self.roadDataSnapshot = nil
-                self.state.roadSafetyAlerts = []
-                self.state.roadAlertRoadSegments = nil
-                self.state.roadSafetyStatus = .unavailable(error.localizedDescription)
+                // A failed retry must not discard the source that did respond earlier.
+                if self.roadDataSnapshot == nil {
+                    self.speedLimitDistanceTracker.sourcesChanged()
+                    self.state.speedLimitRemainingMeters = nil
+                    self.state.roadSafetyAlerts = []
+                    self.state.roadAlertRoadSegments = nil
+                    self.state.roadSafetyStatus = .unavailable(
+                        UserFacingError.message(for: error, fallback: "Dane o znakach i kontrolach prędkości są chwilowo niedostępne."))
+                }
+                if case RoadDataError.invalidRoute = error { return }
+                // Starting without coverage must not disable warnings for the whole journey.
+                let delay = min(300, 30 * (1 << min(failures, 4)))
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled, generation == self.roadDataGeneration,
+                      self.state.route?.id == routeID, self.usesRoadVoiceGuidance else { return }
+                self.loadRoadData(for: route, isRetry: true, failures: failures + 1)
             }
         }
     }
@@ -1092,8 +1116,13 @@ struct TripSession {
                         let measuredDistance = distance * measuredSeconds / seconds
                         movingSeconds += measuredSeconds
                         distanceMeters += measuredDistance
-                        distanceSamples.append(TripDistanceSample(startedAt: measuredStart,
-                            endedAt: location.timestamp, distanceMeters: measuredDistance))
+                        let sample = TripDistanceSample(startedAt: measuredStart,
+                            endedAt: location.timestamp, distanceMeters: measuredDistance)
+                        if let merged = distanceSamples.last?.merged(with: sample) {
+                            distanceSamples[distanceSamples.count - 1] = merged
+                        } else {
+                            distanceSamples.append(sample)
+                        }
                     } else {
                         measuredStoppedSeconds += measuredSeconds
                     }

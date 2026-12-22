@@ -535,6 +535,15 @@ enum TrafficError: LocalizedError {
 
 struct TomTomTrafficProvider: TrafficProvider {
     let apiKey: String
+    /// The own proxy adds the key on the server. Without it the app calls TomTom directly.
+    var proxy: URL? = nil
+
+    private var base: String {
+        guard let proxy else { return "https://api.tomtom.com" }
+        let address = proxy.absoluteString
+        return address.hasSuffix("/") ? String(address.dropLast()) : address
+    }
+    private var tileCredential: String { proxy == nil ? "&key=\(apiKey)" : "" }
 
     func snapshot(near point: Coordinate, incidentRadiusMeters: Double) async throws -> TrafficSnapshot {
         async let flowRequest = fetchFlow(near: point)
@@ -619,19 +628,23 @@ struct TomTomTrafficProvider: TrafficProvider {
     }
 
     func rasterFlowTileURLTemplate(style: TrafficTileStyle) -> String? {
-        "https://api.tomtom.com/maps/orbis/traffic/flow/raster/tile/{z}/{x}/{y}?apiVersion=2&key=\(apiKey)&style=\(style.rawValue)&tileSize=256"
+        "\(base)/maps/orbis/traffic/flow/raster/tile/{z}/{x}/{y}?apiVersion=2\(tileCredential)&style=\(style.rawValue)&tileSize=256"
     }
 
     func rasterIncidentTileURLTemplate(style: TrafficTileStyle) -> String? {
-        "https://api.tomtom.com/maps/orbis/traffic/incidents/raster/tile/{z}/{x}/{y}?apiVersion=2&key=\(apiKey)&style=\(style.rawValue)&tileSize=256"
+        "\(base)/maps/orbis/traffic/incidents/raster/tile/{z}/{x}/{y}?apiVersion=2\(tileCredential)&style=\(style.rawValue)&tileSize=256"
     }
 
     private func fetchFlow(near point: Coordinate) async throws -> TrafficFlow? {
-        var url = URLComponents(string: "https://api.tomtom.com/traffic/services/4/flowSegmentData/absolute/16/json")!
-        url.queryItems = [URLQueryItem(name: "key", value: apiKey),
-                          URLQueryItem(name: "point", value: "\(point.latitude),\(point.longitude)"),
-                          URLQueryItem(name: "unit", value: "kmph")]
-        let data = try await load(url.url!)
+        var url = URLComponents(string: "\(base)/traffic/services/4/flowSegmentData/absolute/16/json")!
+        url.queryItems = (proxy == nil ? [URLQueryItem(name: "key", value: apiKey)] : [])
+            + [URLQueryItem(name: "point", value: "\(point.latitude),\(point.longitude)"),
+               URLQueryItem(name: "unit", value: "kmph")]
+        return try await Self.flow(from: try await load(url.url!), near: point)
+    }
+
+    /// One refresh can bring dozens of samples; none of them should be decoded on the main actor.
+    @concurrent private static func flow(from data: Data, near point: Coordinate) async throws -> TrafficFlow? {
         let response = try JSONDecoder().decode(FlowResponse.self, from: data).flowSegmentData
         guard response.currentSpeed >= 0, response.freeFlowSpeed > 0 else { return nil }
         let coordinates = response.coordinates?.coordinate.map {
@@ -647,7 +660,7 @@ struct TomTomTrafficProvider: TrafficProvider {
     }
 
     private func fetchIncidents(in box: TrafficBoundingBox) async throws -> [TrafficIncident] {
-        var url = URLComponents(string: "https://api.tomtom.com/maps/orbis/traffic/incidents/details")!
+        var url = URLComponents(string: "\(base)/maps/orbis/traffic/incidents/details")!
         url.queryItems = [
             URLQueryItem(name: "apiVersion", value: "2"),
             URLQueryItem(name: "bbox", value: box.queryValue),
@@ -655,16 +668,20 @@ struct TomTomTrafficProvider: TrafficProvider {
         ]
         var request = URLRequest(url: url.url!)
         request.timeoutInterval = 12
-        request.setValue(apiKey, forHTTPHeaderField: "TomTom-Api-Key")
+        if proxy == nil { request.setValue(apiKey, forHTTPHeaderField: "TomTom-Api-Key") }
         request.setValue("2", forHTTPHeaderField: "TomTom-Api-Version")
         request.setValue("incidents(type,geometry(type,coordinates),properties(id,events(description,code,iconCategory),delayInSeconds,iconCategory,magnitudeOfDelay,roadNumbers,startTime,endTime,numberOfReports,lastReportTime,probabilityOfOccurrence))",
                          forHTTPHeaderField: "Attributes")
         request.setValue("pl-PL", forHTTPHeaderField: "Accept-Language")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        return try Self.decodeIncidents(try await load(request))
+        return try await Self.incidents(from: try await load(request))
     }
 
-    static func decodeIncidents(_ data: Data, observedAt: Date = .now) throws -> [TrafficIncident] {
+    @concurrent private static func incidents(from data: Data) async throws -> [TrafficIncident] {
+        try decodeIncidents(data)
+    }
+
+    nonisolated static func decodeIncidents(_ data: Data, observedAt: Date = .now) throws -> [TrafficIncident] {
         guard !data.isEmpty else { return [] }
         let features = try JSONDecoder().decode(IncidentResponse.self, from: data).incidents
         return features.compactMap { feature in
@@ -701,7 +718,7 @@ struct TomTomTrafficProvider: TrafficProvider {
         }
     }
 
-    private static func parseTimestamp(_ value: String?) -> Date? {
+    nonisolated private static func parseTimestamp(_ value: String?) -> Date? {
         guard let value else { return nil }
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -710,7 +727,7 @@ struct TomTomTrafficProvider: TrafficProvider {
         return formatter.date(from: value)
     }
 
-    private static func fallbackIncidentID(category: TrafficIncidentCategory,
+    nonisolated private static func fallbackIncidentID(category: TrafficIncidentCategory,
                                             points: [Coordinate]) -> String {
         let endpoints = [points.first!, points.last!].sorted {
             if $0.latitude != $1.latitude { return $0.latitude < $1.latitude }
@@ -735,8 +752,8 @@ struct TomTomTrafficProvider: TrafficProvider {
         try await TrafficHTTPTransport.shared.data(for: request)
     }
 
-    private struct FlowResponse: Decodable { let flowSegmentData: FlowData }
-    private struct FlowData: Decodable {
+    private nonisolated struct FlowResponse: Decodable { let flowSegmentData: FlowData }
+    private nonisolated struct FlowData: Decodable {
         let frc: String?
         let currentSpeed: Int
         let freeFlowSpeed: Int
@@ -744,16 +761,16 @@ struct TomTomTrafficProvider: TrafficProvider {
         let roadClosure: Bool?
         let coordinates: FlowCoordinates?
     }
-    private struct FlowCoordinates: Decodable { let coordinate: [FlowPoint] }
-    private struct FlowPoint: Decodable { let latitude: Double; let longitude: Double }
-    private struct IncidentResponse: Decodable { let incidents: [IncidentFeature] }
-    private struct IncidentFeature: Decodable { let geometry: IncidentGeometry; let properties: IncidentProperties }
-    private struct IncidentGeometry: Decodable {
+    private nonisolated struct FlowCoordinates: Decodable { let coordinate: [FlowPoint] }
+    private nonisolated struct FlowPoint: Decodable { let latitude: Double; let longitude: Double }
+    private nonisolated struct IncidentResponse: Decodable { let incidents: [IncidentFeature] }
+    private nonisolated struct IncidentFeature: Decodable { let geometry: IncidentGeometry; let properties: IncidentProperties }
+    private nonisolated struct IncidentGeometry: Decodable {
         let type: String
         let coordinates: JSONCoordinates
         var points: [Coordinate] { coordinates.values.points }
     }
-    private struct IncidentProperties: Decodable {
+    private nonisolated struct IncidentProperties: Decodable {
         let id: String?
         let events: [IncidentEvent]?
         let delayInSeconds: Int?
@@ -788,7 +805,7 @@ struct TomTomTrafficProvider: TrafficProvider {
                 ?? (try? container.decode(Int.self, forKey: .magnitudeOfDelay)).map(String.init)
         }
     }
-    private struct IncidentEvent: Decodable {
+    private nonisolated struct IncidentEvent: Decodable {
         let description: String?
         let code: Int?
         let iconCategory: String?
@@ -802,10 +819,10 @@ struct TomTomTrafficProvider: TrafficProvider {
                 ?? (try? container.decode(Int.self, forKey: .iconCategory)).map(String.init)
         }
     }
-    private struct JSONCoordinates: Decodable {
+    private nonisolated struct JSONCoordinates: Decodable {
         let values: Value
         init(from decoder: Decoder) throws { values = try Value(from: decoder) }
-        indirect enum Value: Decodable {
+        nonisolated indirect enum Value: Decodable {
             case number(Double), array([Value])
             init(from decoder: Decoder) throws {
                 let container = try decoder.singleValueContainer()
@@ -835,4 +852,14 @@ enum TrafficCredential {
         guard !key.isEmpty, !key.contains("$(") else { return nil }
         return key
     }
+
+    /// Optional address of the proxy from `tools/tomtom-proxy`. Plain HTTP is never accepted.
+    static func proxyURL() -> URL? {
+        guard let value = Bundle.main.object(forInfoDictionaryKey: "TomTomProxyURL") as? String,
+              let url = URL(string: value.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.scheme == "https", url.host != nil else { return nil }
+        return url
+    }
+
+    static var isConfigured: Bool { read() != nil || proxyURL() != nil }
 }

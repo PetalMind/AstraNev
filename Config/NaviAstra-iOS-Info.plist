@@ -13,6 +13,13 @@
 	<string>$(DETAILED_ENVIRONMENT_TILEJSON_URL)</string>
 	<key>TomTomAPIKey</key>
 	<string>$(TOMTOM_API_KEY)</string>
+	<key>TomTomProxyURL</key>
+	<string>$(TOMTOM_PROXY_URL)</string>
+	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
+	<dict>
+		<key>Navigation</key>
+		<string>Dokładna pozycja jest potrzebna, aby prowadzić po trasie i zapowiadać manewry we właściwym miejscu.</string>
+	</dict>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>

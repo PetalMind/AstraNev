@@ -10,11 +10,11 @@ struct NavigationSessionDependencies {
     let trafficProviderFactory: TrafficProviderFactory
     let voiceGuidance: VoiceGuidanceEngine
 
-    static func live(routeEndpoint: URL, trafficAPIKey: String?,
+    static func live(routeEndpoint: URL, trafficAPIKey: String?, trafficProxy: URL? = nil,
                      transitProvider: TransitRouteProvider? = nil,
                      transitDataProvider: TransitDataProviding? = nil) -> NavigationSessionDependencies {
         let normalizedKey = trafficAPIKey?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trafficProvider = CombinedTrafficProvider(apiKey: normalizedKey)
+        let trafficProvider = CombinedTrafficProvider(apiKey: normalizedKey, proxy: trafficProxy)
         let routing = NavigationRoutingDependencies.live(routeEndpoint: routeEndpoint,
                                                           transitProvider: transitProvider)
         return NavigationSessionDependencies(

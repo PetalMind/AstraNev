@@ -6,6 +6,7 @@ No account/device identifiers, cookies or free-form user text are collected.
 import datetime as dt
 import contextlib
 import http.server
+import ipaddress
 import json
 import math
 import os
@@ -19,6 +20,32 @@ KINDS = {"police", "accident", "hazard", "jam", "roadworks"}
 LOCK = threading.Lock()
 RATE = {}
 DB_PATH = os.environ.get("ROAD_REPORTS_DB", "road-reports.sqlite3")
+# Addresses or CIDR ranges of the operator's own reverse proxy, comma separated.
+# A malformed value stops the start instead of silently trusting everybody.
+TRUSTED_PROXIES = [ipaddress.ip_network(item.strip()) for item in
+                   os.environ.get("ROAD_REPORTS_TRUSTED_PROXIES", "").split(",") if item.strip()]
+
+
+def client_address(peer, forwarded, trusted):
+    """Address to count requests by. X-Forwarded-For matters only behind a trusted
+    proxy, read from the right: entries further left are supplied by the caller."""
+    def is_trusted(value):
+        try:
+            address = ipaddress.ip_address(value)
+        except ValueError:
+            return False
+        return any(address in network for network in trusted)
+
+    if not is_trusted(peer):
+        return peer
+    for value in reversed([item.strip() for item in forwarded.split(",") if item.strip()]):
+        if is_trusted(value):
+            continue
+        try:
+            return str(ipaddress.ip_address(value))
+        except ValueError:
+            return peer
+    return peer
 
 
 @contextlib.contextmanager
@@ -70,8 +97,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def rate_allowed(self, maximum):
-        # In-memory only; trust the socket peer, never a caller's forwarded header.
-        key = (self.client_address[0], self.command)
+        # In-memory only; a forwarded header counts only from the configured proxy.
+        forwarded = ",".join(self.headers.get_all("X-Forwarded-For") or [])
+        key = (client_address(self.client_address[0], forwarded, TRUSTED_PROXIES), self.command)
         now = time.monotonic()
         with LOCK:
             for item in list(RATE):

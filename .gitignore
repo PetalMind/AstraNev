@@ -1,3 +1,7 @@
 /Config/Secrets.local.xcconfig
 /build/camera-qa/
 /output/AppStore/
+xcuserdata/
+.DS_Store
+DerivedData/
+__pycache__/

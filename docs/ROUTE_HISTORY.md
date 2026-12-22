@@ -79,3 +79,9 @@ W weryfikacji z 29 października 2026 sprawdzenie składni dla celu iOS przeszł
 30 października 2026 poprawione odtwarzanie przeszło kontrolę składni dla iOS oraz kontrolę typów nowych plików `TripPlaybackTimeline`, `TripHistoryPlaybackView` i `TripHistorySpeedChart` z prawdziwymi bibliotekami SwiftUI, MapKit i Charts z SDK iOS 27.1, bez błędów i ostrzeżeń. Kontrola używała kopii kodu produkcyjnego oraz uproszczonych zależności otoczenia aplikacji; nie stanowi pełnego buildu ani weryfikacji gestów i wyglądu na urządzeniu. Pomocnicza kontrola modelu objęła zachowanie pozycji na granicach i w lukach, brak nieaktualnej prędkości oraz nieprawidłowe i powtórzone pomiary. Nie dodano nowych testów jednostkowych do projektu.
 
 Pełne archiwum `trips.json` nadal jest zapisywane synchronicznie. Osobny checkpoint ogranicza koszt regularnego zapisu aktywnej podróży, ale duża historia może nadal powodować opóźnienie przy zatwierdzaniu zmian archiwum. Agregacja mapy aktywności działa poza głównym aktorem, a obliczenia okresów paliwa korzystają z pamięci podręcznej unieważnianej rewizją historii.
+
+## Wczytywanie i rozmiar archiwum od iOS 1.1.188
+
+Aplikacja wczytuje `trips.json` w tle, a widok pokazuje wtedy „Wczytywanie historii…”. Przejazd rozpoczęty w tym czasie jest zapisywany roboczo i dołączany po wczytaniu. Inne użycia `LocalDataStore` nadal czytają dane od razu.
+
+Stykające się przedziały `distanceSamples` są łączone w odcinki do 30 sekund. Suma dystansu się nie zmienia, a postoje i luki GPS nie są zasypywane. Podział dystansu przy tankowaniu w środku przejazdu ma przez to dokładność do 30 sekund. Starsze wpisy są łączone przy kolejnym zapisie historii.

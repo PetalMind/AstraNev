@@ -52,7 +52,8 @@ extension NavigationSession {
                   laterGeneration == laterTransitRequestGeneration,
                   state.destination?.id == expectedDestinationID,
                   state.route?.id == expectedRouteID else { return }
-            state.errorMessage = error.localizedDescription
+            state.errorMessage = UserFacingError.message(for: error,
+                fallback: "Nie udało się pobrać późniejszych połączeń. Spróbuj ponownie za chwilę.")
             state.laterTransitRoutes = []
             state.didSearchLaterTransitRoutes = true
         }

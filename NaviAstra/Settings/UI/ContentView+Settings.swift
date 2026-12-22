@@ -103,7 +103,7 @@ extension ContentView {
             }
             Section("Usługi nawigacyjne") {
                 settingsCategory("Ruch drogowy",
-                                 subtitle: TrafficCredential.read() != nil ? "TomTom, GDDKiA i zgłoszenia" : "GDDKiA i zgłoszenia · bez pomiaru TomTom",
+                                 subtitle: TrafficCredential.isConfigured ? "TomTom, GDDKiA i zgłoszenia" : "GDDKiA i zgłoszenia · bez pomiaru TomTom",
                                  icon: "car.side.fill") {
                     settingsPage("Ruch drogowy") { settingsTrafficSection }
                 }

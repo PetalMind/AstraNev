@@ -192,3 +192,7 @@ Karta najpierw pokazuje czas i dystans dojścia oraz szacowaną godzinę dotarci
 Dojście jest wyznaczane przez skonfigurowanego dostawcę routingu z aktualnej pozycji GPS. Karta odświeża oszacowanie trasy co 30 sekund i pozycję co 10 sekund. Przy braku GPS, błędzie lub braku trasy pokazuje stan dostępności. Prowadzenie do auta jest niedostępne w trakcie innej nawigacji. Edycja otwiera pełną kartę. Przy dużym tekście dostępności karta od razu korzysta z pełnej wysokości, a treść można przewijać.
 
 Koniec parkowania jest informacją w karcie, bez powiadomienia systemowego. Po upływie terminu karta pokazuje „Czas parkowania minął” wraz z pełną datą i godziną. Błąd zapisu szczegółów pozostawia formularz otwarty.
+
+## Ochrona zapisanych danych od iOS 1.1.188
+
+Jeśli `places.json`, `searches.json` lub zapis zaparkowanego auta nie daje się odczytać, aplikacja najpierw kopiuje oryginał do pliku `…-recovery-….json` w tym samym katalogu, a potem odzyskuje poprawne wpisy. Gdy kopii nie można zrobić, zapis tych danych jest wstrzymany, aby nie nadpisać oryginału, a ekran pokazuje polski komunikat.

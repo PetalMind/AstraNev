@@ -23,7 +23,7 @@ struct LocationFilter {
     }
 }
 
-extension TransportMode {
+nonisolated extension TransportMode {
     var maximumPlausibleSpeed: Double {
         switch self {
         case .walking: 10

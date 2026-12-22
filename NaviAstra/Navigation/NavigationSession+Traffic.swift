@@ -60,7 +60,8 @@ extension NavigationSession {
             } catch {
                 guard generation == trafficGeneration else { return }
                 publishTrafficSnapshot()
-                state.trafficStatus = .unavailable(error.localizedDescription)
+                state.trafficStatus = .unavailable(UserFacingError.message(for: error,
+                    fallback: "Dane o ruchu są chwilowo niedostępne."))
             }
         }
     }
@@ -160,7 +161,8 @@ extension NavigationSession {
             if trafficError == nil || !flowSamples.isEmpty {
                 self.state.trafficStatus = .available
             } else if let trafficError {
-                self.state.trafficStatus = .unavailable(trafficError.localizedDescription)
+                self.state.trafficStatus = .unavailable(UserFacingError.message(for: trafficError,
+                    fallback: "Dane o ruchu są chwilowo niedostępne."))
             }
             if let published = self.state.traffic {
                 let closureAhead = self.confirmedClosureAhead(in: published, on: route,
@@ -209,9 +211,11 @@ extension NavigationSession {
             return
         }
         var incidentsByID: [String: TrafficIncident] = [:]
-        let matchedLocal = state.route.map { route in
-            RouteTrafficMonitor.matching(local, to: route, from: 0, through: RouteProgressGeometry(route).length,
-                                         routeGeometry: RouteProgressGeometry(route))
+        let matchedLocal = state.route.map { route -> [TrafficIncident] in
+            guard !local.isEmpty else { return [] }
+            let geometry = routeProgressTracker.cameraGeometry(for: route)
+            return RouteTrafficMonitor.matching(local, to: route, from: 0, through: geometry.length,
+                                                routeGeometry: geometry)
         } ?? []
         for incident in ((nearby?.incidents ?? []) + local + (routeDataIsFresh ? routeTrafficIncidents : []) + matchedLocal)
             where incident.isActive(at: now) && (!incident.sources.contains(.local) || local.contains(where: { $0.id == incident.id })) {
@@ -224,7 +228,7 @@ extension NavigationSession {
         if let route = state.route, let flow = nearby?.flow,
            Date().timeIntervalSince(flow.updatedAt) <= 180,
            let location = state.location?.coordinate {
-            let geometry = RouteProgressGeometry(route)
+            let geometry = routeProgressTracker.cameraGeometry(for: route)
             if let projection = geometry.project(location), projection.distanceFromRoute <= 30 {
                 let distance = projection.alongRoute
                 let query = RouteTrafficFlowQuery(distanceAlongRoute: distance, coordinate: projection.coordinate)
@@ -555,7 +559,7 @@ nonisolated enum RoadRouteETA {
         let geometry = prepared.geometry
         let end = geometry.length
         if let traffic, ConfirmedRoadClosure.evidence(in: traffic, route: route).contains(where: {
-            $0.distanceAhead(on: route, after: start, through: end) != nil
+            $0.distanceAhead(on: route, after: start, through: end, geometry: geometry) != nil
         }) { return .infinity }
         var time = drivingTime(route, prepared: prepared, from: start, through: end) * paceMultiplier
         var flowIntervals: [(Double, Double)] = []

@@ -174,9 +174,9 @@ Klucz nie jest śledzony w źródłach, ale **jest częścią gotowej aplikacji 
 
 Zapytania przepływu wysyłają współrzędne bieżącej pozycji albo punktów geometrii trasy. Zapytania o zdarzenia wysyłają prostokąty wokół pozycji lub korytarza. Żądania kafli wskazują oglądany obszar przez `z/x/y`. Wysyłamy też klucz; dla zdarzeń znajduje się w nagłówku, dla przepływu i kafli w URL.
 
-Adapter nie wysyła nazwy celu, nazw zapisanych planów, ulubionych ani całego pliku historii GPS. Punkty i obszary zapytań mogą jednak ujawniać położenie oraz fragmenty planowanej drogi. Połączenia idą bezpośrednio z urządzenia do TomTom; w tej integracji nie ma własnego serwera pośredniczącego.
+Adapter nie wysyła nazwy celu, nazw zapisanych planów, ulubionych ani całego pliku historii GPS. Punkty i obszary zapytań mogą jednak ujawniać położenie oraz fragmenty planowanej drogi. Połączenia idą bezpośrednio z urządzenia do TomTom; chyba że skonfigurowano [własnego pośrednika](../tools/tomtom-proxy/README.md) (`TOMTOM_PROXY_URL`). Wtedy aplikacja łączy się tylko z nim i nie wysyła klucza.
 
-Na liczbę żądań składają się: kafle mapy, pobliskie odczyty, wiele próbek i obszarów korytarza, osobne pomiary każdego porównywanego wariantu oraz odświeżenia zapisanych planów. Podane budżety nie są taryfą ani limitem konta. Kod nie odczytuje salda, wykorzystania pakietu lub cennika TomTom. Nie zawiera też osobnej obsługi ponawiania z opóźnieniem dla HTTP 429; odpowiedź jest traktowana jako błąd HTTP. Faktyczne uprawnienia, limity i koszty zależą od konta oraz jego umowy i nie zostały ustalone w tym przeglądzie.
+Na liczbę żądań składają się: kafle mapy, pobliskie odczyty, wiele próbek i obszarów korytarza, osobne pomiary każdego porównywanego wariantu oraz odświeżenia zapisanych planów. Podane budżety nie są taryfą ani limitem konta. Kod nie odczytuje salda, wykorzystania pakietu lub cennika TomTom. Po HTTP 429 lub 503 wspólny transport wstrzymuje wszystkie zapytania JSON na czas z `Retry-After`, co najmniej na 60 s. Faktyczne uprawnienia, limity i koszty zależą od konta oraz jego umowy i nie zostały ustalone w tym przeglądzie.
 
 ## 9. Gdzie znajduje się implementacja
 

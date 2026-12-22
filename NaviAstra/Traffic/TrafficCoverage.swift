@@ -67,7 +67,8 @@ nonisolated struct RouteReliability: Codable, Sendable {
         let coverage = TrafficCoverage.measure(route: route, from: start, through: end, traffic: traffic, now: now, geometry: geometry)
         let closed = traffic.map { snapshot in
             ConfirmedRoadClosure.evidence(in: snapshot, route: route, now: now).contains {
-                $0.distanceAhead(on: route, after: start, through: end ?? geometry.length, now: now) != nil
+                $0.distanceAhead(on: route, after: start, through: end ?? geometry.length, now: now,
+                                 geometry: geometry) != nil
             }
         } ?? false
         let fraction = coverage.corridorFraction

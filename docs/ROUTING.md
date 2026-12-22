@@ -164,3 +164,10 @@ Wyników nie należy interpretować jako gwarancji najkrótszej drogi, dostępno
 Klient odrzuca współrzędne polyline6 poza Ziemią, ujemne lub wychodzące poza geometrię indeksy manewrów oraz niepołączone granice kolejnych etapów. Nie rysuje wymyślonego odcinka po pominięciu pierwszego punktu niepasującej geometrii. Macierze nie przyjmują ujemnych czasów lub dystansów. Optymalizacja wymaga pełnej permutacji punktów oraz zachowania początku i celu na krańcach listy.
 
 Język instrukcji `pl-PL` jest przekazywany w polu głównego żądania zgodnie z aktualnym API Valhalli. Awaria dodatkowej macierzy do oceny objazdu nie usuwa znalezionych miejsc ani wcześniej obliczonych czasów dojazdu. Przy timeoutcie routera automatyczny fallback offline uruchamia się tylko wtedy, gdy urządzenie ma aktywną paczkę; bez niej użytkownik otrzymuje polski komunikat o połączeniu z serwerem, zamiast mylącego polecenia pobrania paczki.
+
+## Przeliczanie i brak GPS od iOS 1.1.188
+
+- Po zjechaniu z trasy aplikacja wysyła tylko główne zapytanie `/route` (z alternatywami). Przy preferencji spersonalizowanej może dodać jedno zapytanie o znaną drogę, z limitem 2 s. Pełny zestaw do dwóch dodatkowych zapytań i 6 s dotyczy podglądu.
+- Odpowiedzi Valhalli są dekodowane poza głównym aktorem.
+- W tunelu samochodowe prowadzenie przesuwa pozycję, pozostały dystans, czas i następny manewr według ostatniej potwierdzonej prędkości, najwyżej przez 90 s i nie bliżej niż 100 m od celu. To szacunek: nie zapisuje dystansu, nie zapowiada manewrów głosem, nie przelicza trasy i nie zgłasza dotarcia.
+- Gdy użytkownik wyłączył dokładne położenie, mapa pokazuje przycisk „Włącz dokładną lokalizację”. Zgoda systemu obowiązuje do zamknięcia aplikacji; trwałą zmianę robi się w Ustawieniach.

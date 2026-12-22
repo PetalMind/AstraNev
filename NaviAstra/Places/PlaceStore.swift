@@ -14,6 +14,7 @@ final class PlaceStore {
 
     var places: [SavedPlace] { repository.places }
     var trips: [TripRecord] { repository.trips }
+    var isLoadingHistory: Bool { repository.isLoadingHistory }
     var historyRevision: UInt64 { repository.historyRevision }
     var searches: [SearchHistoryEntry] { repository.searches }
     var parkedCar: ParkedCar? { repository.parkedCar }
@@ -27,7 +28,7 @@ final class PlaceStore {
     var nearbyRequest: NearbySearchRequest?
 
     init() {
-        self.repository = LocalDataStore()
+        self.repository = LocalDataStore(loadsHistoryInBackground: true)
     }
 
     init(repository: LocalDataStore) {
@@ -93,6 +94,10 @@ final class PlaceStore {
     @discardableResult
     func saveActiveTrip(_ trip: TripRecord) -> Bool {
         repository.saveActiveTrip(trip)
+    }
+
+    func waitUntilHistoryLoads() async {
+        await repository.waitUntilHistoryLoads()
     }
 
     func retryPendingHistoryWrites() {

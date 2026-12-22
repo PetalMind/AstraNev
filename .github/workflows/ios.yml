@@ -1,0 +1,66 @@
+name: iOS
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tools:
+    name: Konfiguracja i serwery pomocnicze
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Testy serwerów
+        run: python3 tools/test_servers.py
+      - name: Pliki plist
+        run: |
+          python3 - <<'PY'
+          import pathlib, plistlib
+          for path in [*pathlib.Path("Config").glob("*.plist"), pathlib.Path("NaviAstra/PrivacyInfo.xcprivacy")]:
+              plistlib.loads(path.read_bytes())
+          PY
+      - name: Brak lokalnych sekretów w repozytorium
+        run: test -z "$(git ls-files Config/Secrets.local.xcconfig)"
+
+  build:
+    name: Kompilacja iOS
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Konfiguracja bez kluczy
+        run: cp Config/Secrets.example.xcconfig Config/Secrets.local.xcconfig
+      - name: Wersja Xcode
+        run: xcodebuild -version && xcodebuild -showsdks
+      - uses: actions/cache@v4
+        with:
+          path: ~/SourcePackages
+          key: spm-${{ hashFiles('NaviAstra.xcodeproj/project.pbxproj') }}
+      - name: Pakiety
+        env:
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: http.version
+          GIT_CONFIG_VALUE_0: HTTP/1.1
+        run: |
+          xcodebuild -resolvePackageDependencies -project NaviAstra.xcodeproj -scheme NaviAstra \
+            -scmProvider system -clonedSourcePackagesDirPath ~/SourcePackages
+      - name: Aplikacja i widżety
+        run: |
+          set -o pipefail
+          xcodebuild build -project NaviAstra.xcodeproj -scheme NaviAstra \
+            -destination 'generic/platform=iOS' -configuration Debug \
+            -clonedSourcePackagesDirPath ~/SourcePackages -derivedDataPath build/ci \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log | grep -E "error:|warning: .*(actor|Sendable|isolat)|BUILD " || true
+          grep -q "BUILD SUCCEEDED" build.log
+      - name: Błędy kompilacji
+        if: failure()
+        run: grep -E "error:" build.log | sort -u | head -100

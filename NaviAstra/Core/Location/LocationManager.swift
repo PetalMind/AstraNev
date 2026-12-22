@@ -8,6 +8,8 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
     var onHeading: ((CLHeading) -> Void)?
     var onAuthorization: ((CLAuthorizationStatus) -> Void)?
     var onFailure: ((Error) -> Void)?
+    /// `true` when the user shares only an approximate area, which cannot guide a journey.
+    var onReducedAccuracy: ((Bool) -> Void)?
     private var locationWaiters: [UUID: CheckedContinuation<CLLocation?, Never>] = [:]
     private var appliedPolicy: LocationPolicy?
     private var appIsForeground = true
@@ -197,7 +199,8 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let location = locations.last else { return }
         Task { @MainActor [weak self] in
-            self?.onLocation?(location)
+            // The system may deliver several fixes at once after a pause; each belongs to the trace.
+            for item in locations { self?.onLocation?(item) }
             if location.horizontalAccuracy >= 0, location.horizontalAccuracy <= 70,
                abs(location.timestamp.timeIntervalSinceNow) <= 15 {
                 self?.completeLocationWaiters(with: location)
@@ -211,12 +214,27 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let status = manager.authorizationStatus
+        let isReduced = manager.accuracyAuthorization == .reducedAccuracy
         Task { @MainActor [weak self] in
+            self?.onReducedAccuracy?(isReduced && (status == .authorizedWhenInUse || status == .authorizedAlways))
             self?.applyBackgroundLocationSettings(status)
             self?.onAuthorization?(status)
             self?.reapplyCurrentPolicy()
         }
     }
+
+#if os(iOS)
+    /// Precise location is granted for this launch only; a permanent change needs Settings.
+    func requestFullAccuracy(completion: @escaping @MainActor (Bool) -> Void) {
+        guard canUseLocationServices else { prepareAuthorization(); completion(false); return }
+        guard manager.accuracyAuthorization == .reducedAccuracy else { completion(true); return }
+        manager.requestTemporaryFullAccuracyAuthorization(withPurposeKey: "Navigation") { @Sendable [weak self] _ in
+            Task { @MainActor in
+                completion(self?.manager.accuracyAuthorization == .fullAccuracy)
+            }
+        }
+    }
+#endif
 
     private func reapplyCurrentPolicy() {
         guard let appliedPolicy else { return }

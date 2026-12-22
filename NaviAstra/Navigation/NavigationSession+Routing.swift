@@ -23,7 +23,9 @@ extension NavigationSession {
         roadRerouteCancellationToken = token
         await RoadRoutingContext.$cancellationToken.withValue(token) {
             await RoadRoutingContext.$heading.withValue(routingHeading(from: origin)) {
-                await performReroute(from: origin)
+                await RoadRoutingContext.$isRerouting.withValue(true) {
+                    await performReroute(from: origin)
+                }
             }
         }
         if roadRerouteCancellationToken === token { roadRerouteCancellationToken = nil }
@@ -78,7 +80,8 @@ extension NavigationSession {
             state.status = .navigating
             updateNavigationCameraState()
             if error is CancellationError { return }
-            state.errorMessage = "Nie udało się przeliczyć trasy: \(error.localizedDescription)"
+            state.errorMessage = "Nie udało się przeliczyć trasy: " +
+                UserFacingError.message(for: error, fallback: "Spróbuj ponownie za chwilę.")
         }
     }
 
@@ -570,7 +573,7 @@ extension NavigationSession {
                         self.updateNavigationCameraState()
                         let detail = (error is RoadExclusionConflict || error is ValhallaServerError ||
                             error is ValhallaFeatureError || error is EVPlanningError)
-                            ? error.localizedDescription : "Spróbuję ponownie za chwilę."
+                            ? UserFacingError.message(for: error, fallback: "Spróbuję ponownie za chwilę.") : "Spróbuję ponownie za chwilę."
                         self.state.errorMessage = "Nie udało się ominąć zgłoszonego zamknięcia: \(detail)"
                         self.rerouteController.scheduleClosureRetry(closureRequestID, after: 60)
                     }
@@ -587,9 +590,11 @@ extension NavigationSession {
         for closure in ConfirmedRoadClosure.evidence(in: snapshot, route: route) {
             knownRoadClosures[closure.id] = closure
         }
+        guard !knownRoadClosures.isEmpty else { return nil }
+        let routeGeometry = routeProgressTracker.cameraGeometry(for: route)
         return knownRoadClosures.values.compactMap { closure -> (ConfirmedRoadClosure, Double)? in
             guard let distance = closure.distanceAhead(on: route, after: traveledDistance,
-                                                       through: lookAheadEnd) else { return nil }
+                                                       through: lookAheadEnd, geometry: routeGeometry) else { return nil }
             return (closure, distance)
         }.min { $0.1 < $1.1 }?.0
     }

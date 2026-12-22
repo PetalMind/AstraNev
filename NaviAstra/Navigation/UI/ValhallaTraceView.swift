@@ -218,7 +218,7 @@ struct ValhallaTraceView: View {
     }
 }
 
-extension TripRecord {
+@MainActor extension TripRecord {
     var valhallaTraceSegments: [[Coordinate]] {
         var parts: [[Coordinate]] = []
         for point in trace {

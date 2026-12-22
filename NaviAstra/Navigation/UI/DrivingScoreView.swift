@@ -274,7 +274,7 @@ private extension View {
     }
 }
 
-private extension DrivingScore {
+@MainActor private extension DrivingScore {
     var displayColor: Color {
         switch score {
         case 80...: Color(naviHex: NaviAstraColorPalette.success)

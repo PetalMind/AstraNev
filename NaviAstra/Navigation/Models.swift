@@ -32,7 +32,7 @@ struct WalkingRouteCost: Sendable {
     let coordinates: [Coordinate]?
 }
 
-struct Destination: Identifiable, Codable, Equatable, Sendable {
+nonisolated struct Destination: Identifiable, Codable, Equatable, Sendable {
     var id = UUID()
     var name: String
     var coordinate: Coordinate
@@ -71,7 +71,7 @@ struct RoutePlan: Equatable, Sendable {
     var destination: RoutePoint
 }
 
-struct POIMetadata: Codable, Equatable, Sendable {
+nonisolated struct POIMetadata: Codable, Equatable, Sendable {
     var provider: PlaceProvider
     var osmID: String?
     var category: String?
@@ -137,7 +137,7 @@ struct EVChargingStop: Identifiable, Sendable {
     var navigationTarget: POINavigationTarget? = nil
 }
 
-enum TransportMode: String, Codable, CaseIterable, Identifiable, Sendable {
+nonisolated enum TransportMode: String, Codable, CaseIterable, Identifiable, Sendable {
     case car, walking, bicycle, transit
 
     static var configuredDefault: Self {
@@ -308,6 +308,7 @@ nonisolated enum RoadRoutingContext {
     @TaskLocal static var allowsPersonalization = true
     @TaskLocal static var publishesAssessments = true
     @TaskLocal static var personalRoutingHints = false
+    @TaskLocal static var isRerouting = false
     @TaskLocal static var closurePolygons: [[[Double]]] = []
     @TaskLocal static var congestionAvoidancePolygons: [[[Double]]] = []
     // Local validation always uses the full set, even when a retry sends fewer rings.

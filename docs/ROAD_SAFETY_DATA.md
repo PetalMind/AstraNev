@@ -31,6 +31,12 @@ Pobieranie CANARD dotyczy jedynie obszaru Polski i punktów kontroli.
 Gdy jedno źródło zawiedzie, aplikacja zachowuje wyniki drugiego i pokazuje stan
 częściowej dostępności z nazwą brakującego źródła. Mapa i aktywna trasa ponawiają próbę
 po 60 sekundach. Zmiana trasy lub widoku unieważnia poprzednie zadanie.
+Gdy zawiodą oba źródła, aktywna trasa ponawia próbę po 30 s, a odstęp rośnie do 5 minut.
+Wcześniej odebrane dane pozostają wtedy w użyciu.
+
+Zapytanie Overpass obejmuje korytarz 120 m wokół trasy. Kształt trasy jest upraszczany
+z tolerancją od 25 do 90 m, zamiast pomijania co któregoś punktu, które ścinało zakręty.
+Odpowiedź jest dekodowana i dopasowywana poza głównym aktorem (`OverpassRoadParser`).
 Wygasły zbiór CANARD nie jest przedstawiany jako aktualnie dostępny.
 
 Urządzenia obu źródeł są łączone przestrzennie. Dla wspólnego urządzenia zachowywane

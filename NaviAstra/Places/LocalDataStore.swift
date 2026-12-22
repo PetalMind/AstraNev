@@ -100,11 +100,11 @@ struct SavedPlace: Identifiable, Codable {
     }
 }
 
-enum TripTerminationReason: String, Codable, Sendable {
+nonisolated enum TripTerminationReason: String, Codable, Sendable {
     case completed, userStopped, replaced, interruptedRecovered
 }
 
-enum TripTraceUnavailableReason: String, Codable, Sendable {
+nonisolated enum TripTraceUnavailableReason: String, Codable, Sendable {
     case legacyRecord, retention, noReliableLocations
 }
 
@@ -113,9 +113,31 @@ nonisolated struct TripDistanceSample: Codable, Sendable {
     let startedAt: Date
     let endedAt: Date
     let distanceMeters: Double
+
+    /// Consumers reject longer intervals, so merging must never exceed this limit.
+    static let maximumDuration: TimeInterval = 30
+
+    /// Joins measurements that touch each other. A stop or a GPS gap always stays a gap.
+    func merged(with next: Self) -> Self? {
+        guard next.startedAt == endedAt, next.endedAt > startedAt else { return nil }
+        let seconds = next.endedAt.timeIntervalSince(startedAt)
+        let distance = distanceMeters + next.distanceMeters
+        guard seconds <= Self.maximumDuration, distance <= max(30, seconds * 60) else { return nil }
+        return Self(startedAt: startedAt, endedAt: next.endedAt, distanceMeters: distance)
+    }
+
+    /// Fuel periods need interval totals, not one record for every GPS fix.
+    static func compacted(_ samples: [Self]) -> [Self] {
+        var result: [Self] = []
+        for sample in samples {
+            if let merged = result.last?.merged(with: sample) { result[result.count - 1] = merged }
+            else { result.append(sample) }
+        }
+        return result
+    }
 }
 
-struct TripRecord: Identifiable, Codable {
+nonisolated struct TripRecord: Identifiable, Codable {
     var vehicleID: UUID? = nil
     var id = UUID()
     var destination: Destination
@@ -301,6 +323,50 @@ struct ParkedCar: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
+/// Result of reading `trips.json`. Damaged archives are copied before any repaired write.
+private nonisolated struct TripHistoryArchive: Sendable {
+    var trips: [TripRecord] = []
+    var isWritable = true
+    var notice: String?
+
+    private enum Failure: Error { case noReadableRecords }
+
+    static func load(from directory: URL) -> Self {
+        let url = directory.appendingPathComponent("trips.json")
+        guard FileManager.default.fileExists(atPath: url.path) else { return Self() }
+        do {
+            return Self(trips: try JSONDecoder().decode([TripRecord].self, from: Data(contentsOf: url)))
+        } catch {
+            NSLog("[LocalDataStore] %@", String(describing: error))
+        }
+        do {
+            // Preserve the exact source before allowing any repaired writes.
+            let original = try Data(contentsOf: url)
+            let initialBackup = directory.appendingPathComponent("trips-recovery-original.json")
+            if (try? Data(contentsOf: initialBackup)) != original {
+                let backup = FileManager.default.fileExists(atPath: initialBackup.path)
+                    ? directory.appendingPathComponent("trips-recovery-\(UUID().uuidString).json") : initialBackup
+                try original.write(to: backup, options: .atomic)
+            }
+            let elements = try JSONSerialization.jsonObject(with: original) as? [Any] ?? []
+            var recovered: [TripRecord] = []
+            var identifiers: Set<UUID> = []
+            for element in elements {
+                guard JSONSerialization.isValidJSONObject(element),
+                      let data = try? JSONSerialization.data(withJSONObject: element),
+                      let trip = try? JSONDecoder().decode(TripRecord.self, from: data),
+                      identifiers.insert(trip.id).inserted else { continue }
+                recovered.append(trip)
+            }
+            guard !recovered.isEmpty else { throw Failure.noReadableRecords }
+            return Self(trips: recovered, notice: "Odzyskano poprawne wpisy historii. Część wpisów jest nieczytelna; oryginalny plik zachowano w kopii odzyskiwania.")
+        } catch {
+            NSLog("[LocalDataStore] %@", String(describing: error))
+            return Self(isWritable: false, notice: "Nie udało się wczytać historii. Oryginalny plik pozostawiono bez zmian; nowe przejazdy są zabezpieczane osobno.")
+        }
+    }
+}
+
 @MainActor @Observable
 final class LocalDataStore {
     private(set) var places: [SavedPlace] = []
@@ -320,22 +386,117 @@ final class LocalDataStore {
     @ObservationIgnored private var protectedJournalFiles: Set<String> = []
     @ObservationIgnored private var deletionTombstones: Set<UUID> = []
     @ObservationIgnored private var activeTrip: TripRecord?
+    /// User files that could not be read or copied. Replacing them would destroy the only copy.
+    @ObservationIgnored private var protectedUserFiles: Set<String> = []
+    private(set) var isLoadingHistory = false
+    @ObservationIgnored private var historyLoad: Task<Void, Never>?
+    /// The journey checkpointed separately because the archive was still being read.
+    @ObservationIgnored private var isolatedSessionTripID: UUID?
     @ObservationIgnored private let removeLearningTrip: (UUID) -> Bool
 
-    init(directory: URL? = nil, removeLearningTrip: ((UUID) -> Bool)? = nil) {
+    init(directory: URL? = nil, loadsHistoryInBackground: Bool = false,
+         removeLearningTrip: ((UUID) -> Bool)? = nil) {
         self.directory = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("NaviAstra", isDirectory: true)
         self.removeLearningTrip = removeLearningTrip ?? { DrivingLearningEngine.shared.removeTrip($0) }
         do { try FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true) }
         catch { report(error, message: "Nie udało się przygotować lokalnego zapisu na urządzeniu.") }
-        do { places = try Self.read([SavedPlace].self, from: self.directory.appendingPathComponent("places.json")) ?? [] }
-        catch { report(error, message: "Nie udało się wczytać ulubionych na urządzeniu.") }
-        loadTripHistory()
-        do { searches = try Self.read([SearchHistoryEntry].self, from: self.directory.appendingPathComponent("searches.json")) ?? [] }
-        catch { report(error, message: "Nie udało się wczytać historii wyszukiwania na urządzeniu.") }
-        do { parkedCar = try Self.read(ParkedCar.self, from: self.directory.appendingPathComponent("parked-car.json")) }
-        catch { report(error, message: "Nie udało się wczytać miejsca samochodu na urządzeniu.") }
-        recoverTripJournal()
+        loadPlaces()
+        loadSearches()
+        loadParkedCar()
+        loadDeletionJournal()
+        guard loadsHistoryInBackground else {
+            finishHistoryLoad(TripHistoryArchive.load(from: self.directory))
+            return
+        }
+        isLoadingHistory = true
+        let source = self.directory
+        historyLoad = Task { [weak self] in
+            let archive = await Self.loadArchiveInBackground(from: source)
+            self?.finishHistoryLoad(archive)
+        }
+    }
+
+    private func loadPlaces() {
+        places = loadUserList(SavedPlace.self, file: "places.json",
+            failure: "Nie udało się wczytać ulubionych na urządzeniu.",
+            recovery: "Część ulubionych była nieczytelna. Oryginalny plik zachowano w kopii odzyskiwania.")
+    }
+
+    private func loadSearches() {
+        searches = loadUserList(SearchHistoryEntry.self, file: "searches.json",
+            failure: "Nie udało się wczytać historii wyszukiwania na urządzeniu.",
+            recovery: "Część historii wyszukiwania była nieczytelna. Oryginalny plik zachowano w kopii odzyskiwania.")
+    }
+
+    private func loadParkedCar() {
+        let file = "parked-car.json"
+        do {
+            parkedCar = try Self.read(ParkedCar.self, from: directory.appendingPathComponent(file))
+            protectedUserFiles.remove(file)
+        } catch {
+            let wasProtected = protectedUserFiles.contains(file)
+            _ = preserveUserFile(file)
+            if !wasProtected { report(error, message: "Nie udało się wczytać miejsca samochodu na urządzeniu.") }
+        }
+    }
+
+    /// A decoding failure keeps every readable entry; a read failure keeps the file untouched.
+    private func loadUserList<Element: Codable>(_ type: Element.Type, file: String,
+                                                  failure: String, recovery: String) -> [Element] {
+        do {
+            let values = try Self.read([Element].self, from: directory.appendingPathComponent(file)) ?? []
+            protectedUserFiles.remove(file)
+            return values
+        } catch {
+            let wasProtected = protectedUserFiles.contains(file)
+            guard let original = preserveUserFile(file) else {
+                // Reading is repeated at every checkpoint; one message is enough.
+                if !wasProtected { report(error, message: failure) }
+                return []
+            }
+            let elements = (try? JSONSerialization.jsonObject(with: original)) as? [Any] ?? []
+            let recovered = elements.compactMap { element -> Element? in
+                guard JSONSerialization.isValidJSONObject(element),
+                      let data = try? JSONSerialization.data(withJSONObject: element) else { return nil }
+                return try? JSONDecoder().decode(Element.self, from: data)
+            }
+            if recovered.isEmpty {
+                report(error, message: failure + " Oryginalny plik zachowano w kopii odzyskiwania.")
+            } else {
+                _ = persist(recovered, file: file)
+                report(error, message: recovery)
+            }
+            return recovered
+        }
+    }
+
+    /// Copies an unreadable file before anything may replace it. Returns nil and blocks
+    /// writes when no copy could be made, for example while the device is still locked.
+    private func preserveUserFile(_ file: String) -> Data? {
+        let name = (file as NSString).deletingPathExtension
+        do {
+            let original = try Data(contentsOf: directory.appendingPathComponent(file))
+            let first = directory.appendingPathComponent("\(name)-recovery-original.json")
+            if (try? Data(contentsOf: first)) != original {
+                let backup = FileManager.default.fileExists(atPath: first.path)
+                    ? directory.appendingPathComponent("\(name)-recovery-\(UUID().uuidString).json") : first
+                try original.write(to: backup, options: .atomic)
+            }
+            protectedUserFiles.remove(file)
+            return original
+        } catch {
+            NSLog("[LocalDataStore] %@", String(describing: error))
+            protectedUserFiles.insert(file)
+            return nil
+        }
+    }
+
+    /// A file can be temporarily unavailable, so reading is repeated when the app returns.
+    private func retryProtectedUserFiles() {
+        if protectedUserFiles.contains("places.json") { loadPlaces() }
+        if protectedUserFiles.contains("searches.json") { loadSearches() }
+        if protectedUserFiles.contains("parked-car.json") { loadParkedCar() }
     }
 
     @discardableResult
@@ -369,6 +530,10 @@ final class LocalDataStore {
 
     @discardableResult
     func removeParkedCar() -> Bool {
+        guard !protectedUserFiles.contains("parked-car.json") else {
+            errorMessage = Self.protectedFileMessage
+            return false
+        }
         let file = directory.appendingPathComponent("parked-car.json")
         do {
             if FileManager.default.fileExists(atPath: file.path) {
@@ -472,6 +637,10 @@ final class LocalDataStore {
     }
     @discardableResult
     func assignVehicle(_ vehicleID: UUID?, to tripID: UUID) -> Bool {
+        guard !isLoadingHistory else {
+            errorMessage = Self.loadingHistoryMessage
+            return false
+        }
         var updated = trips
         guard let index = updated.firstIndex(where: { $0.id == tripID }), updated[index].transportMode == .car else { return false }
         updated[index].vehicleID = vehicleID
@@ -494,6 +663,12 @@ final class LocalDataStore {
             // an older checkpoint whose deletion status we cannot establish.
             return persist(trip, file: isolatedActiveFile(trip.id))
         }
+        if isLoadingHistory {
+            // Until the archive is read, the previous checkpoint cannot be told
+            // apart from a journey that has already been saved.
+            isolatedSessionTripID = trip.id
+            return persist(trip, file: isolatedActiveFile(trip.id))
+        }
         if activeTrip == nil {
             let url = directory.appendingPathComponent("active-trip.json")
             do { activeTrip = try Self.read(TripRecord.self, from: url) }
@@ -514,6 +689,9 @@ final class LocalDataStore {
         }
         guard persist(trip, file: "active-trip.json") else { return false }
         activeTrip = trip
+        if isolatedSessionTripID == trip.id, removeJournalFile(isolatedActiveFile(trip.id)) {
+            isolatedSessionTripID = nil
+        }
         return true
     }
 
@@ -524,6 +702,11 @@ final class LocalDataStore {
         guard !deletionTombstones.contains(trip.id) else { return false }
         pendingTrips[trip.id] = trip
         let journaled = persist(trip, file: pendingFile(trip.id))
+        if isLoadingHistory {
+            // The journal is durable; the archive takes the record over once it is read.
+            upsertVisibleTrip(trip)
+            return journaled
+        }
         retryPendingHistoryWrites()
         if pendingTrips[trip.id] == nil { return true }
         if journaled {
@@ -537,6 +720,8 @@ final class LocalDataStore {
     /// Called on launch and when returning to the foreground; all steps are
     /// idempotent so a process exit between two files cannot resurrect a trip.
     func retryPendingHistoryWrites() {
+        retryProtectedUserFiles()
+        guard !isLoadingHistory else { return }
         guard !pendingTrips.isEmpty || !deletionTombstones.isEmpty else { return }
         // A small final journal may fit even when replacing the full archive
         // fails. Retry it independently for records previously held only in RAM.
@@ -599,6 +784,10 @@ final class LocalDataStore {
             errorMessage = durabilityNotice
             return false
         }
+        guard !isLoadingHistory else {
+            errorMessage = Self.loadingHistoryMessage
+            return false
+        }
         var tombstones = deletionTombstones
         tombstones.insert(id)
         guard persist(tombstones, file: "trip-deletions.json") else { return false }
@@ -611,6 +800,10 @@ final class LocalDataStore {
     @discardableResult private func persist<T: Encodable>(_ value: T, file: String) -> Bool {
         guard !protectedJournalFiles.contains(file) else {
             errorMessage = "Nie można zastąpić nieczytelnego zapisu roboczego, dopóki jego kopia nie zostanie zabezpieczona."
+            return false
+        }
+        guard !protectedUserFiles.contains(file) else {
+            errorMessage = Self.protectedFileMessage
             return false
         }
         if file == "trips.json", !canWriteHistory {
@@ -628,7 +821,7 @@ final class LocalDataStore {
         }
     }
 
-    private func loadTripHistory() {
+    private func loadDeletionJournal() {
         do {
             deletionTombstones = try Self.read(Set<UUID>.self,
                 from: directory.appendingPathComponent("trip-deletions.json")) ?? []
@@ -638,44 +831,31 @@ final class LocalDataStore {
             historyNotice = "Nie udało się odczytać oczekujących usunięć historii. Zapis historii wstrzymano, aby chronić dane."
             report(error, message: historyNotice!)
         }
-        let url = directory.appendingPathComponent("trips.json")
-        do {
-            trips = try Self.read([TripRecord].self, from: url) ?? []
-        } catch {
-            report(error, message: "Nie udało się odczytać całej historii przejazdów.")
-            do {
-                // Preserve the exact source before allowing any repaired writes.
-                let original = try Data(contentsOf: url)
-                let initialBackup = directory.appendingPathComponent("trips-recovery-original.json")
-                if (try? Data(contentsOf: initialBackup)) != original {
-                    let backup = FileManager.default.fileExists(atPath: initialBackup.path)
-                        ? directory.appendingPathComponent("trips-recovery-\(UUID().uuidString).json") : initialBackup
-                    try original.write(to: backup, options: .atomic)
-                }
-                let elements = try JSONSerialization.jsonObject(with: original) as? [Any] ?? []
-                var recovered: [TripRecord] = []
-                var identifiers: Set<UUID> = []
-                for element in elements {
-                    guard JSONSerialization.isValidJSONObject(element),
-                          let data = try? JSONSerialization.data(withJSONObject: element),
-                          let trip = try? JSONDecoder().decode(TripRecord.self, from: data),
-                          identifiers.insert(trip.id).inserted else { continue }
-                    recovered.append(trip)
-                }
-                guard !recovered.isEmpty else { throw HistoryRecoveryFailure.noReadableRecords }
-                trips = recovered
-                historyNotice = "Odzyskano poprawne wpisy historii. Część wpisów jest nieczytelna; oryginalny plik zachowano w kopii odzyskiwania."
-                errorMessage = historyNotice
-            } catch {
-                canWriteHistory = false
-                historyNotice = "Nie udało się wczytać historii. Oryginalny plik pozostawiono bez zmian; nowe przejazdy są zabezpieczane osobno."
-                report(error, message: historyNotice!)
-            }
+    }
+
+    /// The archive can hold hundreds of GPS traces, so launch must not decode it on the main actor.
+    @concurrent private static func loadArchiveInBackground(from directory: URL) async -> TripHistoryArchive {
+        TripHistoryArchive.load(from: directory)
+    }
+
+    private func finishHistoryLoad(_ archive: TripHistoryArchive) {
+        isLoadingHistory = false
+        trips = archive.trips
+        if !archive.isWritable { canWriteHistory = false }
+        if let notice = archive.notice {
+            historyNotice = notice
+            errorMessage = notice
         }
         trips.removeAll { deletionTombstones.contains($0.id) }
         if !canWriteDeletionJournal { trips = [] }
         trips.sort { $0.startedAt > $1.startedAt }
         committedTripIDs = Set(trips.map(\.id))
+        recoverTripJournal()
+    }
+
+    /// Suspends until journeys saved before this launch are available in `trips`.
+    func waitUntilHistoryLoads() async {
+        await historyLoad?.value
     }
 
     private func recoverTripJournal() {
@@ -699,6 +879,8 @@ final class LocalDataStore {
             for file in files where file.lastPathComponent.hasPrefix("isolated-active-trip-") && file.pathExtension == "json" {
                 do {
                     guard var checkpoint = try Self.read(TripRecord.self, from: file) else { continue }
+                    // This file belongs to the journey in progress, not to an interrupted one.
+                    if checkpoint.id == isolatedSessionTripID { continue }
                     if deletionTombstones.contains(checkpoint.id) { continue }
                     if committedTripIDs.contains(checkpoint.id) {
                         _ = removeJournalFile(file.lastPathComponent)
@@ -747,13 +929,17 @@ final class LocalDataStore {
     }
 
     private func retainHistoryGeometry(in trips: inout [TripRecord]) {
+        // Older records hold one sample per GPS fix. Compacting them is idempotent.
+        for index in trips.indices where trips[index].distanceSamples.count > 1 {
+            trips[index].distanceSamples = TripDistanceSample.compacted(trips[index].distanceSamples)
+        }
         let cutoff = Calendar(identifier: .gregorian).date(byAdding: .day, value: -365, to: Date()) ?? .distantPast
         for index in trips.indices where (index >= 300 || trips[index].startedAt < cutoff) && !trips[index].trace.isEmpty {
             if trips[index].distanceSamples.isEmpty {
                 // This mirrors legacy fuel-distance acceptance; expiry must not
                 // change the contribution of a trip crossing a fuel purchase.
                 let trip = trips[index]
-                trips[index].distanceSamples = zip(trip.trace, trip.trace.dropFirst()).compactMap { left, right in
+                let samples = zip(trip.trace, trip.trace.dropFirst()).compactMap { left, right in
                     let seconds = right.timestamp.timeIntervalSince(left.timestamp)
                     guard !right.startsSegment, seconds > 0, seconds <= 30,
                           left.timestamp >= trip.startedAt, right.timestamp <= trip.endedAt,
@@ -763,6 +949,7 @@ final class LocalDataStore {
                           (right.speedKph.map { $0.isFinite && $0 >= 1.8 } ?? (distance / seconds >= 0.5)) else { return nil }
                     return TripDistanceSample(startedAt: left.timestamp, endedAt: right.timestamp, distanceMeters: distance)
                 }
+                trips[index].distanceSamples = TripDistanceSample.compacted(samples)
             }
             trips[index].trace = []
             trips[index].traceUnavailableReason = .retention
@@ -829,7 +1016,8 @@ final class LocalDataStore {
         errorMessage = message
     }
 
-    private enum HistoryRecoveryFailure: Error { case noReadableRecords }
+    private static let protectedFileMessage = "Nie zapisano zmiany, bo nie udało się odczytać wcześniejszych danych. Plik pozostawiono bez zmian. Wróć do aplikacji po odblokowaniu urządzenia i spróbuj ponownie."
+    private static let loadingHistoryMessage = "Historia przejazdów jest jeszcze wczytywana. Spróbuj ponownie za chwilę."
 
     private static func read<T: Decodable>(_ type: T.Type, from url: URL) throws -> T? {
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
@@ -841,7 +1029,7 @@ private extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 
-extension Coordinate {
+nonisolated extension Coordinate {
     var isValidParkedCarCoordinate: Bool {
         latitude.isFinite && longitude.isFinite &&
             (-90...90).contains(latitude) && (-180...180).contains(longitude)
