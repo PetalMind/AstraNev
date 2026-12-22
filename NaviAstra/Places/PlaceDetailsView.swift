@@ -710,7 +710,6 @@ struct PlaceSearchResultRow: View {
     @State private var isExpanded = false
     var showsSourceSubtitle = true
     var primaryMetaLine: String? = nil
-    var fuelPrice: FuelPriceLine? = nil
     var onExpand: (() -> Void)? = nil
     var onEstimate: (() -> Void)? = nil
     var showsQuickRouteAction = false
@@ -766,7 +765,6 @@ struct PlaceSearchResultRow: View {
                                     .font(.subheadline.weight(.semibold).monospacedDigit())
                                     .foregroundStyle(Color.accentColor)
                             }
-                            if let fuelPrice { fuelPriceView(fuelPrice) }
                             if showsOpeningHours, result.isPOI, !result.isContact {
                                 Text(listHours?.statusText ?? "Brak danych o godzinach")
                                     .font(.footnote.weight(.medium))
@@ -892,24 +890,6 @@ struct PlaceSearchResultRow: View {
                     await applyListHours(details)
                 }
                 do { try await Task.sleep(for: .seconds(60)) } catch { return }
-            }
-        }
-    }
-
-    private func fuelPriceView(_ price: FuelPriceLine) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 8) {
-                Text(price.text)
-                    .font(price.age == nil ? .footnote : .subheadline.weight(.bold).monospacedDigit())
-                    .foregroundStyle(price.age == nil ? Color.naviTextSecondary : Color.naviTextPrimary)
-                if price.isCheapest {
-                    AstraBadge(title: "Najtaniej", symbol: "arrow.down", tint: .astraSuccess)
-                }
-            }
-            if let age = price.age {
-                Text(age)
-                    .font(.caption)
-                    .foregroundStyle(price.isRecent ? Color.naviTextSecondary : Color.astraWarning)
             }
         }
     }

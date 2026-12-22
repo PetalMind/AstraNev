@@ -392,7 +392,6 @@ extension ContentView {
             navigationStore: navigationStore,
             nearDestination: request.nearDestination,
             initialCategory: request.category,
-            vehicleFuel: energyStore.selectedVehicle?.kinds.compactMap(\.stationFuel).first,
             savedPlaces: placeStore.places,
             onSave: { placeStore.add($0) },
             onRemoveSaved: { removeFavorite(for: $0) },

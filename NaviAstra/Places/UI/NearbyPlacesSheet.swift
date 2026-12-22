@@ -5,7 +5,6 @@ struct NearbyPlacesSheet: View {
     let navigationStore: NavigationStore
     let nearDestination: Bool
     let initialCategory: NearbyPlaceCategory
-    let vehicleFuel: StationFuel?
     let savedPlaces: [SavedPlace]
     let onSave: (Destination) -> Bool
     let onRemoveSaved: (Destination) -> Bool
@@ -24,24 +23,15 @@ struct NearbyPlacesSheet: View {
     @State private var minimumChargingPower: Double?
     @State private var selectedConnector: String?
     @State private var openingHoursPresentations: [String: OpeningHoursPresentation] = [:]
-    @State private var chosenPriceFuel: StationFuel?
-    @AppStorage("nearbyPriceFuel") private var lastPriceFuel = StationFuel.pb95.rawValue
-    @State private var cheapestFirst = false
-    @State private var fuelQuotes: [String: StationFuelPrices] = [:]
-    @State private var fuelPriceStatus = FuelPriceStatus.loading
-    @State private var fuelPriceRetry = 0
-
-    private enum FuelPriceStatus { case loading, loaded, failed }
 
     init(navigationStore: NavigationStore, nearDestination: Bool, initialCategory: NearbyPlaceCategory,
-         vehicleFuel: StationFuel?, savedPlaces: [SavedPlace], onSave: @escaping (Destination) -> Bool,
+         savedPlaces: [SavedPlace], onSave: @escaping (Destination) -> Bool,
          onRemoveSaved: @escaping (Destination) -> Bool,
          onRenameSaved: @escaping (Destination, String) -> Bool,
          onSelect: @escaping (Destination) -> Void) {
         self.navigationStore = navigationStore
         self.nearDestination = nearDestination
         self.initialCategory = initialCategory
-        self.vehicleFuel = vehicleFuel
         self.savedPlaces = savedPlaces
         self.onSave = onSave
         self.onRemoveSaved = onRemoveSaved
@@ -122,42 +112,6 @@ struct NearbyPlacesSheet: View {
         (openNowOnly ? 1 : 0) + (open24HoursOnly ? 1 : 0) +
             (selectedFuelType == nil ? 0 : 1) + (selectedOperator == nil ? 0 : 1) +
             (minimumChargingPower == nil ? 0 : 1) + (selectedConnector == nil ? 0 : 1)
-    }
-
-    /// The driver's choice, then the selected vehicle, then the last choice made without a vehicle.
-    private var priceFuel: StationFuel {
-        chosenPriceFuel ?? vehicleFuel ?? StationFuel(rawValue: lastPriceFuel) ?? .pb95
-    }
-
-    /// Travel estimates change the suggestions often; prices depend only on the stations.
-    private var fuelPriceRefreshKey: String {
-        guard category == .fuel else { return "" }
-        return navigationStore.state.nearbySuggestions.map(\.id).sorted().joined(separator: "|") + "/\(fuelPriceRetry)"
-    }
-
-    @MainActor
-    private func refreshFuelPrices() async {
-        fuelQuotes = [:]
-        let stations = navigationStore.state.nearbySuggestions.filter { $0.candidate.category == .fuel }
-        guard category == .fuel, !stations.isEmpty else { return }
-        fuelPriceStatus = .loading
-        let identities = Dictionary(stations.map { ($0.id, searchResult($0).placeIdentity) },
-                                    uniquingKeysWith: { first, _ in first })
-        do {
-            let quotes = try await PaliwoMapaFuelPriceProvider.shared.prices(for: Array(identities.values))
-            guard !Task.isCancelled else { return }
-            fuelQuotes = identities.compactMapValues { quotes[$0.cacheKey] }
-            fuelPriceStatus = .loaded
-        } catch {
-            guard !Task.isCancelled else { return }
-            fuelPriceStatus = .failed
-        }
-    }
-
-    private func fuelPriceLine(for suggestion: RouteStopSuggestion, ranking: FuelPriceRanking) -> FuelPriceLine? {
-        guard category == .fuel, fuelPriceStatus == .loaded else { return nil }
-        return FuelPriceLine(quote: fuelQuotes[suggestion.id], fuel: ranking.fuel,
-                             isCheapest: ranking.cheapest.contains(suggestion.id))
     }
 
     private var filteredSuggestions: [RouteStopSuggestion] {
@@ -429,43 +383,6 @@ struct NearbyPlacesSheet: View {
         }
     }
 
-    private var fuelPriceControls: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Menu {
-                    Picker("Paliwo", selection: Binding(get: { priceFuel }, set: {
-                        chosenPriceFuel = $0
-                        lastPriceFuel = $0.rawValue
-                    })) {
-                        ForEach(StationFuel.allCases) { Text($0.title).tag($0) }
-                    }
-                } label: {
-                    AstraChip(title: "Ceny: \(priceFuel.title)", symbol: "fuelpump.fill")
-                }
-                .accessibilityHint("Wybierz paliwo, którego ceny chcesz porównać")
-                Button { cheapestFirst.toggle() } label: {
-                    AstraChip(title: "Najtańsze", symbol: "arrow.down", selected: cheapestFirst)
-                }
-                .buttonStyle(.astraPress)
-                .disabled(fuelPriceStatus != .loaded)
-                .accessibilityLabel("Najtańsze najpierw")
-                .accessibilityAddTraits(cheapestFirst ? .isSelected : [])
-                Spacer(minLength: 0)
-            }
-            switch fuelPriceStatus {
-            case .loading:
-                AstraLoadingRow(title: "Pobieranie cen…")
-            case .failed:
-                Button { fuelPriceRetry += 1 } label: {
-                    AstraChip(title: "Nie udało się pobrać cen. Ponów", symbol: "arrow.clockwise", tint: .astraWarning)
-                }
-                .buttonStyle(.astraPress)
-            case .loaded:
-                AstraFootnote("Ceny zgłasza społeczność PaliwoMapa.pl. Potwierdź cenę na stacji.")
-            }
-        }
-    }
-
     private func filterChip(_ title: String, remove: @escaping () -> Void) -> some View {
         Button(action: remove) { AstraChip(title: title, symbol: "xmark") }
             .buttonStyle(.astraPress)
@@ -573,7 +490,6 @@ struct NearbyPlacesSheet: View {
             }
         } else {
             AstraSectionHeader("Wyniki", subtitle: nearDestination ? "Przy celu"
-                               : sortsByPrice ? "Od najniższej ceny \(priceFuel.title)"
                                : nearestSearch ? "Według dostępnego czasu trasy" : "Wzdłuż trasy") {
                 AstraBadge(title: "\(filteredSuggestions.count)")
                     .monospacedDigit()
@@ -583,16 +499,10 @@ struct NearbyPlacesSheet: View {
         }
     }
 
-    private var sortsByPrice: Bool {
-        category == .fuel && cheapestFirst && fuelPriceStatus == .loaded
-    }
-
     private var nearbyResultsList: some View {
-        let ranking = FuelPriceRanking(fuel: priceFuel, quotes: fuelQuotes)
-        let suggestions = sortsByPrice ? ranking.sorted(filteredSuggestions, id: \.id) : filteredSuggestions
-        return LazyVStack(spacing: 12) {
-            ForEach(Array(suggestions.enumerated()), id: \.element.id) { index, suggestion in
-                nearbyResultRow(suggestion, index: index, fuelPrice: fuelPriceLine(for: suggestion, ranking: ranking))
+        LazyVStack(spacing: 12) {
+            ForEach(Array(filteredSuggestions.enumerated()), id: \.element.id) { index, suggestion in
+                nearbyResultRow(suggestion, index: index)
                     .astraCard(padding: 14)
             }
         }
@@ -614,8 +524,7 @@ struct NearbyPlacesSheet: View {
         travelEstimateTasks.removeAll()
     }
 
-    private func nearbyResultRow(_ suggestion: RouteStopSuggestion, index: Int,
-                                 fuelPrice: FuelPriceLine?) -> some View {
+    private func nearbyResultRow(_ suggestion: RouteStopSuggestion, index: Int) -> some View {
         let result = searchResult(suggestion)
         let details = supplementalDetails(for: suggestion.candidate)
         let operatorName = suggestion.candidate.operatorOrBrand
@@ -650,7 +559,6 @@ struct NearbyPlacesSheet: View {
             expandedDetails: expandedDetails(for: suggestion.candidate),
             showsSourceSubtitle: false,
             primaryMetaLine: operatorName,
-            fuelPrice: fuelPrice,
             onExpand: estimateOnExpand,
             onEstimate: estimateOnExpand,
             showsQuickRouteAction: true)
@@ -714,7 +622,6 @@ struct NearbyPlacesSheet: View {
                     if navigationStore.state.nearbyStatus == .available {
                         VStack(spacing: 10) {
                             nameSearchField
-                            if category == .fuel, !navigationStore.state.nearbySuggestions.isEmpty { fuelPriceControls }
                             if hasApplicableFilters { nearbyFilterControls }
                             if activeFilterCount > 0 { activeFilterChips }
                         }
@@ -747,9 +654,6 @@ struct NearbyPlacesSheet: View {
                     nearDestination: nearDestination,
                     searchRadius: searchRadius,
                     resultLimit: searchResultLimit)
-            }
-            .task(id: fuelPriceRefreshKey) {
-                await refreshFuelPrices()
             }
             .task(id: openingHoursRefreshKey) {
                 await refreshOpeningHours()

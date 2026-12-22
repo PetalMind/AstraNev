@@ -33,7 +33,6 @@ nonisolated struct StationFuelPrices: Sendable {
     let prices: [StationFuelPrice]
     let isClosed: Bool
     var sourceURL: URL { URL(string: "https://paliwomapa.pl/?stacja=\(stationID)")! }
-    func price(for fuel: StationFuel) -> StationFuelPrice? { prices.first { $0.fuel == fuel } }
 }
 
 /// Read-only adapter for the public data used by paliwomapa.pl (see docs/FUEL_PRICES.md).
@@ -54,7 +53,10 @@ final class PaliwoMapaFuelPriceProvider {
     }
 
     func prices(for identity: PlaceIdentity, forceRefresh: Bool = false) async throws -> StationFuelPrices? {
-        guard Self.isCovered(identity) else { return nil }
+        // PaliwoMapa's catalogue covers Poland only.
+        if let country = identity.countryCode, country.lowercased() != "pl" { return nil }
+        guard (48.9...55.0).contains(identity.coordinate.latitude),
+              (14.0...24.3).contains(identity.coordinate.longitude) else { return nil }
         let catalog = try await loadStations()
         try Task.checkCancellation()
         guard let station = match(identity, in: catalog) else { return nil }
@@ -63,50 +65,13 @@ final class PaliwoMapaFuelPriceProvider {
             return cached.value
         }
         if let request = requests[key] { return try await request.value }
-        let request = Task {
-            try await Self.fetchPrices(stationIDs: [key])[key]
-                ?? StationFuelPrices(stationID: key, prices: [], isClosed: false)
-        }
+        let request = Task { try await Self.fetchPrices(stationID: key) }
         requests[key] = request
         defer { requests[key] = nil }
         let value = try await request.value
         if cache.count >= 100 { cache.removeAll() }
         cache[key] = (value, Date())
         return value
-    }
-
-    /// Prices for a whole list in a single request, keyed by `PlaceIdentity.cacheKey`.
-    /// Stations that cannot be matched with certainty are left out.
-    func prices(for identities: [PlaceIdentity]) async throws -> [String: StationFuelPrices] {
-        let polish = identities.filter(Self.isCovered)
-        guard !polish.isEmpty else { return [:] }
-        let catalog = try await loadStations()
-        try Task.checkCancellation()
-        var stationIDs: [String: String] = [:]
-        for identity in polish {
-            if let station = match(identity, in: catalog) { stationIDs[identity.cacheKey] = String(station.id) }
-        }
-        let wanted = Set(stationIDs.values)
-        var values = cache.filter { wanted.contains($0.key) && Date().timeIntervalSince($0.value.fetchedAt) < 15 * 60 }
-            .mapValues(\.value)
-        let missing = wanted.subtracting(values.keys).sorted()
-        if !missing.isEmpty {
-            let fetched = try await Self.fetchPrices(stationIDs: missing)
-            if cache.count + missing.count > 100 { cache.removeAll() }
-            for id in missing {
-                let value = fetched[id] ?? StationFuelPrices(stationID: id, prices: [], isClosed: false)
-                values[id] = value
-                cache[id] = (value, Date())
-            }
-        }
-        return stationIDs.compactMapValues { values[$0] }
-    }
-
-    /// PaliwoMapa's catalogue covers Poland only.
-    private static func isCovered(_ identity: PlaceIdentity) -> Bool {
-        if let country = identity.countryCode, country.lowercased() != "pl" { return false }
-        return (48.9...55.0).contains(identity.coordinate.latitude)
-            && (14.0...24.3).contains(identity.coordinate.longitude)
     }
 
     /// Catalogue lookup uses the device position, independently of the visible map viewport.
@@ -150,10 +115,7 @@ final class PaliwoMapaFuelPriceProvider {
 
     private func match(_ identity: PlaceIdentity, in catalog: [FuelStation]) -> FuelStation? {
         let nearby = catalog.filter {
-            // The box check keeps a list of stations from measuring the whole catalogue each time.
-            guard let coordinate = $0.coordinate,
-                  abs(coordinate.latitude - identity.coordinate.latitude) < 0.003,
-                  abs(coordinate.longitude - identity.coordinate.longitude) < 0.005 else { return false }
+            guard let coordinate = $0.coordinate else { return false }
             return coordinate.distance(to: identity.coordinate) <= 250
         }
         if identity.provider != .mapKit, let id = identity.externalID, let numericID = Int64(id) {
@@ -192,36 +154,29 @@ final class PaliwoMapaFuelPriceProvider {
             .contains(value)
     }
 
-    private static func fetchPrices(stationIDs: [String]) async throws -> [String: StationFuelPrices] {
+    private static func fetchPrices(stationID: String) async throws -> StationFuelPrices {
         var url = URLComponents(string: "https://hcxxwweqkkjspytgyool.supabase.co/rest/v1/app_docs")!
         url.queryItems = [
             URLQueryItem(name: "select", value: "doc_id,data"),
             URLQueryItem(name: "collection_name", value: "eq.prices"),
             URLQueryItem(name: "parent_path", value: "is.null"),
-            URLQueryItem(name: "doc_id", value: "in.(\(stationIDs.joined(separator: ",")))"),
-            URLQueryItem(name: "limit", value: String(stationIDs.count))
+            URLQueryItem(name: "doc_id", value: "eq.\(stationID)"),
+            URLQueryItem(name: "limit", value: "1")
         ]
         var request = URLRequest(url: url.url!)
         // Publishable browser key from window.PM_SUPABASE_CONFIG, not an admin credential.
         request.setValue("sb_publishable_HeTnHlo6wWxGZKk02pYO8w_UsYG0PuP", forHTTPHeaderField: "apikey")
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        return try parsePrices(try await download(request), stationIDs: Set(stationIDs))
-    }
-
-    static func parsePrices(_ data: Data, stationIDs: Set<String>) throws -> [String: StationFuelPrices] {
+        let data = try await download(request)
         guard let rows = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
             throw URLError(.cannotParseResponse)
         }
-        var result: [String: StationFuelPrices] = [:]
-        for row in rows {
-            guard let stationID = row["doc_id"] as? String, stationIDs.contains(stationID),
-                  let payload = row["data"] as? [String: Any] else { throw URLError(.cannotParseResponse) }
-            result[stationID] = quote(from: payload, stationID: stationID)
+        guard let row = rows.first else {
+            return StationFuelPrices(stationID: stationID, prices: [], isClosed: false)
         }
-        return result
-    }
-
-    private static func quote(from payload: [String: Any], stationID: String) -> StationFuelPrices {
+        guard row["doc_id"] as? String == stationID, let payload = row["data"] as? [String: Any] else {
+            throw URLError(.cannotParseResponse)
+        }
         let prices = StationFuel.allCases.compactMap { fuel -> StationFuelPrice? in
             let raw = payload[fuel.rawValue]
             if let number = raw as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() { return nil }
