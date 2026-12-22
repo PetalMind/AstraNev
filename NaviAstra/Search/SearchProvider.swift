@@ -393,13 +393,25 @@ struct PhotonSearchProvider: SearchProvider {
     func search(_ query: String, near: Coordinate?) async throws -> [SearchResult] {
         try await search(query, near: near, addressesOnly: true)
     }
+    /// Settlements only. The ordinary request prefers places near the driver, so
+    /// "Kraków" typed in Łódź returns the segments of Krakowska street instead of the city.
+    func towns(_ query: String, near: Coordinate?) async throws -> [SearchResult] {
+        let name = QueryClassifier.normalize(query)
+        guard !name.isEmpty else { return [] }
+        return try await search(query, near: near, addressesOnly: false, layer: "city").filter {
+            SearchLocality.isTown($0) && (SearchLocality.names($0, location: query)
+                || QueryClassifier.normalize($0.destination.name).hasPrefix(name))
+        }
+    }
+
     func search(_ query: String, near: Coordinate?, addressesOnly: Bool,
-                osmTag: String? = nil) async throws -> [SearchResult] {
+                osmTag: String? = nil, layer: String? = nil) async throws -> [SearchResult] {
         var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)!
         var items = [URLQueryItem(name: "q", value: query), URLQueryItem(name: "limit", value: "20"), URLQueryItem(name: "lang", value: "default"),
                      // Keep separate branches sharing a name/postcode. Dedupe by identity downstream.
                      URLQueryItem(name: "dedupe", value: "0")]
         if let osmTag { items.append(URLQueryItem(name: "osm_tag", value: osmTag)) }
+        if let layer { items.append(URLQueryItem(name: "layer", value: layer)) }
         if let near {
             items += [URLQueryItem(name: "lat", value: String(near.latitude)), URLQueryItem(name: "lon", value: String(near.longitude)),
                       URLQueryItem(name: "location_bias_scale", value: "0.1")]

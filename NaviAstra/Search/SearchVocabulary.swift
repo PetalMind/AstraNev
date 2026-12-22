@@ -160,6 +160,14 @@ enum SearchLocality {
         }
     }
 
+    /// A city or a town wins at any distance. Hundreds of villages share names with
+    /// streets, so a village competes with them by distance: "apteka Długa" in Łódź
+    /// is the nearby street.
+    static func scopeRank(_ result: SearchResult) -> Int {
+        let rank = townRank(result)
+        return rank >= 2 ? rank : 0
+    }
+
     /// True only when the area itself carries the requested name. A partial or
     /// fuzzy geocoder hit ("Sphinx" → "Sfinksa") is not evidence of a locality.
     static func names(_ result: SearchResult, location: String) -> Bool {

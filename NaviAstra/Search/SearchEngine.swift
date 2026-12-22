@@ -318,6 +318,10 @@ struct SearchEngine {
                 #endif
                 return try await photon.search(providerQuery, near: searchCenter, addressesOnly: false, osmTag: photonTag)
             })
+            if intent.intent == .place || intent.intent == .unknown, !intent.alongRoute,
+               PhotonSearchProvider.houseNumber(in: providerQuery) == nil {
+                requests.append(.init { try await photon.towns(providerQuery, near: searchCenter) })
+            }
             #if os(iOS)
             if let searchCenter, MapKitCategorySearchProvider.supports(intent) {
                 requests.append(.init {
@@ -492,25 +496,34 @@ struct SearchEngine {
         }
         let named = ClassifiedQuery(intent: .place, text: phrase, alongRoute: intent.alongRoute)
         let phraseSpelling = QueryClassifier.original(phrase, in: query)
+        async let townReply = try? photon.towns(SearchLocality.nominative(of: location) ?? spelling, near: center)
         async let areaReply = try? photon.search(spelling, near: center, addressesOnly: false)
+        async let appleReply = try? MapKitSearchProvider().search(phraseSpelling, near: center)
         async let placeReply = try? photon.search(phraseSpelling, near: center, addressesOnly: false)
-        let areas = await areaReply ?? []
-        let places = await placeReply ?? []
+        let towns = await townReply ?? []
+        let areas = await towns + (areaReply ?? [])
+        let places = await (placeReply ?? []) + (appleReply ?? [])
         try Task.checkCancellation()
         let matching = areas.filter { !$0.isPOI && SearchLocality.names($0, location: location) }
         // "hotel Kraków" is a city even when a hotel of that name exists elsewhere.
-        let bestRank = matching.map { SearchLocality.townRank($0) }.max() ?? 0
+        let bestRank = matching.map { SearchLocality.scopeRank($0) }.max() ?? 0
         if bestRank > 0, let town = SearchLocality.nearest(
-            matching.filter { SearchLocality.townRank($0) == bestRank }, to: center) {
+            matching.filter { SearchLocality.scopeRank($0) == bestRank }, to: center) {
             return (intent, town)
         }
         let hasNamedPlace = places.contains { place in
             guard place.isPOI, SearchLocality.containsWords(of: phrase, in: place.destination.name) else { return false }
             return center.map { $0.distance(to: place.destination.coordinate) <= 60_000 } ?? true
         }
-        if !hasNamedPlace, let area = SearchLocality.nearest(matching, to: center),
-           center.map({ $0.distance(to: area) <= 60_000 }) ?? true {
-            return (intent, area)
+        if !hasNamedPlace {
+            let nearby = matching.filter { area in
+                center.map { $0.distance(to: area.destination.coordinate) <= 60_000 } ?? true
+            }
+            // A distant street says nothing, but a distant village is a real destination.
+            if let area = SearchLocality.nearest(nearby, to: center)
+                ?? SearchLocality.nearest(matching.filter { SearchLocality.isTown($0) }, to: center) {
+                return (intent, area)
+            }
         }
         return (named, center)
     }
@@ -518,6 +531,9 @@ struct SearchEngine {
     private func resolve(_ location: String, spelling: String, near center: Coordinate?) async throws -> Coordinate {
         let lookup = SearchLocality.nominative(of: location) ?? spelling
         let requests: [SearchProviderBatch.Request] = [
+            .init {
+                try await photon.towns(lookup, near: center)
+            },
             .init {
                 try await photon.search(lookup, near: center, addressesOnly: false)
             },
@@ -531,7 +547,7 @@ struct SearchEngine {
         let ranked = results.map { result in
             (result: result, match: SearchRanking.locationMatch(result, location: lookup),
              area: !result.isPOI, named: SearchLocality.names(result, location: lookup),
-             town: SearchLocality.townRank(result))
+             town: SearchLocality.scopeRank(result))
         }.sorted { lhs, rhs in
             if lhs.match != rhs.match { return lhs.match > rhs.match }
             // The requested area must not become a shop that only mentions it.

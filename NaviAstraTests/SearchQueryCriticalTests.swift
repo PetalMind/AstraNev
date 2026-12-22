@@ -65,6 +65,9 @@ import Testing
         #expect(!SearchLocality.names(area("Sfinksa", category: "residential", key: "highway"), location: "sphinx"))
         #expect(SearchLocality.townRank(area("Kraków", category: "city"))
             > SearchLocality.townRank(area("Kraków", category: "hamlet")))
+        // A distant village must not outrank the street next to the driver.
+        #expect(SearchLocality.scopeRank(area("Długa", category: "hamlet"))
+            == SearchLocality.scopeRank(area("Długa", category: "residential", key: "highway")))
     }
 
     @Test func villageAddressesKeepTheVillageNextToTheNumber() {
