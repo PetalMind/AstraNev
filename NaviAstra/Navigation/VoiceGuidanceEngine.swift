@@ -43,9 +43,9 @@ nonisolated enum VoiceVerbosity: String, CaseIterable, Identifiable {
 
     var detail: String {
         switch self {
-        case .concise: "Manewry, krótkie wskazówki dojścia, najważniejsze alerty i wysiadanie na następnym przystanku."
-        case .standard: "Pełne prowadzenie i ważne ostrzeżenia drogowe."
-        case .detailed: "Pełne prowadzenie, alerty drogowe i informacje o ruchu."
+        case .concise: "Manewry, fotoradary, wypadki, zamknięcia, korki i wysiadanie na następnym przystanku."
+        case .standard: "Pełne prowadzenie, ważne ostrzeżenia drogowe i korki."
+        case .detailed: "Jak standardowa, a do tego znaki, zmiany ograniczeń, pogoda i wcześniejsze zapowiedzi rond."
         }
     }
 
@@ -63,10 +63,11 @@ nonisolated enum VoiceVerbosity: String, CaseIterable, Identifiable {
     func includes(_ type: RoadAlertType) -> Bool {
         switch self {
         case .concise:
-            type.isVoiceAnnounceable &&
-                (type.isEnforcement || type == .speedLimitChange || type == .roadClosed || type == .accident)
+            (type.isEnforcement && type != .averageSpeedEnd) || type == .roadClosed || type == .accident
         case .standard:
-            type.isVoiceAnnounceable && type != .congestion
+            // Other signs and limits are visible on the screen and too frequent to read aloud.
+            type.isEnforcement || [.stopSign, .accident, .roadworks, .roadClosed, .railwayCrossing,
+                                   .schoolZone, .dangerousCurve].contains(type)
         case .detailed:
             type.isVoiceAnnounceable
         }
@@ -78,7 +79,8 @@ nonisolated enum VoiceVerbosity: String, CaseIterable, Identifiable {
             [.accident, .dangerousConditions, .ice, .laneClosed, .roadClosed, .flooding]
                 .contains(category)
         case .standard:
-            category != .unknown && category != .cluster && category != .jam
+            [.accident, .dangerousConditions, .ice, .fog, .laneClosed, .roadClosed, .roadWorks,
+             .flooding, .brokenDownVehicle].contains(category)
         case .detailed:
             category != .unknown
         }
@@ -150,6 +152,9 @@ final class VoiceGuidanceEngine {
     private var trafficKeysByReportID: [String: String] = [:]
 #endif
     private(set) var preferences: VoiceGuidancePreferences
+    private var awaitsFirstInstruction = true
+    private var isSignalLost = false
+    private var signalLossNumber = 0
 
     init(preferences: VoiceGuidancePreferences = .load()) {
         self.preferences = preferences
@@ -170,43 +175,80 @@ final class VoiceGuidanceEngine {
 #if os(iOS)
         if !preservingSpokenAnnouncements { trafficKeysByReportID.removeAll() }
 #endif
+        awaitsFirstInstruction = true
+        isSignalLost = false
         scheduler.reset(preservingSpokenAnnouncements: preservingSpokenAnnouncements)
     }
 
+    /// `following` is the manoeuvre after this one; `quality.nextTurnDistance` tells how close it is.
     func announce(_ maneuver: Maneuver, coordinate: Coordinate?, distance: Double, speed: Double,
-                  quality: GuidanceQuality? = nil, lanes: LaneGuidance? = nil) {
+                  quality: GuidanceQuality? = nil, lanes: LaneGuidance? = nil, following: Maneuver? = nil) {
+        let identity = maneuverIdentity(maneuver, coordinate: coordinate)
 #if os(iOS)
-        scheduler.retainCurrentManeuver(identity: maneuverIdentity(maneuver, coordinate: coordinate))
+        scheduler.retainCurrentManeuver(identity: identity)
 #endif
+        // A street changing its name needs no action from the driver.
+        guard ![.becomes, .start, .startRight, .startLeft].contains(maneuver.kind) else { return }
         let quality = quality ?? GuidanceQualityEngine.evaluate(maneuver: maneuver, followingDistance: nil, speed: speed)
-        guard let stage = quality.stage(at: distance) else { return }
-        if maneuver.kind.isRoundabout {
-            // Entry and exit form one instruction, not three stages each.
-            // Keep the entry key independent of distance so GPS updates cannot repeat it.
-            if maneuver.kind == .roundaboutExit {
-                guard stage == 2 else { return }
-                scheduler.discardQueuedAnnouncements(withPrefix: "roundabout-enter|")
-            }
-            let prefix = maneuver.kind == .roundaboutEnter ? "roundabout-enter" : "roundabout-exit"
-            scheduler.enqueue(
-                key: "\(prefix)|\(maneuverIdentity(maneuver, coordinate: coordinate))",
-                text: (self.distancePrefix(distance, immediate: stage == 2) ?? "") + maneuver.spokenInstruction,
-                priority: stage == 2 ? .maneuverNow : .navigation
-            )
+        guard let stage = quality.stage(at: distance) else {
+            announceContinuation(distance: distance, preparation: quality.preparationDistance, identity: identity)
             return
         }
-        guard preferences.verbosity.includesManeuverStage(stage) else { return }
+        awaitsFirstInstruction = false
+        let chained = VoiceGuidancePhrases.chained(following, distance: quality.nextTurnDistance, speed: speed)
+        switch maneuver.kind {
+        case .roundaboutEnter:
+            // One announcement close enough to choose a lane; the detailed mode adds an early one.
+            guard stage > 0 || preferences.verbosity == .detailed else { return }
+            enqueueManeuver(key: "roundabout-enter|\(identity)|stage-\(min(stage, 1))",
+                            text: sentence(maneuver, distance: stage == 2 ? nil : distance, following: following),
+                            lanes: stage == 2 ? nil : VoiceGuidancePhrases.lanes(lanes, for: maneuver), chained: nil, urgent: stage == 2)
+            return
+        case .roundaboutExit:
+            guard stage == 2 else { return }
+            scheduler.discardQueuedAnnouncements(withPrefix: "roundabout-enter|")
+            enqueueManeuver(key: "roundabout-exit|\(identity)", text: "Zjedź z ronda.",
+                            lanes: nil, chained: chained, urgent: true)
+            return
+        case .destination, .destinationRight, .destinationLeft:
+            // The arrival message follows, so one notice about the side is enough.
+            guard stage == 1 else { return }
+        default:
+            guard preferences.verbosity.includesManeuverStage(stage) else { return }
+        }
+        let text = stage == 2
+            ? VoiceGuidancePhrases.action(maneuver).map { $0 + "." } ?? sentence(maneuver, distance: nil)
+            : sentence(maneuver, distance: distance)
+        enqueueManeuver(key: "maneuver|\(identity)|stage-\(stage)", text: text,
+                        lanes: stage == 2 ? nil : VoiceGuidancePhrases.lanes(lanes, for: maneuver), chained: stage == 0 ? nil : chained, urgent: stage == 2)
+    }
 
-        let distancePrefix = distancePrefix(distance, immediate: stage == 2)
-        let key = "maneuver|\(maneuverIdentity(maneuver, coordinate: coordinate))|stage-\(stage)"
-        let providerText = stage == 0 ? maneuver.information?.verbalAlert
-            : (stage == 2 ? maneuver.information?.verbalSuccinct : maneuver.information?.verbalBefore)
-        let instruction = providerText.flatMap { $0.isEmpty ? nil : $0 } ?? maneuver.spokenInstruction
-        scheduler.enqueue(
-            key: key,
-            text: (distancePrefix ?? "") + instruction + (stage != 2 ? lanes.map { " " + $0.instruction } ?? "" : ""),
-            priority: stage == 2 ? .maneuverNow : .navigation
-        )
+    private func sentence(_ maneuver: Maneuver, distance: Double?, following: Maneuver? = nil) -> String {
+        let text = VoiceGuidancePhrases.full(maneuver, following: following).map { $0 + "." }
+            ?? maneuver.spokenInstruction
+        return VoiceGuidancePhrases.sentence(text, distance: distance)
+    }
+
+    private func enqueueManeuver(key: String, text: String, lanes: String?, chained: String?, urgent: Bool) {
+        scheduler.enqueue(key: key, text: [text, lanes, chained].compactMap { $0 }.joined(separator: " "),
+                          priority: urgent ? .maneuverNow : .navigation)
+    }
+
+    /// Confirms the road right after starting or rerouting and before a long quiet stretch.
+    private func announceContinuation(distance: Double, preparation: Double, identity: String) {
+        guard preferences.verbosity != .concise, distance.isFinite,
+              distance >= (awaitsFirstInstruction ? preparation + 150 : 3_000) else { return }
+        awaitsFirstInstruction = false
+        scheduler.enqueue(key: "continue|\(identity)",
+                          text: "Kontynuuj przez \(VoiceGuidancePhrases.length(distance)).", priority: .navigation)
+    }
+
+    /// An intermediate stop is not a router manoeuvre, so it needs its own notice.
+    func announceStop(named name: String, isCharging: Bool, distance: Double, id: UUID) {
+        guard distance.isFinite, (0...400).contains(distance) else { return }
+        scheduler.enqueue(key: "stop|\(id)",
+                          text: VoiceGuidancePhrases.sentence("\(isCharging ? "Ładowanie" : "Postój"): \(name).", distance: distance),
+                          priority: .navigation)
     }
 
     func announceTransit(_ instruction: String, key: String, urgent: Bool = false) {
@@ -217,7 +259,7 @@ final class VoiceGuidanceEngine {
         preferences.verbosity.includesAlightingStage(remainingStops)
     }
 
-    func announce(_ alert: RoadSafetyAlert, distance: Double) {
+    func announce(_ alert: RoadSafetyAlert, distance: Double, speed: Double) {
 #if os(iOS)
         if alert.type == .congestion || alert.type == .roadClosed {
             announceTrafficNotice(alert.type == .congestion ? .jam : .roadClosed,
@@ -226,66 +268,57 @@ final class VoiceGuidanceEngine {
         }
 #endif
         guard preferences.verbosity.includes(alert.type),
-              let stage = roadAlertStage(for: distance) else { return }
-        let priority: VoiceAnnouncementPriority = alert.type == .roadClosed ? .critical : .safety
+              let stage = RoadAlertVoicePolicy.stage(distance: distance, speed: speed,
+                                                     isEnforcement: alert.type.isEnforcement),
+              // The end of a measured section matters only when it is reached.
+              alert.type != .averageSpeedEnd || stage == 1 else { return }
         let eventIdentity = voiceEventIdentity(kind: voiceEventKind(for: alert.type),
                                                coordinate: alert.coordinate)
-        let key = "road-event|\(eventIdentity)|stage-\(stage)"
         scheduler.enqueue(
-            key: key,
-            text: (distancePrefix(distance, immediate: stage == 2) ?? "") + alert.title,
-            priority: stage == 2 ? max(priority, .maneuverNow) : priority
+            key: "road-event|\(eventIdentity)|stage-\(stage)",
+            text: VoiceGuidancePhrases.sentence(VoiceGuidancePhrases.alert(alert) + ".",
+                                                distance: stage == 0 ? distance : nil),
+            priority: alert.type == .roadClosed ? .critical : .safety
         )
     }
 
-    func announce(_ incident: TrafficIncident, distance: Double) {
+    func announce(_ incident: TrafficIncident, distance: Double, speed: Double) {
 #if os(iOS)
         if incident.isActive(), let category = incident.trafficNoticeCategory {
-            announceTrafficNotice(category, coordinate: incident.coordinate, distance: distance, reportID: incident.id)
+            announceTrafficNotice(category, coordinate: incident.coordinate, distance: distance,
+                                  reportID: incident.id, delaySeconds: incident.delaySeconds)
             // A grouped incident can also carry a distinct safety warning.
             if incident.cause.label == nil && (incident.category == category || incident.category == .cluster ||
                 incident.category == .unknown) { return }
         }
 #endif
         guard incident.isActive(),
-              (preferences.verbosity.includes(incident.category) ||
-               (preferences.verbosity != .concise && incident.isImportantDuringNavigation)),
-              let stage = roadAlertStage(for: distance) else { return }
+              preferences.verbosity.includes(incident.category) ||
+                (preferences.verbosity != .concise && (incident.severity == .major || incident.cause.label != nil)),
+              RoadAlertVoicePolicy.stage(distance: distance, speed: speed, isEnforcement: false) != nil else { return }
         let isCritical = incident.isRoadClosure ||
             ((incident.category == .accident || incident.category == .dangerousConditions || incident.category == .ice)
                 && incident.affectsRouting && incident.severity == .major && distance <= 300)
-        let priority: VoiceAnnouncementPriority = isCritical ? .critical :
-            (incident.cause == .policeCheckpoint || incident.category == .jam || incident.category == .cluster ? .informational : .safety)
-        var message = incident.alertTitle
-        if let detail = incident.detailDescriptions.first { message += ". " + detail }
-        if preferences.verbosity == .detailed,
-           incident.category == .jam,
-           let delay = incident.delaySeconds,
-           delay > 0 {
-            message += ". Opóźnienie około \(max(1, Int((Double(delay) / 60).rounded()))) minut."
-        }
         let eventIdentity = voiceEventIdentity(kind: voiceEventKind(for: incident.category),
                                                coordinate: incident.coordinate)
+        // Provider descriptions can be long or repeat the title; they stay on the screen.
         scheduler.enqueue(
-            key: "road-event|\(eventIdentity)|stage-\(stage)",
-            text: (distancePrefix(distance, immediate: stage == 2) ?? "") + message,
-            priority: stage == 2 ? max(priority, .maneuverNow) : priority
+            key: "road-event|\(eventIdentity)|stage-0",
+            text: VoiceGuidancePhrases.sentence(incident.alertTitle + ".", distance: distance),
+            priority: isCritical ? .critical : .safety
         )
     }
 
 #if os(iOS)
-    func trafficNotice(_ category: TrafficIncidentCategory, coordinate: Coordinate,
-                       distance: Double, reportID: String? = nil) -> (key: String, text: String)? {
+    func trafficNotice(_ category: TrafficIncidentCategory, coordinate: Coordinate, distance: Double,
+                       reportID: String? = nil, delaySeconds: Int? = nil) -> (key: String, text: String)? {
         guard preferences.isEnabled, preferences.volume > 0, coordinate.isValidValhallaCoordinate,
               (0...1_200).contains(distance), category == .jam || category == .roadClosed else { return nil }
-        let event = category == .jam ? "zaczyna się korek" : "droga jest zamknięta"
-        let text: String
-        if distance < 3 {
-            text = "Tu \(event)."
-        } else {
-            let meters = max(5, Int((distance / 5).rounded()) * 5)
-            text = "Za \(meters.formatted(.number.locale(PolishRegionalFormat.locale))) metrów \(event)."
+        var event = category == .jam ? "Zaczyna się korek" : "Droga jest zamknięta"
+        if category == .jam, let delaySeconds, delaySeconds >= 120 {
+            event += ", opóźnienie około \(VoiceGuidancePhrases.minutes(Double(delaySeconds)))"
         }
+        let text = VoiceGuidancePhrases.sentence(event + ".", distance: distance)
         // Nearby and route reports can give different coordinates for the same ID.
         // Other sources at the same point share the initial geographic key.
         let geographicKey = "traffic|\(voiceEventIdentity(kind: category.rawValue, coordinate: coordinate))"
@@ -298,50 +331,58 @@ final class VoiceGuidanceEngine {
     }
 
     private func announceTrafficNotice(_ category: TrafficIncidentCategory, coordinate: Coordinate,
-                                       distance: Double, reportID: String) {
-        if let notice = trafficNotice(category, coordinate: coordinate, distance: distance, reportID: reportID) {
+                                       distance: Double, reportID: String, delaySeconds: Int? = nil) {
+        if let notice = trafficNotice(category, coordinate: coordinate, distance: distance,
+                                      reportID: reportID, delaySeconds: delaySeconds) {
             scheduler.enqueue(key: notice.key, text: notice.text, priority: .safety)
         }
     }
 #endif
 
-    func announceArrival(destination: Destination?, transportMode: TransportMode) {
+    func announceArrival(destination: Destination?) {
         let destinationKey = destination.map {
             "\(Int(($0.coordinate.latitude * 10_000).rounded()))-\(Int(($0.coordinate.longitude * 10_000).rounded()))"
         } ?? "unknown"
-        let instruction: String
-        switch transportMode {
-        case .car: instruction = "Cel osiągnięty samochodem."
-        case .walking: instruction = "Cel osiągnięty pieszo."
-        case .bicycle: instruction = "Cel osiągnięty rowerem."
-        case .transit: instruction = "Cel osiągnięty komunikacją miejską."
-        }
-        scheduler.enqueue(key: "arrival|\(destinationKey)", text: instruction, priority: .critical)
+        scheduler.enqueue(key: "arrival|\(destinationKey)", text: "Jesteś na miejscu.", priority: .critical)
     }
 
     func announceFasterRoute(savedSeconds: TimeInterval, routeID: UUID) {
         guard savedSeconds >= 120 else { return }
-        let minutes = max(2, Int((savedSeconds / 60).rounded()))
         scheduler.enqueue(key: "faster-route|\(routeID)",
-            text: "Wybrano szybszą trasę. Oszczędzisz około \(minutes) minut.", priority: .navigation)
+            text: "Wybrano szybszą trasę. Oszczędzisz około \(VoiceGuidancePhrases.minutes(savedSeconds)).",
+            priority: .navigation)
     }
 
     func announceReroute(number: Int) {
-        scheduler.enqueue(key: "reroute|\(number)", text: "Trasa została przeliczona.", priority: .navigation)
+        awaitsFirstInstruction = true
+        // Call before publishing the new progress, so the first instruction follows this message.
+        scheduler.enqueue(key: "reroute|\(number)", text: "Nowa trasa.", priority: .navigation)
     }
 
-    private func roadAlertStage(for distance: Double) -> Int? {
-        if distance <= 40 { return 2 }
-        if distance <= 250 { return 1 }
-        if distance <= 1_200 { return 0 }
-        return nil
+    func announceRerouteFailure(afterReroute number: Int) {
+        scheduler.enqueue(key: "reroute-failed|\(number)",
+                          text: "Nie udało się wyznaczyć nowej trasy. Spróbuję ponownie.", priority: .navigation)
     }
 
-    private func distancePrefix(_ distance: Double, immediate: Bool) -> String? {
-        guard !immediate, distance >= 50 else { return nil }
-        let bucket = Int(distance / 50) * 50
-        guard bucket > 0 else { return nil }
-        return "Za \(bucket) metrów "
+    /// Called every second while the signal is missing; the key keeps it to one message per gap.
+    func announceSignalLost() {
+        guard preferences.verbosity != .concise else { return }
+        isSignalLost = true
+        scheduler.enqueue(key: "signal-lost|\(signalLossNumber)", text: "Brak sygnału GPS.", priority: .safety)
+    }
+
+    func announceSignalRestored() {
+        guard isSignalLost else { return }
+        isSignalLost = false
+        let wasSpoken = scheduler.hasSpoken("signal-lost|\(signalLossNumber)")
+        signalLossNumber += 1
+        guard wasSpoken else { return }
+        scheduler.enqueue(key: "signal-restored|\(signalLossNumber)", text: "Sygnał GPS wrócił.", priority: .safety)
+    }
+
+    func announceSpeedLimitExceeded(limit: Int, at date: Date) {
+        scheduler.enqueue(key: "speed-limit|\(limit)|\(Int(date.timeIntervalSince1970))",
+                          text: "Zwolnij. Ograniczenie do \(limit).", priority: .safety)
     }
 
     private func voiceEventKind(for type: RoadAlertType) -> String {
@@ -441,6 +482,8 @@ private final class VoiceAnnouncementScheduler: NSObject, AVSpeechSynthesizerDel
 #endif
     }
 
+    func hasSpoken(_ key: String) -> Bool { spokenKeys.contains(key) }
+
     func discardQueuedAnnouncements(withPrefix prefix: String) {
         let obsolete = queue.filter { $0.key.hasPrefix(prefix) }
         for announcement in obsolete {
@@ -522,7 +565,9 @@ private final class VoiceAnnouncementScheduler: NSObject, AVSpeechSynthesizerDel
 #endif
         guard let next = queue.first else { return }
         if !next.priority.bypassesCooldown {
-            let remaining = 2.5 - Date().timeIntervalSince(lastSpeechEndedAt)
+            // Guidance may follow almost at once; warnings leave the driver a moment of silence.
+            let pause = next.priority == .navigation ? 0.8 : 2.5
+            let remaining = pause - Date().timeIntervalSince(lastSpeechEndedAt)
             if remaining > 0 {
                 guard cooldownTask == nil else { return }
                 cooldownTask = Task { @MainActor [weak self] in

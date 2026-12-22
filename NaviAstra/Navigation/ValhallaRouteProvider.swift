@@ -82,46 +82,6 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
         return SearchRouteEstimate(travelTime: metric.time, distanceMeters: metric.distance)
     }
 
-    func walkingCosts(from source: Coordinate, to targets: [Coordinate]) async throws -> [WalkingRouteCost?] {
-        guard endpoint.scheme == "https", !targets.isEmpty else { throw RoutingError.invalidEndpoint }
-        var request = URLRequest(url: endpoint.appendingPathComponent("sources_to_targets"))
-        request.httpMethod = "POST"
-        request.timeoutInterval = 15
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("NaviAstra", forHTTPHeaderField: "X-Client-Id")
-        request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "sources": [["lat": source.latitude, "lon": source.longitude]],
-            "targets": targets.map { ["lat": $0.latitude, "lon": $0.longitude] },
-            "costing": "pedestrian",
-            "units": "kilometers",
-            "verbose": false,
-            "shape_format": "polyline6"
-        ])
-        try await ValhallaRequestGate.shared.waitUntilAllowed(for: endpoint)
-        let (data, response) = try await RoadRoutingContext.data(for: request)
-        try ValhallaServices.validate(data: data, response: response)
-        guard let result = try? JSONDecoder().decode(MatrixResponse.self, from: data) else { throw RoutingError.invalidResponse }
-        let matrix = result.sourcesToTargets
-        guard let durations = matrix.durations.first, durations.count == targets.count,
-              let distances = matrix.distances.first, distances.count == targets.count else {
-            throw RoutingError.invalidResponse
-        }
-        let shapes = matrix.shapes?.first
-        return targets.indices.map { index in
-            guard let duration = durations[index], let distanceKilometers = distances[index],
-                  duration.isFinite, duration >= 0, distanceKilometers.isFinite, distanceKilometers >= 0 else { return nil }
-            let encodedShape: String?
-            if let shapes, shapes.indices.contains(index) { encodedShape = shapes[index] }
-            else { encodedShape = nil }
-            let coordinates = encodedShape.flatMap { shape in
-                let points = Polyline6.decode(shape)
-                return points.count > 1 ? points : nil
-            }
-            return WalkingRouteCost(duration: duration, distance: distanceKilometers * 1_000,
-                                    coordinates: coordinates)
-        }
-    }
-
     func calculateRoutes(from: Coordinate, to: Coordinate, through: [Coordinate], mode: TransportMode,
                          preferences: RoutingPreferences, avoiding: [Coordinate]) async throws -> [NavigationRoute] {
         func primaryRoute(includeNearbyRoads: Bool) async throws -> (Data, Bool) {
@@ -454,34 +414,6 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
     private struct SearchEstimateSummary: Decodable {
         let time: Double
         let length: Double
-    }
-    private struct MatrixResponse: Decodable {
-        let sourcesToTargets: WalkingMatrix
-
-        private enum CodingKeys: String, CodingKey { case sourcesToTargets = "sources_to_targets" }
-
-        init(from decoder: Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            if let concise = try? container.decode(WalkingMatrix.self, forKey: .sourcesToTargets) {
-                sourcesToTargets = concise
-            } else {
-                let rows = try container.decode([[WalkingMatrixCell]].self, forKey: .sourcesToTargets)
-                sourcesToTargets = WalkingMatrix(
-                    durations: rows.map { $0.map(\.time) },
-                    distances: rows.map { $0.map(\.distance) },
-                    shapes: rows.map { $0.map(\.shape) })
-            }
-        }
-    }
-    private struct WalkingMatrix: Decodable {
-        let durations: [[Double?]]
-        let distances: [[Double?]]
-        let shapes: [[String?]]?
-    }
-    private struct WalkingMatrixCell: Decodable {
-        let time: Double?
-        let distance: Double?
-        let shape: String?
     }
     private struct Alternate: Decodable { let trip: Trip }
     private struct Trip: Decodable {

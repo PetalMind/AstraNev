@@ -18,6 +18,7 @@ nonisolated enum VoiceCommand: Equatable {
     case avoidHighways
     case avoidTolls
     case alternativeRoute
+    case report(RoadReportKind)
     case confirm
     case cancel
     /// The index is zero based; the dialogue must check it against its current results.
@@ -242,6 +243,11 @@ nonisolated struct VoiceCommandParser {
             (.avoidHighways, ["omin autostrady", "omijaj autostrady", "unikaj autostrad", "wybierz trase bez autostrad", "trasa bez autostrad"]),
             (.avoidTolls, ["omin oplaty", "omijaj oplaty", "unikaj oplat", "omijaj drogi platne", "unikaj drog platnych", "wybierz trase bez oplat", "trasa bez oplat"]),
             (.alternativeRoute, ["inna trasa", "trasa alternatywna", "znajdz inna trase", "znajdz trase alternatywna", "objazd"]),
+            (.report(.police), ["zglos policje", "zglos kontrole", "zglos kontrole policyjna", "zglos patrol"]),
+            (.report(.accident), ["zglos wypadek", "zglos kolizje"]),
+            (.report(.hazard), ["zglos zagrozenie", "zglos przeszkode", "zglos niebezpieczenstwo"]),
+            (.report(.jam), ["zglos korek", "zglos zator"]),
+            (.report(.roadworks), ["zglos roboty", "zglos roboty drogowe", "zglos remont"]),
             (.confirm, ["tak", "tak prosze", "potwierdzam", "potwierdz", "zatwierdz", "zgadzam sie"]),
             (.cancel, ["nie", "anuluj", "anuluj polecenie", "anuluj zmiane", "nie zmieniaj", "rezygnuje"]),
             (.next, ["nastepna", "nastepny", "kolejna", "kolejny", "a nastepna", "a nastepny", "pokaz nastepna", "pokaz nastepny", "inna propozycja"]),

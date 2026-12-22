@@ -26,12 +26,6 @@ nonisolated struct Coordinate: Codable, Equatable, Sendable {
     }
 }
 
-struct WalkingRouteCost: Sendable {
-    let duration: TimeInterval
-    let distance: Double
-    let coordinates: [Coordinate]?
-}
-
 struct Destination: Identifiable, Codable, Equatable, Sendable {
     var id = UUID()
     var name: String

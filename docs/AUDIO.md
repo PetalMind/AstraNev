@@ -92,6 +92,12 @@ Wyszukiwanie głosowe korzysta również z zapasowego dostawcy GUGiK. Adres miej
 
 Potwierdzenie wymaga aktualnego planu, ważnej pozycji GPS i możliwości dalszej jazdy po zaproponowanym wariancie. Zmiana celu, postojów, ustawień lub bieżącej trasy, utrata wiarygodnej lokalizacji albo zjechanie poza proponowany wariant unieważniają propozycję. Wtedy trzeba ponownie poprosić o inną trasę. Astra nie zastępuje zaakceptowanej propozycji innym, nieodczytanym wariantem. Brak rzeczywiście innej trasy lub błąd obliczeń daje polski komunikat i zachowuje dotychczasowe prowadzenie. Zmiana nie rozpoczyna nowej podróży; aktualizuje geometrię, postęp, wskazówki i dane ruchu w istniejącej sesji. W komunikacji miejskiej wybór innego połączenia pozostaje dostępny w podglądzie podróży.
 
+### Miejsca i zgłoszenia
+
+„Znajdź parking” lub „Znajdź stację” podczas podróży oraz na podglądzie trasy szuka wzdłuż trasy i proponuje postój. Bez wyznaczonej trasy szuka w pobliżu, a wybrane miejsce staje się celem podróży.
+
+„Zgłoś wypadek”, „Zgłoś korek”, „Zgłoś kontrolę”, „Zgłoś zagrożenie” i „Zgłoś roboty” zapisują zdarzenie tak samo jak przycisk „Zgłoś zdarzenie” w panelu jazdy: na tym urządzeniu, na 30 minut i tylko przy świeżej, dokładnej pozycji GPS.
+
 ## Etap 3 — Skróty, rozpoznawanie offline i blokada ekranu
 
 `NaviAstraVoiceShortcuts` udostępnia: „Rozmowa głosowa”, „Do domu”, „Do pracy”, „Czas dojazdu” oraz „Wycisz komunikaty”. Akcja „Ustaw wyciszenie nawigacji” pozwala również ustawić parametr wyciszenia na wyłączony. Wszystkie intencje otwierają aplikację na pierwszym planie, wymagają uwierzytelnienia (`requiresAuthentication`) i są wykonywane w procesie głównej aplikacji. Nie ma intencji kończącej podróż ani potwierdzającej oczekującą zmianę.
@@ -122,15 +128,28 @@ Dystans, prędkość i złożoność manewru wyznaczają trzy etapy przez `Guida
 | Bliższy | do `max(80, min(próg wcześniejszy × 0,6, v × (8 + 3c)))` m | „Za … metrów …” |
 | Bezpośredni | do `min(45, max(20, v × 1,5))` m | Sama instrukcja manewru |
 
-Poza samochodem wcześniejszy próg wynosi `max(45, min(150, v × 24))` m, bliższy `max(20, v × 8)` m, a bezpośredni 12 m. Odległość we wcześniejszych etapach jest zaokrąglana w dół do 50 m. Prefiks jest pomijany poniżej 50 m, więc system nie wypowie „Za 0 metrów”. Tryb „Mała” pomija etap bliższy. Treść korzysta z instrukcji dostawcy dla odpowiedniego etapu albo z `Maneuver.spokenInstruction`; wcześniejsze etapy mogą dodawać wskazówkę pasów. Wjazd na rondo ma jeden klucz zapowiedzi, a bezpośredni komunikat zjazdu usuwa nieaktualną zapowiedź wjazdu z kolejki.
+Poza samochodem wcześniejszy próg wynosi `max(45, min(150, v × 24))` m, bliższy `max(20, v × 8)` m, a bezpośredni 12 m. Tryb „Mała” pomija etap bliższy.
+
+Treść zawsze powstaje w `VoiceGuidancePhrases`, a nie z tekstu serwera tras. Ten sam opis służy ekranowi i mowie:
+
+- Odległości są zaokrąglane do wartości, które łatwo zapamiętać: „Za 300 metrów”, „Za półtora kilometra”, „Za 2 kilometry”.
+- Nazwa ulicy, numer drogi i kierunek stoją w pełnym zdaniu: „Za 400 metrów skręć w prawo w ulicę Piotrkowską”. Etap bezpośredni zawiera samą czynność.
+- Gdy następny manewr wypada tuż za bieżącym, dochodzi „Potem od razu skręć w lewo”.
+- Wskazówka pasów mówi, których pasów się trzymać, i nie powtarza treści „Trzymaj się prawej strony”.
+- Rondo ma jedną zapowiedź z numerem zjazdu („na rondzie zjedź drugim zjazdem”) i krótkie „Zjedź z ronda”. Dodatkową wcześniejszą zapowiedź podaje tylko tryb „Szczegółowa”. Komunikat zjazdu usuwa z kolejki nieaktualną zapowiedź wjazdu.
+- Zmiana nazwy ulicy bez manewru i punkt startu nie są ogłaszane.
+- Po starcie, po zmianie trasy i przed odcinkiem o długości co najmniej 3 km aplikacja mówi „Kontynuuj przez 12 kilometrów”. Tryb „Mała” tego nie robi.
+- Przed celem pada jedno zdanie o stronie drogi. Postój lub ładowanie na trasie ma własną zapowiedź do 400 m przed miejscem.
 
 ### Alerty drogowe i zdarzenia ruchu
 
 Alerty trasy (`RoadSafetyAlert`) są kwalifikowane według typu ustawieniem gadatliwości. Obsługiwane są: fotoradar, początek i koniec odcinkowego pomiaru, kamera na czerwonym świetle, zmiana i zmienny limit, wypadek, roboty drogowe, zamknięcie, korek, przejazd kolejowy, strefa szkolna i niebezpieczny zakręt. Zmiana limitu wypowiada jego wartość, jeśli dostawca ją podał.
 
-Etapy alertu: do 1200 m, do 250 m i bezpośrednio do 40 m. Alerty drogowe są dopasowane do geometrii trasy.
+Zdarzenie ma jedno ostrzeżenie w odległości `max(400, min(1200, v × 35))` m. Kontrole prędkości mają drugie, krótkie przypomnienie w odległości `max(60, min(220, v × 6))` m. Reguły są w `RoadAlertVoicePolicy`. Alerty drogowe są dopasowane do geometrii trasy.
 
-Incydenty ruchu (`TrafficIncident`) mogą dodać wypadek, mgłę, niebezpieczne warunki, deszcz, oblodzenie, korek, zamknięty pas/drogę, roboty, wiatr, podtopienie, objazd lub unieruchomiony pojazd. Incydent musi być z aktualnego, maksymalnie 180-sekundowego obrazu ruchu i znajdować się przed użytkownikiem, w odległości do 1200 m. Gdy dostawca nie podał dystansu po trasie, geometria musi dać się dopasować do trasy z tolerancją 120 m. W trybie „Szczegółowa” komunikat o korku zawiera również opóźnienie, jeśli jest dostępne.
+Przekroczenie ograniczenia o więcej niż 10 km/h przez co najmniej 5 sekund wywołuje „Zwolnij. Ograniczenie do 50.”. Dla tego samego ograniczenia przypomnienie wraca najwcześniej po 5 minutach, dla innego po minucie. Wyłącza je przełącznik ostrzeżeń o prędkości.
+
+Incydenty ruchu (`TrafficIncident`) mogą dodać wypadek, mgłę, niebezpieczne warunki, deszcz, oblodzenie, korek, zamknięty pas/drogę, roboty, wiatr, podtopienie, objazd lub unieruchomiony pojazd. Incydent musi być z aktualnego, maksymalnie 180-sekundowego obrazu ruchu i znajdować się przed użytkownikiem, w tej samej odległości ostrzegania. Gdy dostawca nie podał dystansu po trasie, geometria musi dać się dopasować do trasy z tolerancją 120 m. Komunikat o korku podaje odległość, a przy opóźnieniu od 2 minut także jego długość. Opis od dostawcy danych pozostaje na ekranie i nie jest odczytywany.
 
 ### Komunikacja i dojście
 
@@ -138,9 +157,9 @@ Aktywna podróż komunikacją ogłasza dojście do kolejnego przystanku lub celu
 
 ### Przyjazd i przeliczenie trasy
 
-Przyjazd przechodzi przez wspólną metodę `arriveAtDestination()` i wypowiada komunikat dostosowany do trybu, np. „Cel osiągnięty samochodem.”, o ile głos jest włączony. Komunikat ma priorytet krytyczny. Wykrycie przyjazdu należy do postępu nawigacji, niezależnie od otwarcia panelu asystenta.
+Przyjazd przechodzi przez wspólną metodę `arriveAtDestination()` i wypowiada „Jesteś na miejscu.”, o ile głos jest włączony. Komunikat ma priorytet krytyczny. Wykrycie przyjazdu należy do postępu nawigacji, niezależnie od otwarcia panelu asystenta.
 
-Po udanym przeliczeniu trasy jest dodawana informacja „Trasa została przeliczona”. Reset po reroutingu zachowuje zakończone klucze semantyczne, a usuwa kolejkę i bieżącą wypowiedź. Dzięki temu ten sam manewr lub alert nie wraca tylko dlatego, że provider nadał trasie nowe ID.
+Po udanym przeliczeniu trasy pada „Nowa trasa.”, a zaraz po nim pierwsza instrukcja. Gdy przeliczenie się nie uda, aplikacja mówi o tym raz i próbuje ponownie. Podobnie ogłasza utratę sygnału GPS i jego powrót. Reset po reroutingu zachowuje zakończone klucze semantyczne, a usuwa kolejkę i bieżącą wypowiedź. Dzięki temu ten sam manewr lub alert nie wraca tylko dlatego, że provider nadał trasie nowe ID.
 
 ## Kolejka, priorytety i deduplikacja
 
@@ -152,7 +171,7 @@ Scheduler porządkuje wypowiedzi według priorytetów (od najwyższego):
 4. **Bezpieczeństwo** — pozostałe alerty drogowe i incydenty.
 5. **Informacja** — korek lub zbiorcze utrudnienie.
 
-Priorytet bezpieczeństwa może przerwać informację. Wypowiedzi niższego priorytetu nie przerywają bieżącej. Gdy audio jest zajęte, nowe informacje są pomijane, a pozostałe trafiają do uporządkowanej kolejki. Dla wypowiedzi poza krytycznymi i bezpośrednimi scheduler zachowuje odstęp 2,5 sekundy po zakończonej mowie.
+Priorytet bezpieczeństwa może przerwać informację. Wypowiedzi niższego priorytetu nie przerywają bieżącej. Gdy audio jest zajęte, nowe informacje są pomijane, a pozostałe trafiają do uporządkowanej kolejki. Po zakończonej mowie scheduler zachowuje odstęp: 0,8 sekundy przed zapowiedzią nawigacji i 2,5 sekundy przed ostrzeżeniem lub informacją. Komunikaty krytyczne i bezpośrednie nie czekają.
 
 Klucz `pending` blokuje dodanie tego samego zdarzenia drugi raz podczas oczekiwania lub mówienia. Po callbacku `didStart` klucz jest już traktowany jako zużyty, dzięki czemu przerwanie przez pilniejszy komunikat nie uruchamia pętli powtórzeń przy kolejnym GPS. Callback `didFinish` kończy wypowiedź, a błąd aktywacji sesji, watchdog bez startu i anulowanie przed rozpoczęciem zwalniają klucz, pozwalając na ponowienie. Watchdog kończy próbę, jeśli syntezator nie rozpocznie jej w ciągu 8 sekund.
 
@@ -166,7 +185,7 @@ Preferencje są zapisywane w `UserDefaults` pod kluczami `voiceEnabled`, `voiceV
 
 Użytkownik może ustawić:
 
-- **Gadatliwość:** „Mała”, „Standardowa” lub „Szczegółowa”. Mała pomija bliższy etap manewru, korek, zdarzenia zbiorcze i część mniej krytycznych alertów; nadal podaje wysiadanie na następnym przystanku. Standardowa pomija korki i zdarzenia zbiorcze. Szczegółowa obejmuje znane typy i podaje czas opóźnienia korka, gdy dostawca go udostępni.
+- **Gadatliwość:** „Mała” podaje manewry, kontrole prędkości, wypadki, zamknięcia, korki i wysiadanie na następnym przystanku. „Standardowa” dodaje bliższy etap manewru, potwierdzenie jazdy prosto, znak STOP, roboty, przejazdy kolejowe, strefy szkolne, niebezpieczne zakręty i utrudnienia. „Szczegółowa” dodaje pozostałe znaki, zmiany ograniczeń, pogodę i wcześniejsze zapowiedzi rond.
 - **Głos:** automatyczny polski głos systemowy albo dowolny głos z listy udostępnionej przez system, podzielonej na polskie i pozostałe języki. Lista pokazuje nazwę, język i jakość; odświeża się przy otwarciu i po powrocie do aplikacji. Komunikaty pozostają po polsku, więc głosy innych języków mogą wymawiać je z akcentem. Niedostępny zapisany identyfikator jest oznaczony w ustawieniach; synteza korzysta wtedy z automatycznego polskiego głosu. Dodatkowe głosy pobiera się w ustawieniach dostępności urządzenia.
 - **Tempo:** suwak `0.38–0.62` przekazywany do `AVSpeechUtterance.rate`.
 - **Głośność komunikatu:** suwak `0–1` przekazywany do `AVSpeechUtterance.volume`; nie zmienia systemowej głośności ani muzyki.

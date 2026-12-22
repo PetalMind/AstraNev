@@ -86,7 +86,7 @@ nonisolated struct OpenVoiceConversationIntent: AppIntent {
 
 nonisolated struct NavigateHomeVoiceIntent: AppIntent {
     static let title: LocalizedStringResource = "Prowadź do domu"
-    static let description: IntentDescription? = IntentDescription("Otwiera NaviAstrę i przygotowuje trasę do zapisanego domu. Zmianę celu potwierdzisz w aplikacji.")
+    static let description: IntentDescription? = IntentDescription("Otwiera NaviAstrę i rozpoczyna prowadzenie do zapisanego domu.")
     static let openAppWhenRun = true
     static var supportedModes: IntentModes { .foreground }
     static var allowedExecutionTargets: IntentExecutionTargets { .main }
@@ -102,7 +102,7 @@ nonisolated struct NavigateHomeVoiceIntent: AppIntent {
 
 nonisolated struct NavigateWorkVoiceIntent: AppIntent {
     static let title: LocalizedStringResource = "Prowadź do pracy"
-    static let description: IntentDescription? = IntentDescription("Otwiera NaviAstrę i przygotowuje trasę do zapisanej pracy. Zmianę celu potwierdzisz w aplikacji.")
+    static let description: IntentDescription? = IntentDescription("Otwiera NaviAstrę i rozpoczyna prowadzenie do zapisanej pracy.")
     static let openAppWhenRun = true
     static var supportedModes: IntentModes { .foreground }
     static var allowedExecutionTargets: IntentExecutionTargets { .main }

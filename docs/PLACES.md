@@ -51,6 +51,10 @@ Dla marek i kategorii ranking najpierw porównuje zgodność wyniku z dopisaną 
 
 Wyniki Photon są przede wszystkim wynikami geokodera: zawierają nazwę/adres, położenie i — gdy jest dostępny — identyfikator obiektu OSM. Photon nie jest źródłem godzin otwarcia w tym przepływie. Godziny w karcie pochodzą z tagu `opening_hours` OSM albo z danych już dołączonych do wyszukiwania OSM.
 
+### Miejsca po trasie
+
+Podczas jazdy lista „Po trasie” korzysta z OpenStreetMap wzdłuż pozostałej trasy. Gdy serwer nie odpowie w 12 sekund lub zwróci błąd, aplikacja pyta Mapy Apple wokół pięciu punktów trasy oddalonych o 8 km, zaczynając od pozycji samochodu. Pozostawia tylko miejsca leżące przy trasie i porządkuje je według kolejności na drodze. MOP-y i punkty odbioru przesyłek nie mają tego zastępstwa, bo Mapy Apple ich nie rozróżniają. Reguły są w `NearbyPlaceSearchProvider`.
+
 ## Paczkomaty i punkty odbioru przesyłek
 
 Wyszukiwarka rozpoznaje InPost, DPD, DHL, ORLEN Paczkę, Allegro One, Pocztex / Pocztę Polską, GLS, UPS, FedEx i Amazon Locker. Można wpisać np. „InPost”, „paczkomaty Warszawa”, „paczkomat InPost Łódź”, „ORLEN Paczka” albo „DPD po trasie”. Samo „ORLEN” zachowuje dotychczasowe wyszukiwanie marki. Skrót „Paczkomaty i punkty odbioru” jest dostępny w wyszukiwaniu i w panelu miejsc w pobliżu. Panel zachowuje filtrowanie według operatora i dostępnych godzin otwarcia, zapisywanie miejsca oraz wybór jako celu lub postoju.

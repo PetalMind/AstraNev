@@ -86,16 +86,6 @@ extension TripRecord {
         }
         return segments.enumerated().map { TripTraceSegment(id: $0.offset, coordinates: $0.element) }
     }
-
-    func tracePoint(at elapsed: TimeInterval) -> TripTracePoint? {
-        // Compatibility for one-off consumers. Playback views keep a prepared
-        // TripPlaybackTimeline so validation and sorting happen only once.
-        guard let position = TripPlaybackTimeline(trip: self).position(at: elapsed) else { return nil }
-        return TripTracePoint(coordinate: position.coordinate,
-            timestamp: position.kind == .interpolated ? position.timelineDate : position.measurementDate,
-            speedKph: position.speedKph,
-            startsSegment: position.kind == .gap || position.kind == .beforeFirstFix || position.kind == .afterLastFix)
-    }
 }
 
 nonisolated struct TripHeatCell: Identifiable, Sendable {

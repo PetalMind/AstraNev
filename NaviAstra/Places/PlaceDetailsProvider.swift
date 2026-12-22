@@ -95,16 +95,6 @@ struct PlaceDetails: Codable, Identifiable {
     var paymentMethods: [String]? = nil
     var chargingSockets: [String]? = nil
 
-    @MainActor var openingHoursInfo: PlaceOpeningHours? {
-        guard let openingHours else { return nil }
-        // A POI's local time cannot be safely inferred from the device clock.
-        guard coordinate == nil || timeZoneIdentifier != nil else { return nil }
-        return PlaceOpeningHours(rawValue: openingHours,
-                                 coordinate: coordinate,
-                                 countryCode: countryCode,
-                                 timeZoneIdentifier: timeZoneIdentifier)
-    }
-
     var websiteURL: URL? {
         guard let website else { return nil }
         var value = website.trimmingCharacters(in: .whitespacesAndNewlines)

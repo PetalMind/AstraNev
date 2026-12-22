@@ -1,40 +1,22 @@
 import Foundation
 
 extension NavigationSession {
-    func flowDistanceRange(on route: NavigationRoute,
-                                   flow: TrafficFlow) -> (start: Double, end: Double)? {
-        if projectedFlowRouteID != route.id || projectedFlowUpdatedAt != flow.updatedAt ||
-            projectedFlowCoordinates != flow.coordinates {
-            let distances = flow.coordinates.compactMap { coordinate -> Double? in
-                guard let projection = routeProgressTracker.projectRoadCoordinate(
-                    route: route, coordinate: coordinate),
-                      projection.distanceFromRoute <= RouteTrafficMonitor.routeMatchToleranceMeters else {
-                    return nil
-                }
-                return projection.alongRoute
-            }
-            projectedFlowRouteID = route.id
-            projectedFlowUpdatedAt = flow.updatedAt
-            projectedFlowCoordinates = flow.coordinates
-            projectedFlowDistanceRange = distances.min().flatMap { start in
-                distances.max().map { (start: start, end: $0) }
-            }
+    /// Distance to the next planned stop. Projections are cached until the route or stops change.
+    private func nextStop(on route: NavigationRoute, after traveled: Double)
+        -> (destination: Destination, distance: Double, isCharging: Bool)? {
+        let charging = state.routingPreferences.evPlanningEnabled ? state.evChargingStops : []
+        let stops = state.waypoints + charging
+        guard !stops.isEmpty else { return nil }
+        let coordinates = stops.map { state.waypointNavigationTargets[$0.id]?.coordinate ?? $0.coordinate }
+        if projectedStopsRouteID != route.id || projectedStopCoordinates != coordinates {
+            projectedStopsRouteID = route.id
+            projectedStopCoordinates = coordinates
+            projectedStopDistances = coordinates.map { MapMatcher.project($0, onto: route.coordinates)?.alongRoute }
         }
-        return projectedFlowDistanceRange
-    }
-
-    func chargingStopDistances(on route: NavigationRoute) -> [Double?] {
-        let coordinates = route.chargingStops.map { stop in
-            state.waypointNavigationTargets[stop.destination.id]?.coordinate ?? stop.destination.coordinate
-        }
-        if projectedChargingRouteID != route.id || projectedChargingCoordinates != coordinates {
-            projectedChargingRouteID = route.id
-            projectedChargingCoordinates = coordinates
-            projectedChargingDistances = coordinates.map { coordinate in
-                MapMatcher.project(coordinate, onto: route.coordinates)?.alongRoute
-            }
-        }
-        return projectedChargingDistances
+        return stops.indices.compactMap { index in
+            guard let position = projectedStopDistances[index], position >= traveled else { return nil }
+            return (stops[index], position - traveled, index >= state.waypoints.count)
+        }.min { $0.1 < $1.1 }
     }
 
     func updateProgress(reuseJourneyMatch: Bool = false) {
@@ -151,11 +133,14 @@ extension NavigationSession {
         let next = measurement.nextManeuver
         let maneuverDistance = measurement.distanceToNextManeuver
         state.laneGuidance = next.flatMap { LaneGuidanceEngine.guidance(for: $0) }
+        let following = next.flatMap { current in
+            route.maneuvers.first { $0.shapeIndex > current.shapeIndex && $0.kind != .becomes }
+        }
         let followingDistance: Double? = next.flatMap { current in
-            guard let index = route.maneuvers.firstIndex(where: { $0.id == current.id }),
-                  route.maneuvers.indices.contains(index + 1) else { return nil }
-            return routeProgressTracker.cameraGeometry(for: route).distance(
-                from: current.shapeIndex, through: route.maneuvers[index + 1].shapeIndex)
+            following.map {
+                routeProgressTracker.cameraGeometry(for: route).distance(
+                    from: current.shapeIndex, through: $0.shapeIndex)
+            }
         }
         state.guidanceQuality = next.map { GuidanceQualityEngine.evaluate(maneuver: $0,
             followingDistance: followingDistance, speed: location.speed, mode: state.transportMode) }
@@ -205,14 +190,24 @@ extension NavigationSession {
                 ? route.coordinates[next.shapeIndex] : nil
             voice.announce(next, coordinate: maneuverCoordinate,
                            distance: max(0, maneuverDistance), speed: max(0, location.speed),
-                           quality: state.guidanceQuality, lanes: state.laneGuidance)
+                           quality: state.guidanceQuality, lanes: state.laneGuidance, following: following)
+            if let stop = nextStop(on: route, after: projection.alongRoute) {
+                voice.announceStop(named: stop.destination.name, isCharging: stop.isCharging,
+                                   distance: stop.distance, id: stop.destination.id)
+            }
+        }
+        if state.voiceEnabled, state.transportMode == .car, state.voicePreferences.verbosity != .concise,
+           UserDefaults.standard.object(forKey: "speedWarningsEnabled") as? Bool ?? true,
+           let limit = drivingSpeedLimit(at: location),
+           speedLimitReminder.shouldRemind(speed: location.speed, limit: limit, at: location.timestamp) {
+            voice.announceSpeedLimitExceeded(limit: limit, at: location.timestamp)
         }
         if state.voiceEnabled, MapDisplayPriorityEngine.canPresentRouteAlerts(state) {
             for alert in MapDisplayPriorityEngine.upcomingAlerts(in: state) {
                 guard let alongRoute = alert.distanceAlongRoute else { continue }
                 let distance = alongRoute - projection.alongRoute
                 if distance >= 0 && distance <= 1_200 {
-                    voice.announce(alert, distance: distance)
+                    voice.announce(alert, distance: distance, speed: location.speed)
                 }
             }
             if let snapshot = state.traffic,
@@ -221,14 +216,14 @@ extension NavigationSession {
                     guard let distance = distanceToTrafficIncident(incident, on: route,
                                                                   after: projection.alongRoute),
                           distance >= 0, distance <= 1_200 else { continue }
-                    voice.announce(incident, distance: distance)
+                    voice.announce(incident, distance: distance, speed: location.speed)
                 }
             }
 #if os(iOS)
             if let snapshot = state.traffic {
                 for incident in RouteTrafficMonitor.flowNotices(in: snapshot, on: route) {
                     guard let start = incident.distanceAlongRoute, start > projection.alongRoute else { continue }
-                    voice.announce(incident, distance: start - projection.alongRoute)
+                    voice.announce(incident, distance: start - projection.alongRoute, speed: location.speed)
                 }
             }
 #endif
@@ -344,7 +339,7 @@ extension NavigationSession {
         updateCameraIntent()
         locationManager.stopBackgroundNavigationUpdates()
         if state.voiceEnabled {
-            voice.announceArrival(destination: state.destination, transportMode: state.transportMode)
+            voice.announceArrival(destination: state.destination)
         }
         finishTrip(arrived: true)
     }
@@ -356,31 +351,6 @@ extension NavigationSession {
         guard let projection = RouteTrafficMonitor.incidentProjection(
             incident, geometry: RouteProgressGeometry(route), route: route) else { return nil }
         return projection.alongRoute - traveledDistance
-    }
-
-    func upcomingTrafficDelay(on route: NavigationRoute, after distance: Double) -> Double {
-        guard let traffic = state.traffic else { return 0 }
-        if trafficProjectionRouteID != route.id || trafficProjectionUpdatedAt != traffic.updatedAt {
-            trafficProjectionRouteID = route.id
-            trafficProjectionUpdatedAt = traffic.updatedAt
-            projectedTrafficIncidents = traffic.incidents.compactMap { incident in
-                let coordinates = [incident.coordinate] + incident.geometry
-                let projections = coordinates.compactMap {
-                    routeProgressTracker.projectRoadCoordinate(route: route, coordinate: $0)
-                }.filter {
-                    $0.distanceFromRoute <= RouteTrafficMonitor.routeMatchToleranceMeters
-                }
-                guard let projection = projections.min(by: {
-                    $0.distanceFromRoute < $1.distanceFromRoute
-                }) else { return nil }
-                return (alongRoute: projection.alongRoute, delaySeconds: incident.routingDelaySeconds)
-            }
-        }
-        let delay = projectedTrafficIncidents.reduce(0.0) { total, incident in
-            guard incident.alongRoute > distance + 40 else { return total }
-            return total + Double(max(0, incident.delaySeconds ?? 0))
-        }
-        return min(1_800, delay)
     }
 
     func confirmTransitRide(progress: TransitNavigationProgress, leg: JourneyLeg,
@@ -432,7 +402,7 @@ extension NavigationSession {
             }
             let instruction: String
             if let followingRide {
-                instruction = "Idź do przystanku \(leg.to). Następnie wsiądź do linii \(followingRide.line ?? "MPK"), kierunek \(followingRide.to)."
+                instruction = "Idź do przystanku \(leg.to). Następnie wsiądź do \(lineName(followingRide)), kierunek \(followingRide.direction ?? followingRide.to)."
             } else {
                 instruction = "Idź pieszo do celu: \(leg.to)."
             }
@@ -447,16 +417,20 @@ extension NavigationSession {
             $0.mode.uppercased() != "WALK"
         }
         let transfer = followingRide.map {
-            " Po wysiadaniu przesiądź się na linię \($0.line ?? "MPK") w kierunku \($0.to)."
+            " Potem przesiądź się do \(lineName($0)), kierunek \($0.direction ?? $0.to)."
         } ?? ""
         let tripID = leg.tripID ?? "leg-\(progress.legIndex)"
         if remainingStops == 2, voice.shouldAnnounceAlighting(remainingStops: remainingStops) {
-            voice.announceTransit("Za dwa przystanki wysiądź na \(alightingStop.name).\(transfer)",
+            voice.announceTransit("Za dwa przystanki wysiadasz: \(alightingStop.name).\(transfer)",
                                   key: "alight-2-\(tripID)-\(alightingStop.stopID)")
         } else if remainingStops == 1 {
-            voice.announceTransit("Następny przystanek: \(alightingStop.name). Przygotuj się do wysiadania.\(transfer)",
+            voice.announceTransit("Wysiądź na następnym przystanku: \(alightingStop.name).\(transfer)",
                                   key: "alight-1-\(tripID)-\(alightingStop.stopID)", urgent: true)
         }
+    }
+
+    private func lineName(_ leg: JourneyLeg) -> String {
+        leg.line.flatMap { $0.isEmpty ? nil : "linii \($0)" } ?? "pojazdu"
     }
 
     func journeyLegIdentity(_ leg: JourneyLeg) -> String {
@@ -486,8 +460,6 @@ extension NavigationSession {
                 state.transitVehicles = []
                 state.transitVehiclesUpdatedAt = nil
                 state.transitStops = []
-                state.nearbyTransitStop = nil
-                state.nearbyTransitDepartures = []
             }
             return
         }
@@ -505,8 +477,6 @@ extension NavigationSession {
             state.transitVehicles = feed.vehicles
             state.transitVehiclesUpdatedAt = feed.updatedAt
             state.transitStops = feed.stops
-            state.nearbyTransitStop = feed.nearbyStop
-            state.nearbyTransitDepartures = feed.nearbyDepartures
             if self.state.transportMode == .transit,
                self.state.status == .navigating || self.state.status == .rerouting {
                 self.updateProgress()

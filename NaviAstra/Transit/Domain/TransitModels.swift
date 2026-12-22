@@ -487,6 +487,4 @@ struct TransitVehicleFeed: Sendable {
     let vehicles: [TransitVehicle]
     let updatedAt: Date?
     var stops: [TransitStop] = []
-    var nearbyStop: TransitStop? = nil
-    var nearbyDepartures: [TransitDeparture] = []
 }

@@ -440,7 +440,6 @@ extension NavigationSession {
                         self.invalidateSpeedLimit()
                         if let currentLocation = self.state.location { self.refreshSpeedLimit(for: currentLocation) }
                     }
-                    self.trafficProjectionRouteID = nil
                     self.routeTrafficIncidents = selectedTraffic.incidents
                     self.routeTrafficDataAvailable = true
                     self.routeTrafficUpdatedAt = selectedTraffic.updatedAt
