@@ -9,8 +9,8 @@
   obsługiwane są tablica oraz obiekt z `elements`, współrzędne `lat/lon` lub `center`.
 - Konfiguracja `window.PM_SUPABASE_CONFIG` w HTML strony: publiczny adres Supabase
   i klucz `sb_publishable_…`, taki sam jak w przeglądarce.
-- `GET /rest/v1/app_docs?select=doc_id,data&collection_name=eq.prices&parent_path=is.null&doc_id=eq.ID&limit=1`:
-  jeden zatwierdzony dokument ceny dla stacji. Nagłówek `apikey` zawiera publiczny
+- `GET /rest/v1/app_docs?select=doc_id,data&collection_name=eq.prices&parent_path=is.null&doc_id=in.(ID,ID)&limit=N`:
+  jeden zatwierdzony dokument ceny dla każdej stacji. Nagłówek `apikey` zawiera publiczny
   klucz strony. Nie odczytujemy zgłoszeń oczekujących, kont ani danych kierowców.
 - Pola cen: `pb95`, `pb98`, `on`, `on_plus`, `lpg`; daty: `ud_<paliwo>` z fallbackiem
   do `updated` wyłącznie przy braku pola. `updated_at` rekordu nie jest datą ceny.
@@ -38,6 +38,19 @@ To adapter do obecnego źródła strony, bez gwarancji stabilności zewnętrzneg
 Zmiana domeny API, klucza publicznego lub schematu wymaga aktualizacji providera.
 Odczyt publicznego endpointu i katalogu potwierdzono na żywo; nie uruchamiano
 aplikacji w symulatorze ani na urządzeniu.
+
+## Ceny na liście stacji (iOS 1.1.192)
+
+Lista stacji po trasie i w pobliżu pokazuje przy każdej stacji cenę jednego paliwa
+oraz jej wiek. Domyślne jest paliwo wybranego pojazdu; bez pojazdu ostatnio wybrane
+na liście, a na początku PB 95. Ceny całej listy pobiera jedno zapytanie, z tym samym
+buforem 15 minut i tymi samymi regułami dopasowania co w szczegółach stacji.
+
+„Najtańsze” układa stacje od najniższej ceny: najpierw ceny z ostatnich 5 dni, potem
+starsze, na końcu stacje bez ceny. Oznaczenie „Najtaniej” dostaje tylko świeża cena
+i tylko wtedy, gdy jest z czym ją porównać. Przy co najmniej trzech świeżych cenach
+wartość niższa o ponad 30% od mediany jest traktowana jak pomyłka i nie wygrywa
+porównania. Reguły są w `FuelPriceRanking`. Błąd pobierania cen nie ukrywa stacji.
 
 ## Szybkie dodawanie tankowania podczas postoju
 
