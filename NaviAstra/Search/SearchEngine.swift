@@ -11,6 +11,10 @@ struct ClassifiedQuery {
     var coordinate: Coordinate? = nil
     var alongRoute = false
     var parcelQuery: ParcelPOI.Query? = nil
+    /// The whole phrase, set when the words after a category or a brand may be
+    /// a proper name ("Hotel Europejski") instead of a locality ("hotel Kraków").
+    /// `location` then holds only a candidate that still has to be confirmed.
+    var namedPlaceText: String? = nil
 }
 
 struct QueryClassifier {
@@ -21,6 +25,19 @@ struct QueryClassifier {
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
+    /// Recovers the spelling typed by the user, including Polish letters, for a
+    /// fragment of the normalized query. Services and messages should receive it.
+    nonisolated static func original(_ fragment: String, in raw: String) -> String {
+        let source = raw.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let normalized = normalize(source)
+        guard !fragment.isEmpty, source.count == normalized.count,
+              let range = normalized.range(of: fragment, options: .backwards) else { return fragment }
+        let start = normalized.distance(from: normalized.startIndex, to: range.lowerBound)
+        let length = normalized.distance(from: range.lowerBound, to: range.upperBound)
+        let lower = source.index(source.startIndex, offsetBy: start)
+        return String(source[lower..<source.index(lower, offsetBy: length)])
+    }
+
     func classify(_ raw: String) -> ClassifiedQuery {
         let text = Self.normalize(raw)
         for prefix in ["najblizsza ", "najblizsze ", "najblizszy ", "najblizszej ", "najblizszych "]
@@ -28,56 +45,60 @@ struct QueryClassifier {
             let nearby = classify(String(text.dropFirst(prefix.count)))
             if nearby.intent == .category || nearby.intent == .brand { return nearby }
         }
-        let parts = text.split { $0 == "," || $0 == ";" || $0.isWhitespace }.compactMap { Double($0) }
-        if parts.count == 2, text.range(of: #"^[\d\s.,;+\-]+$"#, options: .regularExpression) != nil,
-           (-90...90).contains(parts[0]), (-180...180).contains(parts[1]) {
-            return ClassifiedQuery(intent: .coordinates, text: raw, coordinate: Coordinate(latitude: parts[0], longitude: parts[1]))
+        if let coordinate = CoordinateQueryParser.coordinate(in: raw) {
+            return ClassifiedQuery(intent: .coordinates, text: raw, coordinate: coordinate)
         }
         let along = text.hasSuffix(" po trasie")
         let clean = along ? String(text.dropLast(" po trasie".count)) : text
         if let postOffice = classifyPostOffice(clean, alongRoute: along) { return postOffice }
         if let parcel = classifyParcel(clean, alongRoute: along) { return parcel }
-        let brands = ["mcdonald's", "mcdonalds", "biedronka", "lidl", "orlen", "shell", "bp", "auchan", "aldi", "kaufland", "zabka", "rossmann", "ikea", "kfc", "doz"]
-        for brand in brands where clean == brand || clean.hasPrefix(brand + " ") || clean.hasPrefix(brand + ",") {
-            let suffix = String(clean.dropFirst(brand.count))
-            let location = locationSuffix(suffix)
-            let canonical = brand == "mcdonalds" ? "McDonald's" : brand == "zabka" ? "Żabka" : brand
-            let pattern = NSRegularExpression.escapedPattern(for: canonical)
-            return ClassifiedQuery(intent: .brand, text: canonical, location: location.isEmpty ? nil : location,
+        for brand in SearchVocabulary.brands {
+            guard let alias = brand.aliases.first(where: { Self.hasWordPrefix(clean, $0) }) else { continue }
+            let pattern = NSRegularExpression.escapedPattern(for: brand.title)
+                .replacingOccurrences(of: " ", with: "[ -]?")
+            let suffix = suffixScope(after: alias, in: clean)
+            return ClassifiedQuery(intent: .brand, text: brand.title, location: suffix.location,
                                    filter: "[~\"^(brand|name|operator)$\"~\"^\(pattern)($|[ ;])\",i]",
-                                   photonTag: "brand:\(canonical)", alongRoute: along)
+                                   photonTag: "brand:\(brand.title)", alongRoute: along,
+                                   namedPlaceText: suffix.namedPlace)
         }
-        let categories: [(String, String)] = [
-            ("stacja benzynowa", "amenity=fuel"), ("stacje benzynowe", "amenity=fuel"),
-            ("stacji benzynowej", "amenity=fuel"), ("stacje benzynowa", "amenity=fuel"),
-            ("stacja paliw", "amenity=fuel"), ("stacje paliw", "amenity=fuel"), ("paliwo", "amenity=fuel"),
-            ("apteka", "amenity=pharmacy"), ("apteki", "amenity=pharmacy"),
-            ("parking", "amenity=parking"), ("parkingi", "amenity=parking"),
-            ("ladowarka", "amenity=charging_station"), ("ladowarki", "amenity=charging_station"),
-            ("stacja ladowania", "amenity=charging_station"), ("stacje ladowania", "amenity=charging_station"),
-            ("supermarket", "shop=supermarket"), ("supermarkety", "shop=supermarket"),
-            ("restauracja", "amenity=restaurant"), ("restauracje", "amenity=restaurant"), ("pizza", "cuisine=pizza"),
-            ("kawa", "amenity=cafe"), ("kawiarnia", "amenity=cafe"), ("kawiarnie", "amenity=cafe"),
-            ("hotel", "tourism=hotel"), ("hotele", "tourism=hotel"),
-            ("szpital", "amenity=hospital"), ("szpitale", "amenity=hospital"),
-            ("bankomat", "amenity=atm"), ("bankomaty", "amenity=atm"),
-            ("toaleta", "amenity=toilets"), ("toalety", "amenity=toilets")]
-        for (word, tag) in categories where clean == word || clean.hasPrefix(word + " ") || clean.hasPrefix(word + ",") {
-            let location = locationSuffix(String(clean.dropFirst(word.count)))
-            let photonTag = tag.replacingOccurrences(of: "=", with: ":")
-            return ClassifiedQuery(intent: .category, text: word, location: location.isEmpty ? nil : location,
-                                   filter: "[\(tag)]", photonTag: photonTag, alongRoute: along)
+        for category in SearchVocabulary.categories {
+            guard let alias = category.aliases.first(where: { Self.hasWordPrefix(clean, $0) }) else { continue }
+            let suffix = suffixScope(after: alias, in: clean)
+            return ClassifiedQuery(intent: .category, text: alias, location: suffix.location,
+                                   filter: category.filter, photonTag: category.tag, alongRoute: along,
+                                   namedPlaceText: suffix.namedPlace)
         }
         let address = PhotonSearchProvider.houseNumber(in: clean) != nil || clean.hasPrefix("ul.") || clean.hasPrefix("ulica ")
         return ClassifiedQuery(intent: clean.isEmpty ? .unknown : address ? .address : .place, text: clean, alongRoute: along)
     }
 
+    private static func hasWordPrefix(_ text: String, _ prefix: String) -> Bool {
+        text == prefix || text.hasPrefix(prefix + " ") || text.hasPrefix(prefix + ",") || text.hasPrefix(prefix + ";")
+    }
+
+    /// A comma or a preposition states a location. Bare words after a category
+    /// can equally be the name of a business and are confirmed before use.
+    private func suffixScope(after alias: String, in text: String) -> (location: String?, namedPlace: String?) {
+        let suffix = String(text.dropFirst(alias.count))
+        let location = locationSuffix(suffix)
+        guard !location.isEmpty else { return (nil, nil) }
+        let words = suffix.trimmingCharacters(in: .whitespacesAndNewlines)
+        let statesLocation = words.hasPrefix(",") || words.hasPrefix(";")
+            || Self.locationPrepositions.contains { words.hasPrefix($0) }
+        return (location, statesLocation ? nil : text)
+    }
+
+    private static let locationPrepositions = ["w ", "we ", "przy ", "obok ", "kolo ", "blisko ", "niedaleko "]
+    private static let nearbyPhrases: Set<String> = [
+        "w tym obszarze", "w poblizu", "w okolicy", "w mojej okolicy", "near me", "tutaj", "tu", "obok",
+        "blisko", "niedaleko", "blisko mnie", "niedaleko mnie", "obok mnie", "kolo mnie", "przy mnie", "najblizej"
+    ]
+
     private func locationSuffix(_ suffix: String) -> String {
         var value = suffix.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ",;")))
-        if ["w tym obszarze", "w poblizu", "blisko mnie", "w okolicy", "near me"].contains(value) {
-            return ""
-        }
-        for prefix in ["w ", "we ", "przy ", "obok "] where value.hasPrefix(prefix) {
+        if Self.nearbyPhrases.contains(value) { return "" }
+        for prefix in Self.locationPrepositions where value.hasPrefix(prefix) {
             value.removeFirst(prefix.count)
             break
         }
@@ -180,13 +201,11 @@ struct SearchEngine {
                 includeContacts: Bool = true,
                 routeEstimator: SearchRouteEstimator = { _, _, _ in nil },
                 onUpdate: @escaping @MainActor ([SearchResult]) -> Void = { _ in }) async throws -> [SearchResult] {
-        let intent = QueryClassifier().classify(query)
-        if intent.alongRoute && context.route.count < 2 { throw SearchError.noActiveRoute }
-        var center = context.area ?? context.origin
-        if let location = intent.location {
-            center = try await resolve(location, near: center)
-        }
-        let searchCenter = center
+        let classified = QueryClassifier().classify(query)
+        if classified.alongRoute && context.route.count < 2 { throw SearchError.noActiveRoute }
+        let scope = try await resolveScope(of: classified, query: query, near: context.area ?? context.origin)
+        let intent = scope.intent
+        let searchCenter = scope.center
         // A map center or a geocoded city scopes places, but cannot stand in for
         // the actual departure point when presenting a route distance or time.
         let routeOrigin = context.origin
@@ -232,7 +251,11 @@ struct SearchEngine {
         defer { progressive?.cancel() }
         // The suffix is part of the request, not only a geocoding hint. Searching
         // just "BP" loses the street even when the provider knows its address.
-        let providerQuery = [intent.text, intent.location].compactMap { $0 }.joined(separator: ", ")
+        // Keep the user's spelling: normalized text has no Polish letters.
+        let providerQuery = [
+            QueryClassifier.original(intent.text, in: query),
+            intent.location.map { SearchLocality.nominative(of: $0) ?? QueryClassifier.original($0, in: query) }
+        ].compactMap { $0 }.joined(separator: ", ")
         let publicationState = SearchCandidatePublicationState()
         // Publish provider replies before waiting for other sources or route estimates.
         let publishCandidates: ([SearchResult]) -> Void = { candidates in
@@ -252,7 +275,8 @@ struct SearchEngine {
         var candidates: [SearchResult]
         if let coordinate = intent.coordinate {
             candidates = [SearchResult(
-                destination: Destination(name: query, coordinate: coordinate),
+                destination: Destination(name: CoordinateQueryParser.title(for: query, coordinate: coordinate),
+                                         coordinate: coordinate),
                 street: nil, houseNumber: nil, city: nil, countryCode: nil)]
         } else if let parcelQuery = intent.parcelQuery, let reference = parcelQuery.reference {
             var requests: [SearchProviderBatch.Request] = []
@@ -267,13 +291,15 @@ struct SearchEngine {
             })
             candidates = try await SearchProviderBatch.search(requests, onUpdate: publishCandidates)
         } else if intent.intent == .address {
-            candidates = try await AddressSearchProvider().search(intent.text, near: searchCenter,
+            candidates = try await AddressSearchProvider().search(providerQuery, near: searchCenter,
                                                                   includeUUGFallback: includeUUGFallback,
                                                                   includeContacts: includeContacts,
                                                                   onUpdate: publishCandidates)
         } else {
-            let photonTag = intent.intent == .category || intent.photonTag == "amenity:post_office"
-                ? intent.photonTag : nil
+            // Photon indexes principal tags only. A secondary tag such as a
+            // cuisine would filter out every place instead of narrowing the list.
+            let photonTag = (intent.intent == .category || intent.photonTag == "amenity:post_office")
+                && intent.photonTag?.hasPrefix("cuisine:") != true ? intent.photonTag : nil
             var requests: [SearchProviderBatch.Request] = []
             if intent.intent == .brand || intent.intent == .category {
                 guard let searchCenter else { throw SearchError.locationRequired }
@@ -292,6 +318,10 @@ struct SearchEngine {
                 #endif
                 return try await photon.search(providerQuery, near: searchCenter, addressesOnly: false, osmTag: photonTag)
             })
+            if intent.intent == .place || intent.intent == .unknown, !intent.alongRoute,
+               PhotonSearchProvider.houseNumber(in: providerQuery) == nil {
+                requests.append(.init { try await photon.towns(providerQuery, near: searchCenter) })
+            }
             #if os(iOS)
             if let searchCenter, MapKitCategorySearchProvider.supports(intent) {
                 requests.append(.init {
@@ -318,12 +348,12 @@ struct SearchEngine {
             } catch {
                 try Task.checkCancellation()
                 guard includeUUGFallback, intent.intent == .place else { throw error }
-                let fallback = await GUGiKAddressProvider().search(intent.text)
+                let fallback = await GUGiKAddressProvider().search(providerQuery)
                 guard !fallback.isEmpty else { throw error }
                 candidates = fallback
             }
             if includeUUGFallback, intent.intent == .place, candidates.isEmpty {
-                candidates = await GUGiKAddressProvider().search(intent.text)
+                candidates = await GUGiKAddressProvider().search(providerQuery)
             }
         }
         try Task.checkCancellation()
@@ -456,32 +486,84 @@ struct SearchEngine {
         return visibleResults
     }
 
-    private func resolve(_ location: String, near center: Coordinate?) async throws -> Coordinate {
+    /// Decides what the words after a category or a brand mean before searching.
+    private func resolveScope(of intent: ClassifiedQuery, query: String,
+                              near center: Coordinate?) async throws -> (intent: ClassifiedQuery, center: Coordinate?) {
+        guard let location = intent.location else { return (intent, center) }
+        let spelling = QueryClassifier.original(location, in: query)
+        guard let phrase = intent.namedPlaceText else {
+            return (intent, try await resolve(location, spelling: spelling, near: center))
+        }
+        let named = ClassifiedQuery(intent: .place, text: phrase, alongRoute: intent.alongRoute)
+        let phraseSpelling = QueryClassifier.original(phrase, in: query)
+        async let townReply = try? photon.towns(SearchLocality.nominative(of: location) ?? spelling, near: center)
+        async let areaReply = try? photon.search(spelling, near: center, addressesOnly: false)
+        async let appleReply = try? MapKitSearchProvider().search(phraseSpelling, near: center)
+        async let placeReply = try? photon.search(phraseSpelling, near: center, addressesOnly: false)
+        let towns = await townReply ?? []
+        let areas = await towns + (areaReply ?? [])
+        let places = await (placeReply ?? []) + (appleReply ?? [])
+        try Task.checkCancellation()
+        let matching = areas.filter { !$0.isPOI && SearchLocality.names($0, location: location) }
+        // "hotel Kraków" is a city even when a hotel of that name exists elsewhere.
+        let bestRank = matching.map { SearchLocality.scopeRank($0) }.max() ?? 0
+        if bestRank > 0, let town = SearchLocality.nearest(
+            matching.filter { SearchLocality.scopeRank($0) == bestRank }, to: center) {
+            return (intent, town)
+        }
+        let hasNamedPlace = places.contains { place in
+            guard place.isPOI, SearchLocality.containsWords(of: phrase, in: place.destination.name) else { return false }
+            return center.map { $0.distance(to: place.destination.coordinate) <= 60_000 } ?? true
+        }
+        if !hasNamedPlace {
+            let nearby = matching.filter { area in
+                center.map { $0.distance(to: area.destination.coordinate) <= 60_000 } ?? true
+            }
+            // A distant street says nothing, but a distant village is a real destination.
+            if let area = SearchLocality.nearest(nearby, to: center)
+                ?? SearchLocality.nearest(matching.filter { SearchLocality.isTown($0) }, to: center) {
+                return (intent, area)
+            }
+        }
+        return (named, center)
+    }
+
+    private func resolve(_ location: String, spelling: String, near center: Coordinate?) async throws -> Coordinate {
+        let lookup = SearchLocality.nominative(of: location) ?? spelling
         let requests: [SearchProviderBatch.Request] = [
             .init {
-                try await photon.search(location, near: center, addressesOnly: false)
+                try await photon.towns(lookup, near: center)
             },
             .init {
-                try await MapKitSearchProvider().search(location, near: center)
+                try await photon.search(lookup, near: center, addressesOnly: false)
+            },
+            .init {
+                try await MapKitSearchProvider().search(lookup, near: center)
             }
         ]
         let results = try await SearchProviderBatch.search(requests, onUpdate: { _ in })
         // A street name can exist in several cities. Wait for both sources and
         // prefer matching nearby locations instead of whichever provider wins.
-        let ranked = results.sorted { lhs, rhs in
-            let leftMatch = SearchRanking.locationMatch(lhs, location: location)
-            let rightMatch = SearchRanking.locationMatch(rhs, location: location)
-            if leftMatch != rightMatch { return leftMatch > rightMatch }
+        let ranked = results.map { result in
+            (result: result, match: SearchRanking.locationMatch(result, location: lookup),
+             area: !result.isPOI, named: SearchLocality.names(result, location: lookup),
+             town: SearchLocality.scopeRank(result))
+        }.sorted { lhs, rhs in
+            if lhs.match != rhs.match { return lhs.match > rhs.match }
+            // The requested area must not become a shop that only mentions it.
+            if lhs.named != rhs.named { return lhs.named }
+            if lhs.area != rhs.area { return lhs.area }
+            if lhs.named, lhs.town != rhs.town { return lhs.town > rhs.town }
             if let center {
-                let leftDistance = center.distance(to: lhs.destination.coordinate)
-                let rightDistance = center.distance(to: rhs.destination.coordinate)
+                let leftDistance = center.distance(to: lhs.result.destination.coordinate)
+                let rightDistance = center.distance(to: rhs.result.destination.coordinate)
                 if leftDistance != rightDistance { return leftDistance < rightDistance }
             }
-            return SearchRanking.normalizedIdentity(lhs.destination.name)
-                < SearchRanking.normalizedIdentity(rhs.destination.name)
+            return SearchRanking.normalizedIdentity(lhs.result.destination.name)
+                < SearchRanking.normalizedIdentity(rhs.result.destination.name)
         }
-        guard let coordinate = ranked.first?.destination.coordinate else {
-            throw SearchError.locationNotFound(location)
+        guard let coordinate = ranked.first?.result.destination.coordinate else {
+            throw SearchError.locationNotFound(spelling)
         }
         return coordinate
     }
@@ -556,24 +638,26 @@ struct POISearchProvider {
                     guard let projection = MapMatcher.project(coordinate, onto: route), projection.distanceFromRoute <= Double(radius) else { return nil }
                 }
                 let tags = element.tags ?? [:]
-                let street = tags["addr:street"], number = tags["addr:housenumber"], city = tags["addr:city"]
-                let address = [[street, number].compactMap { $0 }.joined(separator: " "), city ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
-                return SearchResult(destination: Destination(name: ParcelPOI.name(tags: tags, fallback: intent.text.capitalized, includePickupServices: intent.parcelQuery != nil),
-                                                              coordinate: coordinate, address: address.isEmpty ? nil : address),
+                let street = tags["addr:street"], number = tags["addr:housenumber"]
+                let city = tags["addr:city"] ?? tags["addr:place"]
+                let address = PostalAddressText.line(street: street, houseNumber: number, place: tags["addr:place"],
+                                                     postcode: tags["addr:postcode"], city: tags["addr:city"])
+                return SearchResult(destination: Destination(name: ParcelPOI.name(tags: tags, fallback: SearchVocabulary.fallbackName(for: intent), includePickupServices: intent.parcelQuery != nil),
+                                                              coordinate: coordinate, address: address),
                                     street: street, houseNumber: number, city: city, countryCode: tags["addr:country"],
-                                    isPOI: true, osmID: "\(element.type):\(element.id)", category: ParcelPOI.category(tags: tags, includePickupServices: intent.parcelQuery != nil) ?? tags["amenity"] ?? tags["shop"] ?? tags["tourism"],
+                                    isPOI: true, osmID: "\(element.type):\(element.id)", category: ParcelPOI.category(tags: tags, includePickupServices: intent.parcelQuery != nil) ?? OSMPlaceCategory.value(in: tags),
                                     brand: ParcelPOI.brand(tags: tags, includePickupServices: intent.parcelQuery != nil), operatorName: ParcelPOI.operatorName(tags: tags, includePickupServices: intent.parcelQuery != nil),
                                     parcelReferences: ParcelPOI.category(tags: tags) == nil ? [] : ParcelPOI.references(tags: tags),
                                     openingHours: ParcelPOI.openingHours(tags: tags, includePickupServices: intent.parcelQuery != nil),
-                                    phone: tags["contact:phone"] ?? tags["phone"],
-                                    website: tags["contact:website"] ?? tags["website"])
+                                    phone: tags["contact:phone"] ?? tags["phone"] ?? tags["contact:mobile"] ?? tags["mobile"],
+                                    website: tags["contact:website"] ?? tags["website"] ?? tags["url"] ?? tags["contact:url"])
             }
             if let parcelQuery = intent.parcelQuery {
                 results = results.filter { parcelQuery.matches($0) }
             }
-            let namesByID = Dictionary(uniqueKeysWithValues: results.compactMap { result in
+            let namesByID = Dictionary(results.compactMap { result in
                 result.osmID.map { ($0, result.destination.name) }
-            })
+            }, uniquingKeysWith: { first, _ in first })
             await OpenStreetMapPlaceDetailsProvider.cacheSearchDetails(decoded.elements.compactMap { element in
                 let id = "\(element.type):\(element.id)"
                 guard let tags = element.tags, let name = namesByID[id] else { return nil }

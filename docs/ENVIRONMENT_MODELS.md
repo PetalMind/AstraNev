@@ -62,7 +62,7 @@ elementów wyposażenia; każdy ma dwa poziomy geometrii. Zasoby zajmują około
 
 ## Drzewa w lasach
 
-Od iOS **1.1.190 (192)** pobliskie lasy w widoku 3D mają modele drzew od z15,5.
+Od iOS **1.1.195 (197)** pobliskie lasy w widoku 3D mają modele drzew od z15,5.
 Źródłem jest wielokąt lasu z kafli. **Położenie, wysokość i kształt pojedynczych
 drzew są umowne** i nie opisują terenu. Parków bez wielokąta lasu nie
 obsadzamy: tam widać tylko drzewa zapisane w danych.

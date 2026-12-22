@@ -67,20 +67,28 @@ nonisolated enum ManeuverKind: Int, Sendable {
         switch self {
         case .straight, .stayStraight: "Jedź prosto"
         case .slightRight: "Lekko skręć w prawo"
-        case .right, .startRight, .destinationRight, .stayRight: "Skręć w prawo"
+        case .right: "Skręć w prawo"
         case .sharpRight: "Skręć ostro w prawo"
         case .uTurnRight: "Zawróć w prawo"
         case .uTurnLeft: "Zawróć w lewo"
         case .sharpLeft: "Skręć ostro w lewo"
-        case .left, .startLeft, .destinationLeft, .stayLeft: "Skręć w lewo"
+        case .left: "Skręć w lewo"
         case .slightLeft: "Lekko skręć w lewo"
         case .exitRight: "Zjedź w prawo"
         case .exitLeft: "Zjedź w lewo"
-        case .rampLeft: "Wjedź na zjazd w lewo"
-        case .rampRight: "Wjedź na zjazd w prawo"
+        case .stayRight: "Trzymaj się prawej strony"
+        case .stayLeft: "Trzymaj się lewej strony"
+        case .rampLeft: "Skręć w lewo na wjazd"
+        case .rampRight: "Skręć w prawo na wjazd"
+        case .rampStraight: "Jedź prosto na wjazd"
         case .merge: "Włącz się do ruchu"
         case .roundaboutEnter: "Wjedź na rondo"
         case .roundaboutExit: "Zjedź z ronda"
+        case .ferryEnter: "Wjedź na prom"
+        case .ferryExit: "Zjedź z promu"
+        case .destination: "Cel podróży"
+        case .destinationRight: "Cel po prawej stronie"
+        case .destinationLeft: "Cel po lewej stronie"
         default: nil
         }
     }
@@ -113,9 +121,8 @@ nonisolated struct Maneuver: Identifiable, Sendable {
     var displayInstruction: String {
         if kind.isRoundabout {
             if let count = roundabout?.exitCount, count > 0 {
-                return kind == .roundaboutEnter
-                    ? "Na rondzie wybierz zjazd numer \(count)"
-                    : "Zjedź z ronda zjazdem numer \(count)"
+                return (kind == .roundaboutEnter ? "Na rondzie zjedź " : "Zjedź z ronda ")
+                    + VoiceGuidancePhrases.ordinalExit(count)
             }
             return instruction
         }
@@ -124,19 +131,12 @@ nonisolated struct Maneuver: Identifiable, Sendable {
     var streetName: String? { streetNames.first(where: { !$0.isEmpty }) }
     var streetLine: String? {
         guard kind.instructionTitle != nil, let streetName else { return nil }
-        return "w \(streetName)"
+        return streetName
     }
     var spokenInstruction: String {
-        if kind == .roundaboutEnter {
-            if let count = roundabout?.exitCount, count > 0 {
-                return "Na rondzie wybierz zjazd numer \(count)."
-            }
-            return "Wjedź na rondo."
-        }
-        if kind == .roundaboutExit { return "Zjedź z ronda." }
+        if let text = VoiceGuidancePhrases.full(self) { return text + "." }
         if let text = information?.verbalBefore, !text.isEmpty { return text }
-        guard let streetLine else { return displayInstruction }
-        return "\(displayInstruction) \(streetLine)"
+        return displayInstruction
     }
 }
 

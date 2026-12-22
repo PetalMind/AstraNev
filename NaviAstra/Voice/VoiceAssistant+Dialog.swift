@@ -73,20 +73,23 @@ extension VoiceAssistant {
     }
 
     func searchStops(_ category: NearbyPlaceCategory, nearDestination: Bool, token: Int) async {
-        guard navigation.state.destination != nil else { say("Najpierw wybierz cel podróży."); return }
-        guard navigation.state.transportMode != .transit else {
+        let hasRoute = navigation.state.destination != nil && navigation.state.route != nil
+        guard hasRoute || !nearDestination else { say("Najpierw wybierz cel podróży."); return }
+        guard !hasRoute || navigation.state.transportMode != .transit else {
             say("Postoje pośrednie są dostępne podczas jazdy samochodem, rowerem lub marszu."); return
         }
         let context = VoiceDialogContext(state: navigation.state)
-        let results = await actions.findStops(category, nearDestination: nearDestination)
+        let results = await actions.findStops(category, nearDestination: nearDestination, alongRoute: hasRoute)
         guard validate(context, token: token) else { return }
         choices = results.prefix(3).map {
-            Choice(destination: $0.candidate.destination, detail: actions.describeStop($0), isStop: true)
+            // Without a trip the nearest place is a destination, not a stop.
+            Choice(destination: $0.candidate.destination,
+                   detail: hasRoute ? actions.describeStop($0) : actions.describeNearest($0), isStop: hasRoute)
         }
         choiceContext = context
         guard !choices.isEmpty else {
             if case .unavailable(let message) = navigation.state.nearbyStatus { say(message) }
-            else { say("Nie znalazłam odpowiedniego miejsca przy tej trasie.") }
+            else { say(hasRoute ? "Nie znalazłam odpowiedniego miejsca przy tej trasie." : "Nie znalazłam takiego miejsca w pobliżu.") }
             return
         }
         selectChoice(0)

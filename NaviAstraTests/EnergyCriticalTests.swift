@@ -224,7 +224,7 @@ struct EnergyCriticalTests {
         #expect(adjacent.map(\.kilometers) == [300, 300])
     }
 
-    @Test func stationVisitAndFillBoundaryRespectGPSGapsAndPriceDates() throws {
+    @Test func stationVisitAndFillBoundaryRespectGPSGaps() throws {
         let origin = Coordinate(latitude: 52, longitude: 21)
         let station = FuelStopStation(id: "node/1", identity: PlaceIdentity(provider: .openStreetMap,
             externalID: "1", osmType: "node", coordinate: origin, name: "Stacja", category: "fuel", address: nil))
@@ -256,15 +256,6 @@ struct EnergyCriticalTests {
         #expect(detector.candidates.count == 1)
         detector.update(fix(200, accuracy: 60), stations: [station], now: now.addingTimeInterval(200))
         #expect(detector.candidates.isEmpty)
-
-        // Warsaw midnight differs from UTC midnight: fresh download is never the report date.
-        let formatter = ISO8601DateFormatter()
-        let midnight = try #require(formatter.date(from: "2026-10-08T22:05:00Z"))
-        let yesterday = try #require(formatter.date(from: "2026-10-08T21:55:00Z"))
-        #expect(!StationFuelPrice(fuel: .pb95, amount: 6, reportedAt: yesterday).isReportedToday(at: midnight))
-        #expect(StationFuelPrice(fuel: .pb95, amount: 6, reportedAt: midnight).isReportedToday(at: midnight))
-        #expect(!StationFuelPrice(fuel: .pb95, amount: 6, reportedAt: nil).isReportedToday(at: midnight))
-        #expect(!StationFuelPrice(fuel: .pb95, amount: 6, reportedAt: midnight.addingTimeInterval(1)).isReportedToday(at: midnight))
 
         let vehicle = EnergyVehicle(name: "Samochód")
         let end = Coordinate(latitude: 52.001, longitude: 21)

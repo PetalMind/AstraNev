@@ -102,8 +102,8 @@ final class NavigationStore {
     func optimizeWaypoints() async { await session.optimizeWaypoints() }
 
     func searchNearbyPlaces(_ category: NearbyPlaceCategory, nearDestination: Bool = false,
-                            searchRadius: Double = 5_000, resultLimit: Int = 25) async {
-        await session.searchNearbyPlaces(category, nearDestination: nearDestination,
+                            alongRoute: Bool = false, searchRadius: Double = 5_000, resultLimit: Int = 25) async {
+        await session.searchNearbyPlaces(category, nearDestination: nearDestination, alongRoute: alongRoute,
                                          searchRadius: searchRadius, resultLimit: resultLimit)
     }
 

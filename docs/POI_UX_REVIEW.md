@@ -1,5 +1,7 @@
 # Analiza UX/UI szczegółów POI i wdrożone poprawki
 
+> Od iOS 1.1.193 szczegóły stacji nie zawierają cen paliw. Powód opisuje [FUEL_PRICES.md](FUEL_PRICES.md).
+
 Data: 3 października 2026. Wersja po zmianach: 1.1.8, build 10.
 
 ## Zakres i podstawa oceny
@@ -17,7 +19,7 @@ To panel przyczepiony do mapy, zbudowany przez `NavigationBottomSheet`, a nie sy
 | Tryb | Treść przed zmianą | Dostępność akcji |
 | --- | --- | --- |
 | Zwinięty (`peek`) | Jednowierszowa nazwa i skrót dojazdu; przy wielu wynikach liczba miejsc | Dotknięcie treści otwiera średni panel. Główna akcja trasy znika. |
-| Średni (`medium`) | Nazwa, kategoria, dojazd; dostępne zdjęcie 144 pt; adres, godziny i skrót parkingu; akcje dodatkowe; ceny paliw dla stacji; kontakt; status pobierania | Wyznaczanie trasy jest przypięte na dole. „Stąd” i serce są w przewijanej treści. |
+| Średni (`medium`) | Nazwa, kategoria, dojazd; dostępne zdjęcie 144 pt; adres, godziny i skrót parkingu; akcje dodatkowe; „Dodaj tankowanie” dla stacji; kontakt; status pobierania | Wyznaczanie trasy jest przypięte na dole. „Stąd” i serce są w przewijanej treści. |
 | Rozwinięty (`expanded`) | Nazwa, kategoria, dojazd; dostępne zdjęcie 220 pt; akcje, paliwo, kontakt; następnie grupa szczegółów z adresem, kategorią, godzinami, kontaktem, udogodnieniami i parkingiem; stan danych i źródło | Główna akcja pozostaje przypięta na dole. |
 
 Pierwsze informacje są częściowo dostępne z wyniku wyszukiwania lub kafla mapy. Szczegóły, czas dojazdu i zdjęcia są uzupełniane asynchronicznie. Przy aktywnej nawigacji karta opisuje szacowany objazd, a główna akcja brzmi „Dodaj przystanek”. Zdjęcia są wtedy pomijane. Gdy pozycja lub tryb transportu nie pozwala na oszacowanie dojazdu, panel pokazuje jego niedostępność.
@@ -79,7 +81,7 @@ Wdrożenie: pełna nazwa i adres mogą rosnąć pionowo. Zwinięta nazwa mieści
 | Nagłówek | Nazwa, ikona kategorii, Ulubione; kategoria i rzeczywisty stan oszacowania dojazdu |
 | Podstawowe informacje | Adres, status i rozwinięcie godzin albo informacja o ich braku, skrót parkingu; stan pobierania lub błąd z ponowieniem |
 | Akcje dodatkowe | Początek trasy, kontakt; w średnim panelu jawne przejście do pełnych szczegółów |
-| Informacje zależne od kategorii | Ceny paliw z datami i źródłem; w pełnym panelu operator, udogodnienia, parking i dojazd, informacje przekazane przez listę wyników |
+| Informacje zależne od kategorii | W pełnym panelu operator, udogodnienia, parking i dojazd, informacje przekazane przez listę wyników |
 | Materiał wizualny | Zdjęcia, Look Around lub logo, tylko w pełnym panelu i przy dostępnych danych |
 | Metadane | Źródło szczegółów i czas pobrania w pełnym widoku |
 | Przypięta stopka na iOS | Jedna główna akcja: planowanie trasy albo dodanie przystanku |
@@ -88,7 +90,7 @@ Wdrożenie: pełna nazwa i adres mogą rosnąć pionowo. Zwinięta nazwa mieści
 
 Średni tryb pozostaje domyślny: pozwala rozpoznać miejsce i utrzymuje kontekst mapy. Otwieranie pełnej karty dla każdego POI zasłaniałoby mapę także wtedy, gdy źródło ma tylko nazwę i kategorię. Automatyczne dobieranie trybu według ilości dociągniętych danych powodowałoby zmiany wysokości podczas ładowania.
 
-Nie usunięto cen paliw, warunków parkowania, kontaktu, materiałów zdjęciowych ani informacji o źródle. Nie dodano ocen, recenzji ani innych danych tylko dlatego, że byłyby atrakcyjne wizualnie. Sekcja cen zachowuje informacje o wieku i pochodzeniu ceny. Niedostępność dojazdu oraz niepowodzenie odświeżenia pozostają jawne.
+Nie usunięto warunków parkowania, kontaktu, materiałów zdjęciowych ani informacji o źródle. Nie dodano ocen, recenzji ani innych danych tylko dlatego, że byłyby atrakcyjne wizualnie. Niedostępność dojazdu oraz niepowodzenie odświeżenia pozostają jawne.
 
 Po zmianie nadal możliwe są przesunięcia treści, gdy źródło dostarczy dłuższy adres, kontakt lub godziny. Główna akcja pozostaje od nich niezależna. Na bardzo krótkim ekranie i przy dużym tekście wymagane będzie przewijanie. Listy wyszukiwania zachowują swój nagłówek wyniku nad rozwiniętą kartą; ich przebudowa stanowiłaby osobny zakres.
 

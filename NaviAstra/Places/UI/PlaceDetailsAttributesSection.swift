@@ -16,36 +16,61 @@ struct PlaceDetailsAttributesSection: View {
 
             if hasAmenities {
                 detailGroup("Udogodnienia") {
-                    if let wheelchair = details.wheelchair {
-                        Label(wheelchairTitle(wheelchair), systemImage: "figure.roll")
+                    if let wheelchair = details.wheelchair.flatMap(wheelchairTitle) {
+                        Label(wheelchair, systemImage: "figure.roll")
                             .font(.subheadline)
                     }
-                    if details.internetAccess?.lowercased() == "wlan" || details.internetAccess?.lowercased() == "yes" {
+                    if hasWiFi {
                         Label("Wi-Fi", systemImage: "wifi").font(.subheadline)
                     }
-                    if details.takeaway?.lowercased() == "yes" {
+                    if offers(details.toilets) {
+                        Label("Toaleta", systemImage: "toilet").font(.subheadline)
+                    }
+                    if offers(details.takeaway) {
                         Label("Na wynos", systemImage: "takeoutbag.and.cup.and.straw").font(.subheadline)
                     }
-                    if details.delivery?.lowercased() == "yes" {
+                    if offers(details.delivery) {
                         Label("Dostawa", systemImage: "bicycle").font(.subheadline)
                     }
-                    if details.outdoorSeating?.lowercased() == "yes" {
+                    if hasOutdoorSeating {
                         Label("Miejsca na zewnątrz", systemImage: "sun.max").font(.subheadline)
                     }
                 }
             }
 
-            if details.parking != nil || details.osmParking != nil || details.driveThrough != nil {
+            if let cuisine {
+                detailGroup("Kuchnia") {
+                    Label(cuisine.prefix(1).uppercased() + cuisine.dropFirst(), systemImage: "fork.knife")
+                        .font(.subheadline)
+                }
+            }
+
+            if let sockets = details.chargingSockets, !sockets.isEmpty {
+                detailGroup("Złącza ładowania") {
+                    ForEach(sockets, id: \.self) { socket in
+                        Label(socket, systemImage: "ev.plug.ac.type.2").font(.subheadline)
+                    }
+                }
+            }
+
+            if let payments = details.paymentMethods, !payments.isEmpty {
+                detailGroup("Płatność") {
+                    let text = payments.joined(separator: ", ")
+                    Label(text.prefix(1).uppercased() + text.dropFirst(), systemImage: "creditcard")
+                        .font(.subheadline)
+                }
+            }
+
+            if parkingTitle != nil || details.osmParking != nil || offers(details.driveThrough) {
                 detailGroup("Parking i dojazd") {
-                    if let parking = details.parking, details.osmParking == nil {
+                    if let parking = parkingTitle {
                         Label("Parking: \(parking)", systemImage: "parkingsign.circle").font(.subheadline)
                     }
                     if let parking = details.osmParking {
                         PlaceParkingInformationSection(parking: parking, details: details, showHours: $showHours)
                     }
-                    if let driveThrough = details.driveThrough {
-                        Label(driveThrough.lowercased() == "yes" ? "Obsługa bez wysiadania z auta" : "Obsługa z auta: \(driveThrough.lowercased() == "no" ? "nie" : "niepotwierdzona")",
-                              systemImage: "car.side")
+                    if offers(details.driveThrough) {
+                        Label("Obsługa bez wysiadania z auta", systemImage: "car.side")
                             .font(.subheadline)
                     }
                 }
@@ -60,10 +85,30 @@ struct PlaceDetailsAttributesSection: View {
     }
 
     private var hasAmenities: Bool {
-        details.wheelchair != nil ||
-            details.internetAccess?.lowercased() == "wlan" || details.internetAccess?.lowercased() == "yes" ||
-            details.takeaway?.lowercased() == "yes" || details.delivery?.lowercased() == "yes" ||
-            details.outdoorSeating?.lowercased() == "yes"
+        details.wheelchair.flatMap(wheelchairTitle) != nil || hasWiFi || hasOutdoorSeating ||
+            offers(details.toilets) || offers(details.takeaway) || offers(details.delivery)
+    }
+
+    private var hasWiFi: Bool {
+        details.internetAccess?.lowercased().split(separator: ";").contains {
+            ["wlan", "wifi", "yes"].contains($0.trimmingCharacters(in: .whitespaces))
+        } == true
+    }
+
+    /// Terraces and gardens are described by their kind instead of a plain "yes".
+    private var hasOutdoorSeating: Bool {
+        guard let value = details.outdoorSeating?.lowercased(), !value.isEmpty else { return false }
+        return value != "no"
+    }
+
+    private var cuisine: String? { details.cuisine.flatMap(OSMValueText.cuisine) }
+
+    private var parkingTitle: String? {
+        details.osmParking == nil ? details.parking.flatMap(OSMValueText.parkingType) : nil
+    }
+
+    private func offers(_ value: String?) -> Bool {
+        ["yes", "only", "designated", "customers"].contains(value?.lowercased() ?? "")
     }
 
     @ViewBuilder
@@ -79,12 +124,12 @@ struct PlaceDetailsAttributesSection: View {
         .astraCard(radius: AstraGlass.Radius.tile)
     }
 
-    private func wheelchairTitle(_ value: String) -> String {
+    private func wheelchairTitle(_ value: String) -> String? {
         switch value.lowercased() {
         case "yes", "designated": "Dostęp dla wózków"
         case "limited": "Ograniczony dostęp dla wózków"
         case "no": "Brak dostępu dla wózków"
-        default: "Dostępność dla wózków niepotwierdzona"
+        default: nil
         }
     }
 }
@@ -118,7 +163,7 @@ struct PlaceDetailsCompactAttributesSection: View {
                     .foregroundStyle(Color.naviTextSecondary)
             }
 
-            if let parking = details.parking, details.osmParking == nil {
+            if details.osmParking == nil, let parking = details.parking.flatMap(OSMValueText.parkingType) {
                 Label("Parking: \(parking)", systemImage: "parkingsign.circle")
                     .font(.subheadline)
                     .foregroundStyle(Color.naviTextSecondary)
@@ -211,7 +256,7 @@ private struct PlaceDetailsOpeningHoursSection: View {
                         if let failure = presentation?.failure {
                             AstraFootnote(failure.errorDescription ?? "Godziny niedostępne")
                         }
-                        AstraFootnote(rawHours).textSelection(.enabled)
+                        AstraFootnote(OSMValueText.schedule(rawHours)).textSelection(.enabled)
                     }
                     AstraFootnote("Godziny mogą się różnić w święta.")
                 }
@@ -268,7 +313,7 @@ private struct PlaceParkingInformationSection: View {
             if let hourlyRate = parking.tariff.hourlyRate {
                 parkingRow("Stawka godzinowa", parkingPriceText(hourlyRate))
             } else if let charge = parking.tariff.chargeDescription {
-                parkingRow("Taryfa", charge)
+                parkingRow("Taryfa", OSMValueText.price(charge))
             }
             if let firstHourRate = parking.tariff.firstHourRate {
                 parkingRow("Pierwsza godzina", parkingPriceText(firstHourRate))
@@ -280,10 +325,10 @@ private struct PlaceParkingInformationSection: View {
                 parkingRow("Stawka dzienna", parkingPriceText(dailyRate))
             }
             if let feeCondition = parking.tariff.feeCondition {
-                parkingRow("Warunkowa opłata", feeCondition)
+                parkingRow("Opłata zależnie od warunków", OSMValueText.condition(feeCondition))
             }
             if let conditionalCharge = parking.tariff.conditionalCharge {
-                parkingRow("Warunkowa taryfa", conditionalCharge)
+                parkingRow("Taryfa zależnie od warunków", OSMValueText.condition(conditionalCharge))
             }
             if let capacity = parking.capacity {
                 parkingRow("Pojemność", "\(capacity) miejsc")
@@ -294,27 +339,27 @@ private struct PlaceParkingInformationSection: View {
                 parkingRow("Wolne miejsca", "brak danych na żywo")
             }
             if let maxStay = parking.maxStay {
-                parkingRow("Maksymalny postój", parking.maxStayMinutes.map { durationText(minutes: $0) } ?? maxStay)
+                parkingRow("Maksymalny postój", parking.maxStayMinutes.map { durationText(minutes: $0) } ?? OSMValueText.maxStay(maxStay))
             }
             if let maxStay = parking.maxStayConditional {
-                parkingRow("Warunkowy limit postoju", maxStay)
+                parkingRow("Limit postoju zależnie od warunków", OSMValueText.condition(maxStay))
             }
-            if let access = parking.access {
-                parkingRow("Dostęp", parkingAccessTitle(access))
+            if let access = parking.access.flatMap(OSMValueText.access) {
+                parkingRow("Dostęp", access)
             }
             if let access = parking.accessConditional {
-                parkingRow("Warunkowy dostęp", access)
+                parkingRow("Dostęp zależnie od warunków", OSMValueText.condition(access))
             }
-            if let parkingType = parking.parkingType {
-                parkingRow("Rodzaj", parkingType.replacingOccurrences(of: "_", with: " "))
+            if let parkingType = parking.parkingType.flatMap(OSMValueText.parkingType) {
+                parkingRow("Rodzaj", parkingType)
             }
             if let capacity = parking.disabledCapacity {
                 parkingRow("Miejsca dostępne", "\(capacity) dla osób z niepełnosprawnością")
             }
             if parking.covered?.lowercased() == "yes" { parkingRow("Zadaszenie", "Zadaszony") }
             if parking.supervised?.lowercased() == "yes" { parkingRow("Nadzór", "Monitorowany lub strzeżony") }
-            if let surface = parking.surface {
-                parkingRow("Nawierzchnia", surface.replacingOccurrences(of: "_", with: " ").capitalized)
+            if let surface = parking.surface.flatMap(OSMValueText.surface) {
+                parkingRow("Nawierzchnia", surface)
             }
             if let openingHours = parking.openingHours, !openingHours.isEmpty {
                 PlaceParkingOpeningHoursDisclosure(
@@ -325,20 +370,20 @@ private struct PlaceParkingInformationSection: View {
 
             ForEach(parking.streetSides, id: \.side) { side in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(side.side.title + (side.parkingType.map { " · \($0.replacingOccurrences(of: "_", with: " "))" } ?? ""))
+                    Text(side.side.title + (side.parkingType.flatMap(OSMValueText.parkingType).map { " · \($0)" } ?? ""))
                         .font(.caption.weight(.semibold))
-                    if let condition = side.parkingCondition { parkingRow("Zasada", condition) }
-                    if let condition = side.parkingConditionConditional { parkingRow("Zasada warunkowa", condition) }
-                    if let fee = side.fee { parkingRow("Opłaty", fee) }
-                    if let charge = side.charge { parkingRow("Taryfa", charge) }
-                    if let charge = side.chargeConditional { parkingRow("Warunkowa taryfa", charge) }
-                    if let condition = side.feeCondition { parkingRow("Warunkowa opłata", condition) }
-                    if let maxStay = side.maxStay { parkingRow("Maksymalny postój", maxStay) }
-                    if let maxStay = side.maxStayConditional { parkingRow("Limit warunkowy", maxStay) }
-                    if let access = side.access { parkingRow("Dostęp", parkingAccessTitle(access)) }
-                    if let hours = side.openingHours { parkingRow("Godziny", hours) }
-                    if let restriction = side.restriction { parkingRow("Ograniczenie", restriction) }
-                    if let restriction = side.restrictionConditional { parkingRow("Ograniczenie warunkowe", restriction) }
+                    if let condition = side.parkingCondition { parkingRow("Zasada", OSMValueText.condition(condition)) }
+                    if let condition = side.parkingConditionConditional { parkingRow("Zasada zależnie od warunków", OSMValueText.condition(condition)) }
+                    if let fee = side.fee { parkingRow("Opłaty", OSMValueText.condition(fee)) }
+                    if let charge = side.charge { parkingRow("Taryfa", OSMValueText.price(charge)) }
+                    if let charge = side.chargeConditional { parkingRow("Taryfa zależnie od warunków", OSMValueText.condition(charge)) }
+                    if let condition = side.feeCondition { parkingRow("Opłata zależnie od warunków", OSMValueText.condition(condition)) }
+                    if let maxStay = side.maxStay { parkingRow("Maksymalny postój", OSMValueText.maxStay(maxStay)) }
+                    if let maxStay = side.maxStayConditional { parkingRow("Limit zależnie od warunków", OSMValueText.condition(maxStay)) }
+                    if let access = side.access.flatMap(OSMValueText.access) { parkingRow("Dostęp", access) }
+                    if let hours = side.openingHours { parkingRow("Godziny", OSMValueText.schedule(hours)) }
+                    if let restriction = side.restriction { parkingRow("Ograniczenie", OSMValueText.condition(restriction)) }
+                    if let restriction = side.restrictionConditional { parkingRow("Ograniczenie zależnie od warunków", OSMValueText.condition(restriction)) }
                 }
                 .padding(.top, 3)
             }
@@ -389,18 +434,6 @@ private struct PlaceParkingInformationSection: View {
         if minutes % 60 == 0 { return "\(minutes / 60) godz." }
         return "\(minutes) min"
     }
-
-    private func parkingAccessTitle(_ value: String) -> String {
-        switch value.lowercased() {
-        case "yes", "public", "permissive": "publiczny"
-        case "customers": "dla klientów"
-        case "private": "prywatny"
-        case "no": "brak dostępu publicznego"
-        case "permit": "na zezwolenie"
-        case "residents": "dla mieszkańców"
-        default: value
-        }
-    }
 }
 
 private struct PlaceParkingOpeningHoursDisclosure: View {
@@ -431,9 +464,9 @@ private struct PlaceParkingOpeningHoursDisclosure: View {
                 Text(failure.errorDescription ?? "Godziny niedostępne")
                     .font(.caption)
                     .foregroundStyle(Color.naviTextSecondary)
-                Text(rawHours).font(.caption).foregroundStyle(Color.naviTextSecondary).textSelection(.enabled)
+                Text(OSMValueText.schedule(rawHours)).font(.caption).foregroundStyle(Color.naviTextSecondary).textSelection(.enabled)
             } else {
-                Text(rawHours).font(.caption).foregroundStyle(Color.naviTextSecondary).textSelection(.enabled)
+                Text(OSMValueText.schedule(rawHours)).font(.caption).foregroundStyle(Color.naviTextSecondary).textSelection(.enabled)
             }
             Text("Godziny mogą się różnić w święta.")
                 .font(.caption2).foregroundStyle(Color.naviTextSecondary)

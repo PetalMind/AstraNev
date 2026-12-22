@@ -1,11 +1,6 @@
 import SwiftUI
 
 extension ContentView {
-    var selectedTransitSheet: TransitSheetSelection? {
-        get { transitStore.selectedSheet }
-        nonmutating set { transitStore.selectedSheet = newValue }
-    }
-
     var selectedTransitStopID: String? {
         get { transitStore.selectedStopID }
         nonmutating set { transitStore.selectedStopID = newValue }

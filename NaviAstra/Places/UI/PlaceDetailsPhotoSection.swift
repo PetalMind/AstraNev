@@ -151,7 +151,7 @@ struct PlaceDetailsPhotoSection: View {
             if isLoadingPlacePhoto {
                 ProgressView().controlSize(.large)
             } else {
-                AstraIconTile(symbol: photoSymbol(for: category), size: 60)
+                AstraIconTile(symbol: PlaceCategoryPresentation.symbol(for: category), size: 60)
             }
             Text(isLoadingPlacePhoto ? "Wyszukiwanie zdjęcia miejsca…" : "Zdjęcie niedostępne")
                 .font(.subheadline)
@@ -173,22 +173,6 @@ struct PlaceDetailsPhotoSection: View {
             .background(Color.accentColor.opacity(0.08))
     }
 
-    private func photoSymbol(for category: String) -> String {
-        let value = category.lowercased()
-        if value.contains("fuel") || value.contains("gas_station") { return "fuelpump.fill" }
-        if value.contains("parking") { return "parkingsign.circle.fill" }
-        if value.contains("charging") || value.contains("ev_charger") { return "bolt.car.fill" }
-        if value.contains("pharmacy") { return "cross.case.fill" }
-        if value.contains("atm") || value.contains("bank") { return "banknote.fill" }
-        if value.contains("shop") || value.contains("supermarket") { return "cart.fill" }
-        if value.contains("museum") || value.contains("historic") || value.contains("castle") { return "building.columns.fill" }
-        if value.contains("theatre") || value.contains("theater") || value.contains("cinema") { return "theatermasks.fill" }
-        if value.contains("hotel") || value.contains("hostel") { return "bed.double.fill" }
-        if value.contains("restaurant") || value.contains("cafe") || value.contains("food") { return "fork.knife" }
-        if value.contains("park") || value.contains("garden") { return "tree.fill" }
-        if value.contains("viewpoint") || value.contains("attraction") { return "binoculars.fill" }
-        return "photo"
-    }
 }
 
 private struct PlaceDetailsPhotoCredit: View {

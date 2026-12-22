@@ -2,7 +2,7 @@
 
 Natywna aplikacja nawigacyjna dla iOS w SwiftUI. Mapa używa MapLibre Native i kafli OpenFreeMap.
 
-W iOS 1.1.190 (192) woda, trawa i lasy mają nowy wygląd, a w pobliskich lasach w widoku 3D stoją drzewa z cieniami. [Powierzchnie terenu](docs/TEKSTURY_TERENU.md), [drzewa i modele](docs/ENVIRONMENT_MODELS.md#drzewa-w-lasach).
+W iOS 1.1.195 (197) woda, trawa i lasy mają nowy wygląd, a w pobliskich lasach w widoku 3D stoją drzewa z cieniami. [Powierzchnie terenu](docs/TEKSTURY_TERENU.md), [drzewa i modele](docs/ENVIRONMENT_MODELS.md#drzewa-w-lasach).
 
 W iOS 1.1.189 (191) mapa ma czytelniejsze ulice w dzień i w nocy, a kamera i strzałka poruszają się płynniej we wszystkich trybach. Podgląd całej trasy otwiera się jednym ruchem. [Kamera nawigacji](docs/NAVIGATION_CAMERA.md), [paleta barw](docs/COLORS.md).
 

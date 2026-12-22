@@ -144,10 +144,10 @@ struct OpenStreetMapNearbyPlaceProvider {
     private let endpoint = MapRoadPOIEndpoint.url
 
     func search(_ category: NearbyPlaceCategory, along route: [Coordinate], radius: Double = 900,
-                resultLimit: Int = 25) async throws -> [NearbyPlaceCandidate] {
+                resultLimit: Int = 25, maximumDuration: TimeInterval? = nil) async throws -> [NearbyPlaceCandidate] {
         guard route.count > 1 else { throw NearbyPlaceError.invalidResponse }
         return try await load(category, around: [route[0]], radius: radius,
-                              referenceRoute: route, resultLimit: resultLimit)
+                              referenceRoute: route, resultLimit: resultLimit, maximumDuration: maximumDuration)
     }
 
     func search(_ category: NearbyPlaceCategory, around coordinate: Coordinate, radius: Double = 2_000,
@@ -399,6 +399,63 @@ struct OpenStreetMapNearbyPlaceProvider {
 }
 
 struct NearbyPlaceSearchProvider {
+    /// OSM covers the whole corridor. When it does not answer, Apple results around
+    /// the nearest part of the route still let the driver find fuel or a car park.
+    func search(_ category: NearbyPlaceCategory, along route: [Coordinate],
+                radius: Double, resultLimit: Int) async throws -> [NearbyPlaceCandidate] {
+        do {
+            return try await OpenStreetMapNearbyPlaceProvider().search(
+                category, along: route, radius: radius, resultLimit: resultLimit, maximumDuration: 12)
+        } catch {
+            try Task.checkCancellation()
+            guard category != .restArea, category != .parcels else { throw error }
+            let centers = Self.fallbackCenters(on: route)
+            let batches = await withTaskGroup(of: [NearbyPlaceCandidate]?.self) { group in
+                for center in centers {
+                    group.addTask {
+                        try? await MapKitNearbyPlaceProvider().search(category, around: center,
+                                                                      radius: 5_000, resultLimit: resultLimit)
+                    }
+                }
+                var result: [[NearbyPlaceCandidate]] = []
+                for await batch in group { if let batch { result.append(batch) } }
+                return result
+            }
+            try Task.checkCancellation()
+            guard !batches.isEmpty else { throw error }
+            return Self.routeCandidates(batches.flatMap { $0 }, along: route, radius: radius, resultLimit: resultLimit)
+        }
+    }
+
+    /// Up to five points, 8 km apart, starting at the vehicle.
+    static func fallbackCenters(on route: [Coordinate], spacing: Double = 8_000, limit: Int = 5) -> [Coordinate] {
+        guard let first = route.first else { return [] }
+        var centers = [first], sinceLast = 0.0
+        for (start, end) in zip(route, route.dropFirst()) {
+            sinceLast += start.distance(to: end)
+            guard sinceLast >= spacing else { continue }
+            centers.append(end)
+            sinceLast = 0
+            if centers.count == limit { break }
+        }
+        return centers
+    }
+
+    static func routeCandidates(_ candidates: [NearbyPlaceCandidate], along route: [Coordinate],
+                                radius: Double, resultLimit: Int) -> [NearbyPlaceCandidate] {
+        var known = Set<String>()
+        let matched = candidates.compactMap { candidate -> NearbyPlaceCandidate? in
+            guard known.insert(candidate.id).inserted,
+                  let projection = MapMatcher.project(candidate.destination.coordinate, onto: route),
+                  projection.distanceFromRoute <= radius else { return nil }
+            var candidate = candidate
+            candidate.distanceFromRoute = projection.alongRoute
+            candidate.distanceToRoute = projection.distanceFromRoute
+            return candidate
+        }
+        return Array(matched.sorted { $0.distanceFromRoute < $1.distanceFromRoute }.prefix(max(1, resultLimit)))
+    }
+
     func search(_ category: NearbyPlaceCategory, around coordinate: Coordinate,
                 radius: Double, resultLimit: Int) async throws -> [NearbyPlaceCandidate] {
         if category == .restArea || category == .parcels {

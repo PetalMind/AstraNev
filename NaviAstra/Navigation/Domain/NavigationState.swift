@@ -109,8 +109,6 @@ final class NavigationState {
     var transitVehicles: [TransitVehicle] = []
     var transitVehiclesUpdatedAt: Date?
     var transitStops: [TransitStop] = []
-    var nearbyTransitStop: TransitStop?
-    var nearbyTransitDepartures: [TransitDeparture] = []
     var transitBackgroundLocationAvailable = false
 }
 

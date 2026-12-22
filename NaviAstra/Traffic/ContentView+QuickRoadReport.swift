@@ -17,15 +17,8 @@ extension ContentView {
                 }
             }
         } label: {
-            Label("Zgłoś", systemImage: "exclamationmark.bubble.fill")
-                .font(.headline)
-                .foregroundStyle(Color.naviTextPrimary)
-                .padding(.horizontal, 18)
-                .frame(minHeight: 48)
-                .contentShape(Capsule())
-                .astraGlass(Capsule(), interactive: true)
+            AstraTileLabel(title: "Zgłoś zdarzenie", symbol: "exclamationmark.bubble.fill", tint: .astraWarning)
         }
-        .buttonStyle(.plain)
         .accessibilityLabel("Zgłoś zdarzenie drogowe")
         .accessibilityHint("Wybierz rodzaj, aby od razu zapisać zgłoszenie lokalnie przy bieżącej pozycji GPS")
     }

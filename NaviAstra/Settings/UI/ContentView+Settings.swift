@@ -507,7 +507,7 @@ extension ContentView {
 
     private var settingsGuidanceSection: some View {
         AstraFormSection("Ostrzeżenia o prędkości", symbol: "gauge.with.dots.needle.67percent",
-                         footer: "Limity prędkości mają charakter informacyjny. Zawsze stosuj się do znaków drogowych.") {
+                         footer: "Ostrzeżenie widać przy prędkości, a po kilku sekundach jazdy ponad 10 km/h za szybko usłyszysz też krótkie przypomnienie. Limity mają charakter informacyjny. Zawsze stosuj się do znaków drogowych.") {
             Toggle("Ostrzegaj o przekroczeniu limitu", isOn: $speedWarningsEnabled)
         }
     }

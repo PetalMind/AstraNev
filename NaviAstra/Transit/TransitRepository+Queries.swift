@@ -428,6 +428,6 @@ extension TransitRepository {
         // A map feed has no routed walking estimates, so it cannot select a
         // supposedly nearest accessible stop. Departures follow an explicit stop.
         return TransitVehicleFeed(vehicles: Array(vehicles.prefix(200)), updatedAt: vehiclesUpdatedAt,
-                                  stops: stops, nearbyStop: nil, nearbyDepartures: [])
+                                  stops: stops)
     }
 }

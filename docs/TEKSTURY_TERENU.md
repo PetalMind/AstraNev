@@ -2,7 +2,7 @@
 
 ## Woda, trawa i korony drzew
 
-Od iOS **1.1.190 (192)** wodę, trawę i lasy rysuje `MapNaturePattern`. Woda ma
+Od iOS **1.1.195 (197)** wodę, trawę i lasy rysuje `MapNaturePattern`. Woda ma
 długie zmarszczki ze światłem i cieniem, trawa miękkie plamy i kępki źdźbeł,
 a las zaokrąglone korony widziane z góry, z cieniem od północnego zachodu.
 

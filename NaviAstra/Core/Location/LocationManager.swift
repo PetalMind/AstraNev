@@ -226,8 +226,16 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         Task { @MainActor [weak self] in
-            self?.onFailure?(error)
-            self?.completeLocationWaiters(with: nil)
+            guard let self else { return }
+            self.onFailure?(error)
+            // `locationUnknown` is temporary: Core Location keeps trying. Waiters
+            // retain their own ten-second limit instead of failing immediately.
+            if (error as? CLError)?.code == .locationUnknown, !self.locationWaiters.isEmpty {
+                try? await Task.sleep(for: .seconds(1))
+                if !self.locationWaiters.isEmpty { self.manager.requestLocation() }
+                return
+            }
+            self.completeLocationWaiters(with: nil)
         }
     }
 }

@@ -449,11 +449,6 @@ struct EnergyEntryEditor: View {
     let trips: [TripRecord]
     var suggestedStation: FuelStopStation? = nil
     var onSaved: (() -> Void)? = nil
-    @State private var quote: StationFuelPrices?
-    @State private var priceLoading = false
-    @State private var priceFailure = false
-    @State private var priceRetry = 0
-    @State private var appliedSuggestedPrice: String?
     @State private var date = Date()
     @State private var kind = EnergyKind.pb95
     @State private var quantity = ""
@@ -497,12 +492,11 @@ struct EnergyEntryEditor: View {
                         quantityFromTotal = false; quantity = $0; recalculate()
                     }), unit: kind.unit, numeric: true)
                     AstraField("Cena za \(kind.unit)", text: Binding(get: { price }, set: {
-                        appliedSuggestedPrice = nil; price = $0; recalculate()
+                        price = $0; recalculate()
                     }), unit: "zł", numeric: true)
                     AstraField("Kwota", text: Binding(get: { total }, set: {
                         total = $0
                         if price.isEmpty, let quantity = parsedQuantity, quantity > 0, let total = parsedTotal, total > 0 {
-                            appliedSuggestedPrice = nil
                             price = EnergyNumber.text(total / quantity, digits: 6)
                         }
                         quantityFromTotal = true
@@ -511,7 +505,6 @@ struct EnergyEntryEditor: View {
                     Text("Kwota i cena wyliczają ilość. Ręcznie wpisana ilość i cena przeliczają kwotę.")
                         .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                 }
-                if suggestedStation != nil { stationPriceSuggestion }
                 EnergySection(kind == .electricity ? "Pomiar zużycia" : "Pomiar spalania", symbol: "gauge.with.dots.needle.50percent") {
                     if kind != .electricity {
                         Picker("Paliwo przed tankowaniem", selection: $fuelLevelBefore) {
@@ -560,10 +553,6 @@ struct EnergyEntryEditor: View {
                     fuelLevelBefore = original.fuelLevelBefore ?? .unspecified
                 }
             }
-            .task(id: "\(suggestedStation?.id ?? "manual")/\(kind.rawValue)/\(priceRetry)") {
-                await loadStationPrice()
-            }
-
         }
 #if os(iOS)
         .presentationSizing(.form)
@@ -607,72 +596,6 @@ struct EnergyEntryEditor: View {
                 .font(.footnote).foregroundStyle(Color.naviTextSecondary)
         }
     }
-    @ViewBuilder private var stationPriceSuggestion: some View {
-        EnergySection("Cena na stacji", symbol: "tag") {
-            if priceLoading {
-                AstraLoadingRow(title: "Pobieranie ceny…")
-            } else if priceFailure {
-                Text("Nie udało się pobrać ceny. Wpisz ją ręcznie lub spróbuj ponownie.")
-                    .foregroundStyle(Color.naviTextSecondary)
-            } else if quote?.isClosed == true {
-                Text("Źródło oznacza tę stację jako zamkniętą. Potwierdź stację i wpisz rzeczywistą cenę.")
-                    .foregroundStyle(Color.naviTextSecondary)
-            } else if let fuel = kind.stationFuel, let suggestion = quote?.prices.first(where: { $0.fuel == fuel }) {
-                AstraValueRow(suggestion.fuel.title, "\(suggestion.amount.formatted(.number.precision(.fractionLength(2)).locale(PolishRegionalFormat.locale))) zł/L")
-                Text(suggestion.reportedAt.map { "Zgłoszono: \(TripHistoryFormat.date($0))" } ?? "Cena bez daty zgłoszenia")
-                    .font(.footnote).foregroundStyle(Color.naviTextSecondary)
-                if suggestion.isReportedToday(), appliedSuggestedPrice != nil {
-                    Text("Wstawiono cenę zgłoszoną dzisiaj. Potwierdź cenę na dystrybutorze.")
-                        .font(.footnote).foregroundStyle(Color.naviTextSecondary)
-                } else {
-                    AstraActionButton("Użyj tej ceny", symbol: "checkmark", kind: .secondary) { applyPrice(suggestion) }
-                    Text("To cena społecznościowa. Potwierdź aktualną cenę na stacji.")
-                        .font(.footnote).foregroundStyle(Color.naviTextSecondary)
-                }
-            } else {
-                Text(kind == .electricity ? "Brak cen ładowania w tym źródle. Wpisz cenę ręcznie." : "Brak ceny wybranego paliwa. Wpisz ją ręcznie.")
-                    .foregroundStyle(Color.naviTextSecondary)
-            }
-            HStack {
-                Link("PaliwoMapa.pl", destination: quote?.sourceURL ?? URL(string: "https://paliwomapa.pl")!)
-                Spacer()
-                AstraIconButton("Odśwież cenę", symbol: "arrow.clockwise") { priceRetry += 1 }.disabled(priceLoading)
-            }.font(.footnote.weight(.semibold))
-        }
-    }
-
-    private func applyPrice(_ suggestion: StationFuelPrice) {
-        price = suggestion.amount.formatted(.number.precision(.fractionLength(2)).locale(Locale(identifier: "pl_PL")))
-        appliedSuggestedPrice = price
-        recalculate()
-    }
-
-    private func loadStationPrice() async {
-        guard let suggestedStation else { return }
-        // Only remove a previously supplied price, never a manually edited value.
-        if price == appliedSuggestedPrice {
-            price = ""
-            if quantityFromTotal { quantity = "" } else { total = "" }
-        }
-        appliedSuggestedPrice = nil
-        quote = nil; priceFailure = false
-        guard kind.stationFuel != nil else { priceLoading = false; return }
-        priceLoading = true
-        do {
-            let fetched = try await PaliwoMapaFuelPriceProvider.shared.prices(for: suggestedStation.identity, forceRefresh: priceRetry > 0)
-            guard !Task.isCancelled else { return }
-            quote = fetched; priceLoading = false
-            if fetched?.isClosed != true, let fuel = kind.stationFuel,
-               let suggestion = fetched?.prices.first(where: { $0.fuel == fuel }),
-               suggestion.isReportedToday(), price.isEmpty {
-                applyPrice(suggestion)
-            }
-        } catch {
-            guard !Task.isCancelled else { return }
-            priceFailure = true; priceLoading = false
-        }
-    }
-
     private func recalculate() {
         if quantityFromTotal {
             guard let price = parsedPrice, price > 0, let total = parsedTotal, total >= 0 else {

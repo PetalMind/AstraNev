@@ -20,11 +20,6 @@ final class VoiceNavigationActions {
         Self.answer(query, state: navigationStore.state, now: .now)
     }
 
-    func savedDestination(named name: String) -> Destination? {
-        let matches = savedDestinations(named: name)
-        return matches.count == 1 ? matches.first : nil
-    }
-
     func savedDestinations(named name: String) -> [Destination] {
         let normalized = QueryClassifier.normalize(name)
         let kind: PlaceKind? = switch normalized {
@@ -66,6 +61,7 @@ final class VoiceNavigationActions {
         try Task.checkCancellation()
         let intent = QueryClassifier().classify(query)
         if case .direct = result, intent.intent == .brand || intent.intent == .category,
+           intent.namedPlaceText == nil,
            intent.parcelQuery?.reference == nil {
             guard let origin, let latest = currentOrigin, origin.distance(to: latest) < 500 else {
                 return .unavailable("Pozycja zmieniła się podczas wyszukiwania. Powtórz polecenie, żebym wybrała najbliższe miejsce z aktualnej lokalizacji.")
@@ -83,15 +79,21 @@ final class VoiceNavigationActions {
         return location.coordinate
     }
 
-    func findStops(_ category: NearbyPlaceCategory, nearDestination: Bool) async -> [RouteStopSuggestion] {
+    func findStops(_ category: NearbyPlaceCategory, nearDestination: Bool,
+                   alongRoute: Bool = false) async -> [RouteStopSuggestion] {
         let routeID = navigationStore.state.route?.id
         let destinationID = navigationStore.state.destination?.id
         await navigationStore.searchNearbyPlaces(category, nearDestination: nearDestination,
-                                                resultLimit: 12)
+                                                alongRoute: alongRoute, resultLimit: 12)
         guard !Task.isCancelled,
               navigationStore.state.route?.id == routeID,
               navigationStore.state.destination?.id == destinationID else { return [] }
         return navigationStore.state.nearbySuggestions.filter { $0.candidate.category == category }
+    }
+
+    func describeNearest(_ stop: RouteStopSuggestion) -> String {
+        let travel = stop.travelTime.flatMap { $0.isFinite && $0 >= 0 ? "dojazd około \(Self.duration($0))" : nil }
+        return [stop.candidate.destination.address, travel].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     func describeStop(_ stop: RouteStopSuggestion) -> String {
@@ -104,6 +106,22 @@ final class VoiceNavigationActions {
             return "\(name). Dojazd zajmie około \(Self.duration(travel)). Nie znam dodatkowego czasu całej trasy."
         }
         return "\(name). Dodatkowy czas jazdy jest niedostępny."
+    }
+
+    /// Same rules as the "Zgłoś" button: a fresh, precise position and a local entry for 30 minutes.
+    func report(_ kind: RoadReportKind, at now: Date = .now) -> String {
+        guard let location = navigationStore.state.location,
+              location.accuracy >= 0, location.accuracy <= 50,
+              (-5...60).contains(now.timeIntervalSince(location.timestamp)) else {
+            return RoadReportError.invalidLocation.errorDescription ?? "Czekam na dokładną pozycję GPS."
+        }
+        do {
+            try LocalRoadReportStore.shared.add(kind: kind, coordinate: location.coordinate, at: now)
+            navigationStore.refreshTraffic(force: true, forceRouteRefresh: false)
+            return "Zapisano na tym urządzeniu: \(kind.title.lowercased())."
+        } catch {
+            return (error as? RoadReportError)?.errorDescription ?? "Nie udało się zapisać zgłoszenia."
+        }
     }
 
     static func answer(_ query: VoiceQuery, state: NavigationState, now: Date) -> String {
@@ -173,7 +191,7 @@ final class VoiceNavigationActions {
             guard let count = maneuver.roundabout?.exitCount, count > 0 else {
                 return "Nie mam potwierdzonego numeru zjazdu z tego ronda."
             }
-            return "Na rondzie wybierz zjazd numer \(number(count))."
+            return "Na rondzie zjedź \(VoiceGuidancePhrases.ordinalExit(count))."
         case .traffic:
             return trafficAnswer(state: state, route: route, now: now)
         case .transitAlighting, .transitTransfer, .transitLine:
@@ -186,9 +204,9 @@ final class VoiceNavigationActions {
               progress.distanceToNextManeuver.isFinite, progress.distanceToNextManeuver >= 0 else {
             return "Nie mam teraz kolejnego manewru do odczytania."
         }
-        let prefix = progress.distanceToNextManeuver < 35
-            ? "" : "Za około \(distance(progress.distanceToNextManeuver)): "
-        return prefix + maneuver.spokenInstruction
+        let distance = progress.distanceToNextManeuver < 35
+            ? nil : progress.distanceToNextManeuver
+        return VoiceGuidancePhrases.sentence(maneuver.spokenInstruction, distance: distance)
     }
 
     private static func transitAnswer(_ query: VoiceQuery, state: NavigationState,
@@ -216,7 +234,7 @@ final class VoiceNavigationActions {
             return "Przystanek wysiadania: \(leg.to). Liczba pozostałych przystanków: \(number(stops))."
         case .transitTransfer:
             guard let following else { return "Na pozostałej trasie nie ma kolejnej przesiadki." }
-            return "\(walking ? "Podejdź" : "Po wysiadaniu na \(leg.to) przejdź") do przystanku \(following.from). "
+            return "\(walking ? "Podejdź" : "Po wyjściu na przystanku \(leg.to) przejdź") do przystanku \(following.from). "
                 + lineDescription(following)
         default:
             if walking {

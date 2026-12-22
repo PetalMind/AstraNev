@@ -302,8 +302,9 @@ final class VoiceAssistant {
             case .removeNextStop: await proposeRemovingStop(token: token)
             case .avoidHighways, .avoidTolls: await proposePreferences(command, token: token)
             case .alternativeRoute: await proposeAlternativeRoute(token: token)
+            case .report(let kind): say(actions.report(kind))
             case .help:
-                say("Możesz powiedzieć: Astra, prowadź do domu, kiedy dojadę, gdzie mogę zaparkować, znajdź stację paliw po trasie, omiń autostrady albo głośniej. Dotknij mikrofonu, aby przerwać moją odpowiedź i mówić.")
+                say("Możesz powiedzieć: Astra, prowadź do domu, kiedy dojadę, gdzie mogę zaparkować, znajdź stację paliw po trasie, zgłoś wypadek, omiń autostrady albo głośniej. Dotknij mikrofonu, aby przerwać moją odpowiedź i mówić.")
             case .unknown:
                 say("Nie zrozumiałam polecenia. Powiedz na przykład „znajdź parking po drodze” albo „pomoc”.")
             default: break

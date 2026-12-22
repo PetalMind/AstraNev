@@ -335,6 +335,10 @@ extension ContentView {
             .disabled(navigationStore.state.waypoints.count >= 8)
             .accessibilityHint(navigationStore.state.waypoints.count >= 8
                 ? "Osiągnięto limit ośmiu przystanków" : "Wyszukaj miejsce i dodaj je do trasy")
+            quickRoadReportButton
+            Button { presentNearby(.parking, nearDestination: true) } label: {
+                AstraTileLabel(title: "Parking przy celu", symbol: "parkingsign", tint: .astraInfo)
+            }
         }
         .buttonStyle(.astraPress)
     }
@@ -361,10 +365,6 @@ extension ContentView {
                 AstraRowDivider()
             }
 
-            Button { presentNearby(.parking, nearDestination: true) } label: {
-                AstraRow("Parking przy celu", symbol: "parkingsign", tint: .astraInfo)
-            }
-            AstraRowDivider()
             Button { appRouter.present(.trafficDetails) } label: {
                 AstraRow("Ruch na żywo", symbol: "car.2.fill", tint: .astraWarning)
             }

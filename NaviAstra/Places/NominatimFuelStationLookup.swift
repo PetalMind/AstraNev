@@ -76,7 +76,7 @@ enum NominatimFuelStationLookup {
 
     static func object(for identity: PlaceIdentity) -> OpenStreetMapObjectID? {
         guard identity.provider == .openStreetMap,
-              PaliwoMapaFuelPriceProvider.isFuelStation(category: identity.category),
+              FuelStationCategory.matches(identity.category),
               let type = identity.osmType, let id = identity.externalID else { return nil }
         return OpenStreetMapObjectID("\(type):\(id)")
     }

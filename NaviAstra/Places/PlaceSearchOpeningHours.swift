@@ -143,7 +143,7 @@ enum PlaceSearchOpeningHours {
             brand: identity.brand, operatorName: identity.operatorName,
             countryCode: identity.countryCode, timeZoneIdentifier: identity.timeZoneIdentifier)
         var base = details
-        if PaliwoMapaFuelPriceProvider.isFuelStation(category: identity.category),
+        if FuelStationCategory.matches(identity.category),
            let station = await FuelStationHoursBatch.resolvedDetails(for: identity) {
             guard !Task.isCancelled else { return details }
             base = mergingOSMHours(station, into: details)

@@ -1,6 +1,7 @@
 #if os(iOS)
 import Foundation
 import CryptoKit
+import OSLog
 import Valhalla
 import ValhallaConfigModels
 
@@ -17,6 +18,7 @@ actor OfflineRoutingEngine {
     static let shared = OfflineRoutingEngine()
     private var engine: Valhalla?
     private var enginePackID: UUID?
+    private let logger = Logger(subsystem: "NaviAstra", category: "OfflineRouting")
 
     nonisolated static var root: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -35,7 +37,11 @@ actor OfflineRoutingEngine {
             guard let data = response.data(using: .utf8) else { throw RoutingError.invalidResponse }
             return data
         } catch is CancellationError { throw CancellationError() }
-        catch { throw OfflineRoutingFailure.incompleteCoverage(error.localizedDescription) }
+        catch {
+            // The native reason is English and technical; the user gets a Polish summary.
+            logger.error("Offline engine: \(error.localizedDescription, privacy: .private)")
+            throw OfflineRoutingFailure.incompleteCoverage(error.localizedDescription)
+        }
     }
 
     func traceAttributes(request: Data, pack: OfflineRoutingPack) throws -> Data {
@@ -47,7 +53,11 @@ actor OfflineRoutingEngine {
             guard let data = response.data(using: .utf8) else { throw RoutingError.invalidResponse }
             return data
         } catch is CancellationError { throw CancellationError() }
-        catch { throw OfflineRoutingFailure.incompleteCoverage(error.localizedDescription) }
+        catch {
+            // The native reason is English and technical; the user gets a Polish summary.
+            logger.error("Offline engine: \(error.localizedDescription, privacy: .private)")
+            throw OfflineRoutingFailure.incompleteCoverage(error.localizedDescription)
+        }
     }
 
     private func prepareEngine(pack: OfflineRoutingPack?, mode: TransportMode) throws {

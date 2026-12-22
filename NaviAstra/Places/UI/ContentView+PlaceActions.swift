@@ -87,10 +87,11 @@ extension ContentView {
 
         quickETAInFlight = true
         quickETAOrigin = origin
+        // Keep the known times on screen while the same places are only being refreshed.
+        if destinationKey != quickETADestinationKey { quickETAEstimates = [:] }
         quickETADestinationKey = destinationKey
         let mode = navigationStore.state.transportMode
         var estimates: [String: PlaceRouteEstimate] = [:]
-        quickETAEstimates = estimates
         defer {
             quickETAUpdatedAt = Date()
             quickETAInFlight = false
@@ -114,10 +115,11 @@ extension ContentView {
                estimate.distanceMeters.isFinite, estimate.distanceMeters >= 0 {
                 guard quickETADestinationFingerprint == destinationKey,
                       navigationStore.state.location.map({ $0.coordinate.distance(to: origin) < 750 }) == true else { return }
-                estimates[place.id.uuidString] = PlaceRouteEstimate(
+                let updated = PlaceRouteEstimate(
                     minutes: max(1, Int(ceil(estimate.travelTime / 60))),
                     distanceMeters: estimate.distanceMeters)
-                quickETAEstimates = estimates
+                estimates[place.id.uuidString] = updated
+                quickETAEstimates[place.id.uuidString] = updated
             }
         }
         guard quickETADestinationFingerprint == destinationKey,

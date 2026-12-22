@@ -68,8 +68,8 @@ extension NavigationSession {
             state.status = .navigating
             clearRerouteErrorIfNeeded()
             voice.reset(preservingSpokenAnnouncements: true)
+            if state.voiceEnabled { voice.announceReroute(number: tripSession?.rerouteCount ?? 0) }
             updateProgress()
-            voice.announceReroute(number: tripSession?.rerouteCount ?? 0)
             updateNavigationCameraState()
             if state.transportMode == .car { refreshTraffic(force: true) }
         } catch {
@@ -78,7 +78,8 @@ extension NavigationSession {
             state.status = .navigating
             updateNavigationCameraState()
             if error is CancellationError { return }
-            state.errorMessage = "Nie udało się przeliczyć trasy: \(error.localizedDescription)"
+            state.errorMessage = "Nie udało się przeliczyć trasy: \(RoutingErrorMessage.text(for: error))"
+            if state.voiceEnabled { voice.announceRerouteFailure(afterReroute: tripSession?.rerouteCount ?? 0) }
         }
     }
 
@@ -385,7 +386,7 @@ extension NavigationSession {
                 } catch {
                     try RoadRoutingContext.checkCancellation()
                     if error is CancellationError { throw error }
-                    if let failure = error as? ValhallaServerError, failure.exceedsPolygonPerimeter { throw failure }
+                    if let failure = error as? ValhallaServerError, failure.exceedsPolygonLimit { throw failure }
                     if let conflict = error as? RoadExclusionConflict { exclusionConflict = conflict }
                     lastPlanningError = error
                     continue
@@ -555,8 +556,10 @@ extension NavigationSession {
                         self.state.status = .navigating
                         self.clearRerouteErrorIfNeeded()
                         self.voice.reset(preservingSpokenAnnouncements: true)
+                        if self.state.voiceEnabled {
+                            self.voice.announceReroute(number: self.tripSession?.rerouteCount ?? 0)
+                        }
                         self.updateProgress()
-                        self.voice.announceReroute(number: self.tripSession?.rerouteCount ?? 0)
                         self.updateNavigationCameraState()
                         self.refreshTraffic(force: true)
                     } catch {

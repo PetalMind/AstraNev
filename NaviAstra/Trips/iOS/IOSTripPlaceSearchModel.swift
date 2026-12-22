@@ -32,7 +32,7 @@ final class IOSTripPlaceSearchModel {
 
     static func localMatches(query: String, destinations: [Destination]) -> [Destination] {
         let intent = QueryClassifier().classify(query)
-        guard intent.intent != .category, intent.intent != .brand else { return [] }
+        guard (intent.intent != .category && intent.intent != .brand) || intent.namedPlaceText != nil else { return [] }
         let words = normalized(query).split(whereSeparator: { !$0.isLetter && !$0.isNumber })
         guard !words.isEmpty else { return [] }
         var matches: [Destination] = []

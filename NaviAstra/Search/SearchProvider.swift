@@ -75,6 +75,8 @@ struct SearchResult: Identifiable {
     var providerID: String? = nil
     var placeProvider: PlaceProvider = .openStreetMap
     var category: String? = nil
+    /// The OSM key of `category`; tells a town from a business of the same name.
+    var placeKey: String? = nil
     var brand: String? = nil
     var operatorName: String? = nil
     var parcelReferences: [String] = []
@@ -125,7 +127,10 @@ struct SearchResult: Identifiable {
         merged.isPOI = merged.isPOI || other.isPOI
         if merged.osmID == nil { merged.osmID = other.osmID }
         if merged.providerID == nil { merged.providerID = other.providerID }
-        if merged.category == nil { merged.category = other.category }
+        if merged.category == nil {
+            merged.category = other.category
+            merged.placeKey = other.placeKey
+        }
         if merged.brand == nil { merged.brand = other.brand }
         if merged.operatorName == nil { merged.operatorName = other.operatorName }
         for reference in other.parcelReferences where !merged.parcelReferences.contains(reference) {
@@ -346,8 +351,11 @@ struct MapKitSearchProvider: SearchProvider {
             let addressText = [address?.fullAddress, address?.shortAddress, name]
                 .compactMap { $0 }
                 .joined(separator: " ")
-            if let requestedNumber,
-               !Self.containsExactHouseNumber(requestedNumber, in: addressText) { return nil }
+            var confirmedNumber: String?
+            if let requestedNumber {
+                confirmedNumber = Self.confirmedHouseNumber(requestedNumber, in: addressText)
+                guard confirmedNumber != nil else { return nil }
+            }
 
             let location = item.location
             let coordinate = Coordinate(latitude: location.coordinate.latitude,
@@ -357,7 +365,7 @@ struct MapKitSearchProvider: SearchProvider {
             let fullAddress = address?.fullAddress
             return SearchResult(destination: Destination(name: name, coordinate: coordinate,
                                                          address: fullAddress == name ? nil : fullAddress), street: nil,
-                                houseNumber: requestedNumber, city: addressRepresentations?.cityName,
+                                houseNumber: confirmedNumber, city: addressRepresentations?.cityName,
                                 countryCode: addressRepresentations?.region?.identifier.lowercased(),
                                 isPOI: isPOI, providerID: item.identifier?.rawValue,
                                 placeProvider: .mapKit, category: category,
@@ -367,14 +375,15 @@ struct MapKitSearchProvider: SearchProvider {
         })
     }
 
-    private static func containsExactHouseNumber(_ requestedNumber: String, in address: String) -> Bool {
+    private static func confirmedHouseNumber(_ requestedNumber: String, in address: String) -> String? {
         let pattern = #"(?<![\p{L}\p{N}])\d+[a-zA-Z]?(?:/\d+)?(?![\p{L}\p{N}])"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return false }
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
         let range = NSRange(address.startIndex..<address.endIndex, in: address)
-        return regex.matches(in: address, range: range).contains { match in
-            guard let matchRange = Range(match.range, in: address) else { return false }
-            return PhotonSearchProvider.normalized(String(address[matchRange])) == requestedNumber
+        let numbers = regex.matches(in: address, range: range).compactMap { match in
+            Range(match.range, in: address).map { PhotonSearchProvider.normalized(String(address[$0])) }
         }
+        if numbers.contains(requestedNumber) { return requestedNumber }
+        return PhotonSearchProvider.buildingNumber(of: requestedNumber).flatMap { numbers.contains($0) ? $0 : nil }
     }
 }
 
@@ -384,13 +393,25 @@ struct PhotonSearchProvider: SearchProvider {
     func search(_ query: String, near: Coordinate?) async throws -> [SearchResult] {
         try await search(query, near: near, addressesOnly: true)
     }
+    /// Settlements only. The ordinary request prefers places near the driver, so
+    /// "Kraków" typed in Łódź returns the segments of Krakowska street instead of the city.
+    func towns(_ query: String, near: Coordinate?) async throws -> [SearchResult] {
+        let name = QueryClassifier.normalize(query)
+        guard !name.isEmpty else { return [] }
+        return try await search(query, near: near, addressesOnly: false, layer: "city").filter {
+            SearchLocality.isTown($0) && (SearchLocality.names($0, location: query)
+                || QueryClassifier.normalize($0.destination.name).hasPrefix(name))
+        }
+    }
+
     func search(_ query: String, near: Coordinate?, addressesOnly: Bool,
-                osmTag: String? = nil) async throws -> [SearchResult] {
+                osmTag: String? = nil, layer: String? = nil) async throws -> [SearchResult] {
         var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)!
         var items = [URLQueryItem(name: "q", value: query), URLQueryItem(name: "limit", value: "20"), URLQueryItem(name: "lang", value: "default"),
                      // Keep separate branches sharing a name/postcode. Dedupe by identity downstream.
                      URLQueryItem(name: "dedupe", value: "0")]
         if let osmTag { items.append(URLQueryItem(name: "osm_tag", value: osmTag)) }
+        if let layer { items.append(URLQueryItem(name: "layer", value: layer)) }
         if let near {
             items += [URLQueryItem(name: "lat", value: String(near.latitude)), URLQueryItem(name: "lon", value: String(near.longitude)),
                       URLQueryItem(name: "location_bias_scale", value: "0.1")]
@@ -406,22 +427,34 @@ struct PhotonSearchProvider: SearchProvider {
         let found = collection.features.compactMap { feature -> SearchResult? in
             guard feature.geometry.coordinates.count >= 2 else { return nil }
             let p = feature.properties
-            let streetLine = [p.street, p.housenumber].compactMap { $0 }.joined(separator: " ")
-            let locality = [p.postcode, p.city ?? p.locality].compactMap { $0 }.joined(separator: " ")
-            let name = [streetLine.isEmpty ? p.name : streetLine, locality.isEmpty ? nil : locality].compactMap { $0 }.joined(separator: ", ")
+            let city = p.city ?? p.locality
+            let postal = PostalAddressText.line(street: p.street, houseNumber: p.housenumber, place: nil,
+                                                postcode: p.postcode, city: city)
+            let isNumberedOrStreet = p.street != nil || p.housenumber != nil
+            let name = isNumberedOrStreet ? postal ?? "" : [p.name, postal].compactMap { $0 }.joined(separator: ", ")
             guard !name.isEmpty else { return nil }
             // Never silently resolve a numbered address to the centre of a city or street.
-            if let requestedNumber, Self.normalized(p.housenumber) != requestedNumber { return nil }
+            if let requestedNumber {
+                let number = Self.normalized(p.housenumber)
+                // OSM maps "10" for the building; the requested "10/5" adds a flat or an entrance.
+                guard number == requestedNumber || number == Self.buildingNumber(of: requestedNumber) else { return nil }
+            }
             let coordinate = Coordinate(latitude: feature.geometry.coordinates[1], longitude: feature.geometry.coordinates[0])
             guard (-90...90).contains(coordinate.latitude), (-180...180).contains(coordinate.longitude) else { return nil }
             let poi = !addressesOnly && p.osm_key.map {
-                ["amenity", "shop", "tourism", "leisure", "office", "healthcare", "craft", "historic", "sport", "railway", "public_transport", "natural", "cuisine"].contains($0)
+                Self.poiKeys.contains($0)
             } == true
             let title = !addressesOnly ? (p.name ?? name) : name
-            return SearchResult(destination: Destination(name: title, coordinate: coordinate, address: !addressesOnly && name != title ? name : nil), street: p.street,
-                                houseNumber: p.housenumber, city: p.city ?? p.locality, countryCode: p.countrycode,
+            // Poland has dozens of villages with the same name. The county and
+            // the voivodeship are the only way to tell their rows apart.
+            let region = poi || isNumberedOrStreet ? [] : [p.county, p.state].compactMap { $0 }.filter { $0 != title }
+            let place = !addressesOnly && name != title
+                ? (isNumberedOrStreet ? name : postal) : nil
+            let address = ([place].compactMap { $0 } + region).joined(separator: ", ")
+            return SearchResult(destination: Destination(name: title, coordinate: coordinate, address: address.isEmpty ? nil : address), street: p.street,
+                                houseNumber: p.housenumber, city: city, countryCode: p.countrycode,
                                 isPOI: poi, osmID: p.osm_id.map { "\(p.osm_type ?? ""):\($0)" },
-                                category: p.osm_value, photonImportance: p.importance)
+                                category: p.osm_value, placeKey: p.osm_key, photonImportance: p.importance)
         }
         let sorted = found.sorted { a, b in
             let aExact = requestedNumber.map { Self.normalized(a.houseNumber) == $0 } ?? false
@@ -435,13 +468,47 @@ struct PhotonSearchProvider: SearchProvider {
     nonisolated static func normalized(_ value: String?) -> String {
         (value ?? "").lowercased().filter { $0.isLetter || $0.isNumber || $0 == "/" }
     }
+    private static let poiKeys: Set<String> = [
+        "amenity", "shop", "tourism", "leisure", "office", "healthcare", "craft", "historic", "sport", "railway",
+        "public_transport", "natural", "cuisine", "aeroway", "aerialway", "club", "emergency", "education", "man_made"
+    ]
+
+    /// The building in "10/5". Only a plain number may precede the slash.
+    nonisolated static func buildingNumber(of number: String) -> String? {
+        guard let slash = number.firstIndex(of: "/"), slash > number.startIndex else { return nil }
+        return String(number[..<slash])
+    }
+
+    /// Numbers that belong to a name rather than to a building.
+    private static func isPartOfName(before prefix: String, after suffix: String) -> Bool {
+        let following = QueryClassifier.normalize(suffix)
+        // "3 Maja", "3-go Maja", "1000-lecia", "15 Pułku Piechoty".
+        let ordinal = #"^(?:[ .]*|-?(?:go|ego|tego)[ .]*)"#
+        let names = #"(?:stycznia|lutego|marca|kwietnia|maja|czerwca|lipca|sierpnia|wrzesnia|pazdziernika|listopada|grudnia|pulku|armii|dywizji|korpusu|brygady|batalionu)(?![\p{L}\p{N}])"#
+        if following.range(of: ordinal + names, options: .regularExpression) != nil
+            || following.range(of: #"^[ -]*lecia(?![\p{L}\p{N}])"#, options: .regularExpression) != nil { return true }
+        // The trailing space matters: normalize() removes it.
+        let preceding = QueryClassifier.normalize(prefix)
+        // A flat never identifies the building: "Piotrkowska 10 m. 5".
+        if preceding.range(of: #"\d[a-z]?[ ,]+(?:m|lok|lokal|lokalu|mieszkanie|mieszkania|apt)\.?$"#,
+                           options: .regularExpression) != nil { return true }
+        // "Szkoła Podstawowa nr 12", "Liceum nr 5", "Terminal 2".
+        let institution = #"(?<![\p{L}\p{N}])(?:(?:szkol\p{L}*|przedszkol\p{L}*|liceum|technikum|zlob\p{L}*|szpital\p{L}*|przychodni\p{L}*|aptek\p{L}*|urzad\p{L}*|bibliotek\p{L}*|poczt\p{L}*|komisariat\p{L}*)(?: \p{L}+){0,3} (?:nr|numer)\.?|terminal|hala|brama|gate|sp|lo|szkola podstawowa|liceum ogolnoksztalcace)$"#
+        return preceding.range(of: institution, options: .regularExpression) != nil
+    }
+
     static func houseNumber(in query: String) -> String? {
         let pattern = #"(?<![\p{L}\p{N}])\d+[a-zA-Z]?(?:/\d+)?(?![\p{L}\p{N}])"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
         let queryWithoutPostcodes = query.replacingOccurrences(of: #"\b\d{2}-\d{3}\b"#, with: "", options: .regularExpression)
         let matches = regex.matches(in: queryWithoutPostcodes, range: NSRange(queryWithoutPostcodes.startIndex..<queryWithoutPostcodes.endIndex, in: queryWithoutPostcodes))
-        guard let match = matches.last, let range = Range(match.range, in: queryWithoutPostcodes) else { return nil }
-        return normalized(String(queryWithoutPostcodes[range]))
+        for match in matches.reversed() {
+            guard let range = Range(match.range, in: queryWithoutPostcodes) else { continue }
+            if isPartOfName(before: String(queryWithoutPostcodes[..<range.lowerBound]),
+                            after: String(queryWithoutPostcodes[range.upperBound...])) { continue }
+            return normalized(String(queryWithoutPostcodes[range]))
+        }
+        return nil
     }
     private struct Collection: Decodable { let features: [Feature] }
     private struct Feature: Decodable { let geometry: Geometry; let properties: Properties }
@@ -453,6 +520,8 @@ struct PhotonSearchProvider: SearchProvider {
         let postcode: String?
         let city: String?
         let locality: String?
+        let county: String?
+        let state: String?
         let countrycode: String?
         let osm_id: Int64?
         let osm_type: String?
@@ -464,7 +533,7 @@ struct PhotonSearchProvider: SearchProvider {
 
 struct GUGiKAddressProvider {
     func search(_ query: String) async -> [SearchResult] {
-        guard let reply = await request(address: query, exactNumber: false),
+        guard let reply = await request(address: serviceAddress(for: query), exactNumber: false),
               let addresses = reply.results?.values else { return [] }
 
         return addresses.compactMap { address -> (SearchResult, Double)? in
@@ -480,7 +549,7 @@ struct GUGiKAddressProvider {
 
     func searchExact(_ query: String) async -> SearchResult? {
         guard let requestedNumber = PhotonSearchProvider.houseNumber(in: query),
-              let reply = await request(address: query, exactNumber: true) else { return nil }
+              let reply = await request(address: serviceAddress(for: query), exactNumber: true) else { return nil }
         let normalizedQuery = normalized(query)
         let matches = reply.results?.values.filter { candidate in
             guard normalized(candidate.number) == requestedNumber,
@@ -513,7 +582,22 @@ struct GUGiKAddressProvider {
         } ?? []
         guard matches.count == 1, let address = matches.first,
               let coordinate = coordinate(for: address) else { return nil }
-        return Destination(name: result.destination.name, coordinate: coordinate)
+        // Only the position is corrected. The chosen place keeps its identity,
+        // address and metadata; a few metres do not justify another route plan.
+        guard coordinate.distance(to: result.destination.coordinate) > 15 else { return nil }
+        var destination = result.navigationDestination
+        destination.coordinate = coordinate
+        return destination
+    }
+
+    /// The registry expects "Miejscowość, Ulica 12", while people usually type
+    /// "Ulica 12, Miejscowość". The postcode is not part of its address format.
+    private func serviceAddress(for query: String) -> String {
+        let parts = query.replacingOccurrences(of: #"\b\d{2}-\d{3}\b"#, with: "", options: .regularExpression)
+            .split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        guard parts.count == 2, PhotonSearchProvider.houseNumber(in: parts[0]) != nil,
+              PhotonSearchProvider.houseNumber(in: parts[1]) == nil else { return parts.joined(separator: ", ") }
+        return "\(parts[1]), \(parts[0])"
     }
 
     func reverseGeocode(_ coordinate: Coordinate) async -> String? {
@@ -565,16 +649,8 @@ struct GUGiKAddressProvider {
     }
 
     private func formattedAddress(for address: Address) -> String? {
-        let streetLine = [address.street, address.number]
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-        let locality = [address.code, address.city]
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-        let formatted = [streetLine, locality].filter { !$0.isEmpty }.joined(separator: ", ")
-        return formatted.isEmpty ? nil : formatted
+        PostalAddressText.line(street: address.street, houseNumber: address.number, place: nil,
+                               postcode: address.code, city: address.city)
     }
 
     private func coordinate(for address: Address) -> Coordinate? {

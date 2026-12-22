@@ -398,20 +398,20 @@ actor POIAccessResolver {
     }
 
     private func isNavigableRoad(_ tags: [String: String], mode: TransportMode) -> Bool {
-        guard !isRestricted(tags), !isDeliveryRoad(tags),
-              let highway = tags["highway"] else { return false }
+        guard !isDeliveryRoad(tags), let highway = tags["highway"] else { return false }
         let motorRoads: Set<String> = ["service", "residential", "unclassified", "living_street", "road",
                                        "tertiary", "tertiary_link", "secondary", "secondary_link",
                                        "primary", "primary_link"]
         switch mode {
         case .car:
-            return motorRoads.contains(highway)
+            return !isRestricted(tags) && motorRoads.contains(highway)
         case .walking:
-            if ["no", "private"].contains(tags["foot"] ?? "") { return false }
+            // A ban on cars does not close a street to pedestrians.
+            if ["no", "private"].contains(tags["foot"] ?? tags["access"] ?? "") { return false }
             return motorRoads.contains(highway)
                 || ["footway", "path", "pedestrian", "steps"].contains(highway)
         case .bicycle:
-            if ["no", "private"].contains(tags["bicycle"] ?? "") { return false }
+            if ["no", "private"].contains(tags["bicycle"] ?? tags["vehicle"] ?? tags["access"] ?? "") { return false }
             return motorRoads.contains(highway)
                 || ["cycleway", "path"].contains(highway)
                 || (highway == "footway" && ["yes", "designated"].contains(tags["bicycle"] ?? ""))
@@ -536,13 +536,34 @@ actor POIAccessResolver {
         var lon: Double?
         var center: Center?
         var geometry: [Geometry]?
+        var bounds: Bounds?
         var tags: [String: String]?
 
         var coordinate: Coordinate? {
             if let lat, let lon, (-90...90).contains(lat), (-180...180).contains(lon) {
                 return Coordinate(latitude: lat, longitude: lon)
             }
-            return center?.coordinate ?? geometry?.first?.coordinate
+            // `out geom` replaces `center`. The first vertex of a building is one of
+            // its corners, so use the middle of closed outlines and of relations.
+            return center?.coordinate ?? closedOutlineCenter ?? geometry?.first?.coordinate ?? bounds?.coordinate
+        }
+
+        private var closedOutlineCenter: Coordinate? {
+            guard let points = geometry?.map(\.coordinate), points.count >= 4,
+                  let first = points.first, let last = points.last, first.distance(to: last) < 1 else { return nil }
+            let vertices = points.dropLast()
+            return Coordinate(latitude: vertices.map(\.latitude).reduce(0, +) / Double(vertices.count),
+                              longitude: vertices.map(\.longitude).reduce(0, +) / Double(vertices.count))
+        }
+    }
+
+    private struct Bounds: Decodable {
+        var minlat: Double
+        var minlon: Double
+        var maxlat: Double
+        var maxlon: Double
+        var coordinate: Coordinate {
+            Coordinate(latitude: (minlat + maxlat) / 2, longitude: (minlon + maxlon) / 2)
         }
     }
 
