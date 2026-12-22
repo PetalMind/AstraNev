@@ -213,9 +213,13 @@ extension NavigationSession {
         let boundedTarget = min(max(0, targetIndex), state.waypoints.count - 1)
         guard sourceIndex != boundedTarget, let activeOrigin = editingOriginDuringTrip() else { return }
         tripSession?.routeQuality.invalidateForPlanChange()
+        var pendingWaypointIDs = Set(state.pendingWaypointIDs)
+        if case .active(let origin) = activeOrigin {
+            // Without this the reroute would sort the stops by the old route again.
+            pendingWaypointIDs.formUnion(unvisitedStops(from: origin).map(\.id))
+        }
         let waypoint = state.waypoints.remove(at: sourceIndex)
         state.waypoints.insert(waypoint, at: boundedTarget)
-        let pendingWaypointIDs = Set(state.pendingWaypointIDs)
         state.pendingWaypointIDs = state.waypoints.map(\.id).filter { pendingWaypointIDs.contains($0) }
         if case .active(let origin) = activeOrigin {
             tripSession?.waypoints = state.waypoints
