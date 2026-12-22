@@ -218,9 +218,12 @@ extension ContentView {
         VStack(spacing: mapBottomControlsSpacing) {
 #if os(iOS)
             quickRoadReportFeedbackView
+                .padding(.trailing, isNavigating && isOnRoadDrivingLeg && !isMapBottomSheetExpanded
+                    ? DrivingControlsLayout.reservedWidth(screenHeight: geometry.size.height) : 0)
                 .padding(.horizontal, usesFullBleedNavigationPanel ? 16 : 0)
             if isNavigating && isOnRoadDrivingLeg {
-                drivingMapDock(maximumAlertsHeight: geometry.size.height < 500 ? 64 : 128)
+                drivingMapDock(maximumAlertsHeight: geometry.size.height < 500 ? 64 : 128,
+                               screenHeight: geometry.size.height)
             } else if !isMapBottomSheetExpanded {
                 mapControl(compact: geometry.size.height < 500)
                     .padding(.horizontal, usesFullBleedNavigationPanel ? 16 : 0)
@@ -284,7 +287,7 @@ extension ContentView {
     }
 
 #if os(iOS)
-    private func drivingMapDock(maximumAlertsHeight: CGFloat) -> some View {
+    private func drivingMapDock(maximumAlertsHeight: CGFloat, screenHeight: CGFloat) -> some View {
         VStack(spacing: drivingRoadAlertsHeight > 0 ? 10 : 0) {
             ScrollView(.vertical) {
                 VStack(alignment: .leading) { navigationRoadSafetyBanner }
@@ -300,9 +303,12 @@ extension ContentView {
             .astraPanel(density: 0.6)
             .opacity(drivingRoadAlertsHeight > 0 ? 1 : 0)
             .accessibilityHidden(drivingRoadAlertsHeight <= 0)
+            // Komunikat stoi obok kolumny przycisków, dzięki czemu nie zmieniają one miejsca.
+            .padding(.trailing, isMapBottomSheetExpanded
+                ? 0 : DrivingControlsLayout.reservedWidth(screenHeight: screenHeight))
             if !isMapBottomSheetExpanded {
                 TimelineView(.periodic(from: .now, by: 5)) { context in
-                    drivingMapControls(at: context.date)
+                    drivingMapControls(at: context.date, screenHeight: screenHeight)
                 }
             }
         }

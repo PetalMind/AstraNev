@@ -1,25 +1,65 @@
 #if os(iOS)
 import SwiftUI
 
-extension ContentView {
-    func drivingMapControls(at date: Date) -> some View {
-        ViewThatFits(in: .horizontal) {
-            drivingMapControlsRow(at: date, condensed: false)
-            drivingMapControlsRow(at: date, condensed: true)
+/// Układ narzędzi mapy podczas jazdy samochodem.
+/// W pionie telefonu stoją w kolumnie przy prawej krawędzi, w poziomie w jednym rzędzie.
+nonisolated enum DrivingControlsLayout {
+    static let spacing: CGFloat = 10
 
-            VStack(spacing: 8) {
-                HStack {
-                    speedCard(at: date, compact: true, condensed: true).fixedSize()
-                    Spacer(minLength: 8)
+    static func isVertical(screenHeight: CGFloat) -> Bool { screenHeight >= 500 }
+
+    /// Mniejsze telefony zachowują wolne miejsce między kolumną i kartą manewru.
+    static func target(screenHeight: CGFloat) -> CGFloat { screenHeight < 700 ? 48 : 56 }
+
+    /// Pas po prawej stronie, którego nie zajmują komunikaty stojące obok kolumny.
+    static func reservedWidth(screenHeight: CGFloat) -> CGFloat {
+        isVertical(screenHeight: screenHeight) ? target(screenHeight: screenHeight) + spacing : 0
+    }
+}
+
+extension ContentView {
+    @ViewBuilder
+    func drivingMapControls(at date: Date, screenHeight: CGFloat) -> some View {
+        if DrivingControlsLayout.isVertical(screenHeight: screenHeight) {
+            let target = DrivingControlsLayout.target(screenHeight: screenHeight)
+            ViewThatFits(in: .horizontal) {
+                speedCard(at: date, compact: true, condensed: false)
+                speedCard(at: date, compact: true, condensed: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.trailing, DrivingControlsLayout.reservedWidth(screenHeight: screenHeight))
+            .frame(minHeight: target, alignment: .bottom)
+            // Kolumna wystaje ponad wiersz prędkości i nie zwiększa jego wysokości,
+            // więc kamera nie odsuwa z jej powodu znacznika auta od panelu.
+            .overlay(alignment: .bottomTrailing) { drivingControlsColumn(target: target) }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                drivingMapControlsRow(at: date, condensed: false)
+                drivingMapControlsRow(at: date, condensed: true)
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// Pełna kolumna mieści się tylko nad zwiniętym panelem. Wyżej zostaje sam przycisk mapy.
+    private var showsNavigationTools: Bool {
+        let panelIsLow = placeStore.selectedMapPlaces.isEmpty
+            ? navigationPanelDetent == .peek : selectedMapPlaceDetent == .peek
+        return panelIsLow && !isMapBottomSheetDragging && !voiceAssistant.isPresented
+    }
+
+    private func drivingControlsColumn(target: CGFloat) -> some View {
+        GlassEffectContainer(spacing: 8) {
+            VStack(spacing: DrivingControlsLayout.spacing) {
+                if showsNavigationTools {
+                    drivingTools(vertical: true, size: target)
+                        .transition(.opacity)
                 }
-                HStack(spacing: 8) {
-                    Spacer(minLength: 0)
-                    mapTools(compact: true, controlSize: 44, showsParkedCar: false)
-                    mapPositionControl(size: 44)
-                }
+                mapPositionControl(size: target)
             }
         }
-        .frame(maxWidth: .infinity)
+        .fixedSize()
+        .animation(reduceMotion ? nil : AstraGlass.snappy, value: showsNavigationTools)
     }
 
     private func drivingMapControlsRow(at date: Date, condensed: Bool) -> some View {
@@ -32,7 +72,7 @@ extension ContentView {
             Spacer(minLength: 0)
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: condensed ? 6 : 10) {
-                    mapTools(compact: true, controlSize: controlSize, showsParkedCar: false)
+                    drivingTools(vertical: false, size: controlSize)
                         .fixedSize()
                     mapPositionControl(size: controlSize)
                 }
@@ -40,25 +80,63 @@ extension ContentView {
         }
     }
 
+    /// Tylko działania potrzebne w trakcie jazdy. Wygląd i warstwy mapy są w panelu podróży.
+    private func drivingTools(vertical: Bool, size: CGFloat) -> some View {
+        let layout = vertical
+            ? AnyLayout(VStackLayout(spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 0))
+
+        return layout {
+            voiceGuidanceControl(size: size)
+            Menu { quickRoadReportMenuItems } label: {
+                mapToolLabel(symbol: "exclamationmark.bubble.fill", size: size)
+            }
+            .accessibilityLabel("Zgłoś zdarzenie drogowe")
+            .accessibilityHint("Wybierz rodzaj, aby od razu zapisać zgłoszenie lokalnie przy bieżącej pozycji GPS")
+            VoiceAssistantButton(assistant: voiceAssistant, controlSize: size)
+        }
+        .buttonStyle(.plain)
+        .padding(vertical ? .vertical : .horizontal, 3)
+        .astraGlass(Capsule(), interactive: true)
+    }
+
+    private func voiceGuidanceControl(size: CGFloat) -> some View {
+        Button {
+            navigationStore.setVoiceEnabled(!navigationStore.state.voiceEnabled)
+        } label: {
+            mapToolLabel(
+                symbol: navigationStore.state.voiceEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
+                secondary: !navigationStore.state.voiceEnabled, size: size)
+        }
+        .accessibilityLabel(navigationStore.state.voiceEnabled
+            ? "Wyłącz komunikaty głosowe" : "Włącz komunikaty głosowe")
+        .accessibilityValue(navigationStore.state.voiceEnabled ? "Włączone" : "Wyłączone")
+    }
+
     func mapControl(compact: Bool) -> some View {
         let layout = compact
             ? AnyLayout(HStackLayout(alignment: .center, spacing: 12))
             : AnyLayout(VStackLayout(alignment: .center, spacing: 12))
+        // Pieszo i rowerem nad średnim panelem stoi jeszcze karta manewru.
+        let showsTools = compact || !isNavigating || navigationStore.state.transportMode == .transit
+            || showsNavigationTools
 
         return HStack(alignment: .bottom) {
             Spacer(minLength: 0)
             GlassEffectContainer(spacing: 12) {
                 layout {
-                    mapTools(compact: compact)
+                    if showsTools { mapTools(compact: compact).transition(.opacity) }
                     mapPositionControl(size: 52)
                 }
             }
             .fixedSize()
+            .animation(reduceMotion ? nil : AstraGlass.snappy, value: showsTools)
         }
     }
 
     /// Jedna kapsuła szkła na wszystkie narzędzia mapy, bez linii podziału.
-    private func mapTools(compact: Bool, controlSize: CGFloat = 50, showsParkedCar: Bool = true) -> some View {
+    private func mapTools(compact: Bool) -> some View {
+        let controlSize: CGFloat = 50
         let layout = compact
             ? AnyLayout(HStackLayout(spacing: 0))
             : AnyLayout(VStackLayout(spacing: 0))
@@ -69,7 +147,7 @@ extension ContentView {
             }
             .accessibilityLabel("Wygląd i warstwy mapy")
 
-            if showsParkedCar && (!isNavigating || placeStore.parkedCar != nil) {
+            if !isNavigating || placeStore.parkedCar != nil {
                 parkingMapControl(size: controlSize)
             }
 
@@ -77,16 +155,7 @@ extension ContentView {
                 if navigationStore.state.transportMode == .walking {
                     mapARNavigationControl
                 }
-                Button {
-                    navigationStore.setVoiceEnabled(!navigationStore.state.voiceEnabled)
-                } label: {
-                    mapToolLabel(
-                        symbol: navigationStore.state.voiceEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
-                        secondary: !navigationStore.state.voiceEnabled, size: controlSize)
-                }
-                .accessibilityLabel(navigationStore.state.voiceEnabled
-                    ? "Wyłącz komunikaty głosowe" : "Włącz komunikaty głosowe")
-                .accessibilityValue(navigationStore.state.voiceEnabled ? "Włączone" : "Wyłączone")
+                voiceGuidanceControl(size: controlSize)
             }
 
             VoiceAssistantButton(assistant: voiceAssistant, controlSize: controlSize)
@@ -122,7 +191,7 @@ extension ContentView {
 
     func mapToolLabel(symbol: String, secondary: Bool = false, size: CGFloat = 50) -> some View {
         Image(systemName: symbol)
-            .font(.system(size: 18, weight: .semibold))
+            .font(.system(size: max(18, size * 0.36), weight: .semibold))
             .foregroundStyle(secondary ? Color.naviTextSecondary : Color.naviTextPrimary)
             .contentTransition(.symbolEffect(.replace))
             .frame(width: size, height: size)
@@ -156,9 +225,15 @@ extension ContentView {
         }
     }
 
+    /// Podczas prowadzenia pokazuje całą trasę, a po przesunięciu mapy wraca do auta.
     private func mapPositionControl(size: CGFloat) -> some View {
-        Button {
-            if isNavigating || navigationStore.state.cameraState == .routeOverview {
+        let isFollowing = isNavigating && navigationStore.state.cameraState.usesNavigationPerspective
+        let needsReturn = isNavigating && !isFollowing
+
+        return Button {
+            if isFollowing, navigationStore.state.route != nil {
+                navigationStore.showRouteOverview()
+            } else if isNavigating || navigationStore.state.cameraState == .routeOverview {
                 navigationStore.returnToFollow()
             } else if navigationStore.state.route != nil {
                 navigationStore.showRouteOverview()
@@ -167,10 +242,11 @@ extension ContentView {
             }
         } label: {
             AstraFloatingLabel(
-                symbol: isNavigating ? "location.north.fill"
+                symbol: needsReturn ? "location.north.fill"
+                    : isFollowing ? "point.topleft.down.to.point.bottomright.curvepath"
                     : navigationStore.state.cameraState == .routeOverview || navigationStore.state.route == nil
                         ? "location.fill" : "point.topleft.down.to.point.bottomright.curvepath",
-                tint: .astraLocation, size: size)
+                tint: needsReturn ? nil : .astraLocation, fill: needsReturn ? .accentColor : nil, size: size)
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -190,11 +266,12 @@ extension ContentView {
             }
         }
         .accessibilityLabel(isNavigating
-            ? "Wróć do prowadzenia"
+            ? (needsReturn ? "Wróć do prowadzenia" : "Pokaż całą trasę")
             : (navigationStore.state.route == nil ? "Moja pozycja"
                : (navigationStore.state.cameraState == .routeOverview ? "Wróć do mapy" : "Przegląd trasy")))
-        .accessibilityHint(isNavigating
-            ? "Ustawia kamerę na bieżącej pozycji i kierunku podróży"
+        .accessibilityHint(isFollowing
+            ? "Pokazuje pozostały przebieg trasy na mapie"
+            : isNavigating ? "Ustawia kamerę na bieżącej pozycji i kierunku podróży"
             : "Przełącza między mapą i przeglądem trasy")
     }
 }
