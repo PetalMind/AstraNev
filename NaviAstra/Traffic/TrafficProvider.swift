@@ -783,7 +783,7 @@ struct TomTomTrafficProvider: TrafficProvider {
         let lastReportTime: String?
         let probabilityOfOccurrence: String?
 
-        private enum CodingKeys: String, CodingKey {
+        private nonisolated enum CodingKeys: String, CodingKey {
             case id, events, delayInSeconds, iconCategory, magnitudeOfDelay, roadNumbers
             case startTime, endTime, numberOfReports, lastReportTime, probabilityOfOccurrence
         }
@@ -810,7 +810,7 @@ struct TomTomTrafficProvider: TrafficProvider {
         let code: Int?
         let iconCategory: String?
 
-        private enum CodingKeys: String, CodingKey { case description, code, iconCategory }
+        private nonisolated enum CodingKeys: String, CodingKey { case description, code, iconCategory }
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             description = try container.decodeIfPresent(String.self, forKey: .description)

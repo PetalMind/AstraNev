@@ -477,7 +477,7 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
     private nonisolated struct MatrixResponse: Decodable {
         let sourcesToTargets: WalkingMatrix
 
-        private enum CodingKeys: String, CodingKey { case sourcesToTargets = "sources_to_targets" }
+        private nonisolated enum CodingKeys: String, CodingKey { case sourcesToTargets = "sources_to_targets" }
 
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -513,11 +513,11 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
     private nonisolated struct RouteLocation: Decodable {
         let sideOfStreet: String?
         let dateTime: String?
-        enum CodingKeys: String, CodingKey { case sideOfStreet = "side_of_street", dateTime = "date_time" }
+        nonisolated enum CodingKeys: String, CodingKey { case sideOfStreet = "side_of_street", dateTime = "date_time" }
     }
     private nonisolated struct Admin: Decodable {
         let countryText: String?
-        enum CodingKeys: String, CodingKey { case countryText = "country_text" }
+        nonisolated enum CodingKeys: String, CodingKey { case countryText = "country_text" }
     }
     private nonisolated struct Summary: Decodable {
         let length: Double
@@ -526,7 +526,7 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
         let hasHighway: Bool?
         let hasFerry: Bool?
         let hasTimeRestrictions: Bool?
-        enum CodingKeys: String, CodingKey {
+        nonisolated enum CodingKeys: String, CodingKey {
             case length, time
             case hasToll = "has_toll", hasHighway = "has_highway", hasFerry = "has_ferry"
             case hasTimeRestrictions = "has_time_restrictions"
@@ -547,7 +547,7 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
         let bearingAfter: Double?
         let information: ManeuverInformation
 
-        enum CodingKeys: String, CodingKey {
+        nonisolated enum CodingKeys: String, CodingKey {
             case type, instruction, lanes, streetNames = "street_names", turnLanes = "turn_lanes", sign
             case length, toll, highway, rough, gate, ferry
             case hasTimeRestrictions = "has_time_restrictions", beginStreetNames = "begin_street_names"
@@ -597,7 +597,7 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
         let validIndications: [String]
         let activeIndications: [String]
 
-        enum CodingKeys: String, CodingKey { case indications, directions, valid, active }
+        nonisolated enum CodingKeys: String, CodingKey { case indications, directions, valid, active }
 
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -686,7 +686,7 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
         let exitRoads: [String]
         let exitDirections: [String]
         let exitNames: [String]
-        enum CodingKeys: String, CodingKey {
+        nonisolated enum CodingKeys: String, CodingKey {
             case exitNameElements = "exit_name_elements"
             case exitNumberElements = "exit_number_elements"
             case exitBranchElements = "exit_branch_elements"

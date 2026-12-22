@@ -313,7 +313,7 @@ final class NavigationSession {
         }
         let age = Date().timeIntervalSince(lastAcceptedFix)
         let predicted = age > 5 ? advancePredictedProgress(from: location, age: age) : nil
-        if age > 30, predicted == nil {
+        if age > 30, predicted == nil || age > TunnelProgressEstimator.maximumAge {
             state.gpsQuality = .noSignal
             state.weakGPS = true
         } else if age > 5 {

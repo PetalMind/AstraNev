@@ -342,7 +342,7 @@ nonisolated enum OverpassRoadParser {
 
 /// Finds the roads next to a sign without scanning the whole corridor for every sign.
 nonisolated struct OverpassRoadIndex {
-    private struct Bounds {
+    private nonisolated struct Bounds {
         var south = Double.infinity, west = Double.infinity
         var north = -Double.infinity, east = -Double.infinity
 

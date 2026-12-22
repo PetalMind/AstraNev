@@ -52,7 +52,7 @@ struct DriveContinuityCriticalTests {
             TunnelProgressEstimator.distance(from: 1_000, speed: speed, age: age, routeLength: length)
         }
         #expect(distance(age: 30) == 1_600)
-        #expect(distance(age: 91) == nil)
+        #expect(distance(age: 600) == 2_800)
         #expect(distance(speed: 0, age: 30) == nil)
         #expect(distance(speed: .nan, age: 30) == nil)
         #expect(distance(age: 60, length: 1_500) == 1_400)
