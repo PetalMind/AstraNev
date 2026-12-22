@@ -403,7 +403,7 @@ extension ContentView {
                 Toggle("Loga sklepów", isOn: $mapStore.shopLogosEnabled)
             }
             AstraFormSection("Kategorie miejsc na mapie", symbol: "mappin.circle",
-                             footer: mapStore.mapPOIVisible ? "Podczas nawigacji widoczne są wybrane miejsca przydatne w podróży."
+                             footer: mapStore.mapPOIVisible ? "Podczas jazdy samochodem pokazujemy kilka miejsc przy trasie: paliwo lub ładowarki, punkt orientacyjny przed skrętem, a blisko celu parkingi. Przesuń mapę, aby zobaczyć więcej."
                 : "Kategorie są nieaktywne, ponieważ miejsca na mapie są ukryte. Włącz je w sekcji Szczegóły mapy.") {
                 ForEach(MapPOICategory.allCases) { category in
                     Toggle(category.title, isOn: Binding(

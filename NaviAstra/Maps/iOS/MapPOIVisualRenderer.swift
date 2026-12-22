@@ -64,6 +64,7 @@ final class MapPOIVisualRenderer {
     private var contentKey = ""
     private var selectionKey = ""
     private var refreshTask: Task<Void, Never>?
+    private var selector = NavigationPOISelector()
 
     private static let images = NSCache<NSString, UIImage>()
     private static let imageFactories: [String: @MainActor () -> UIImage] = {
@@ -171,7 +172,7 @@ final class MapPOIVisualRenderer {
     func apply(to style: MLNStyle, settings: MapSettings, zoom: Double, dark: Bool, routeFilter: MapPOIRouteFilter) {
         guard let points = style.layer(withIdentifier: Self.pointsID) as? MLNSymbolStyleLayer else { return }
         points.isVisible = settings.overlays.poi && routeFilter.allowsDisplay
-        let categories = settings.visiblePOICategories.map(\.rawValue)
+        let categories = settings.presentedPOICategories.map(\.rawValue)
         points.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
             NSPredicate(format: "_minimumZoom <= %f AND _category IN %@", zoom, categories), routeFilter.predicate
         ].compactMap { $0 })
@@ -182,7 +183,8 @@ final class MapPOIVisualRenderer {
 
     func suspend() { refreshTask?.cancel(); refreshTask = nil }
 
-    func refresh(on map: MLNMapView, settings: MapSettings, dark: Bool, selected: SearchResult?, updatesSelection: Bool = true) {
+    func refresh(on map: MLNMapView, settings: MapSettings, dark: Bool, selected: SearchResult?,
+                 focus: NavigationPOIFocus?, updatesSelection: Bool = true) {
         guard let style = map.style else { return }
         if updatesSelection { updateSelection(in: style, selected: selected, dark: dark) }
         guard settings.overlays.poi, map.zoomLevel >= 12 else {
@@ -191,7 +193,7 @@ final class MapPOIVisualRenderer {
             return
         }
         let center = map.centerCoordinate
-        let key = "\(Int(center.latitude * 10_000)):\(Int(center.longitude * 10_000)):\(Int(map.zoomLevel * 2)):\(dark):\(settings.context):\(settings.visiblePOICategories.map(\.rawValue).sorted())"
+        let key = "\(Int(center.latitude * 10_000)):\(Int(center.longitude * 10_000)):\(Int(map.zoomLevel * 2)):\(dark):\(settings.context):\(settings.presentedPOICategories.map(\.rawValue).sorted())"
         let elapsed = Date().timeIntervalSince(refreshedAt)
         if elapsed < MapDetailPolicy.refreshInterval {
             if refreshTask == nil {
@@ -199,7 +201,7 @@ final class MapPOIVisualRenderer {
                     do { try await Task.sleep(for: .seconds(MapDetailPolicy.refreshInterval - elapsed)) } catch { return }
                     guard let self, let map else { return }
                     self.refreshTask = nil
-                    self.refresh(on: map, settings: settings, dark: dark, selected: nil, updatesSelection: false)
+                    self.refresh(on: map, settings: settings, dark: dark, selected: nil, focus: focus, updatesSelection: false)
                 }
             }
             return
@@ -217,6 +219,7 @@ final class MapPOIVisualRenderer {
             let importance: POIVisualImportance
             let planet: Bool
         }
+        let presented = settings.presentedPOICategories
         var candidates: [Candidate] = []
         let viewport = map.bounds.insetBy(dx: -48, dy: -48)
         func append(source: MLNVectorTileSource, layer: String, planet: Bool) {
@@ -242,7 +245,7 @@ final class MapPOIVisualRenderer {
                     : (sport == nil ? importance.minimumZoom : min(17, importance.minimumZoom))
                 // Populate future zoom levels too; a gesture can then reveal points
                 // by changing the native filter without waiting for another tile query.
-                guard settings.visiblePOICategories.contains(resolved.category) else { continue }
+                guard presented.contains(resolved.category) else { continue }
                 let copy = MLNPointFeature()
                 copy.coordinate = point.coordinate
                 copy.identifier = point.identifier
@@ -263,6 +266,10 @@ final class MapPOIVisualRenderer {
                 copy.attributes["_category"] = resolved.category.rawValue
                 copy.attributes["_planet"] = planet
                 copy.attributes["_importance"] = importance.rawValue
+                copy.attributes["_landmarkTier"] = [category, tileClass].compactMap {
+                    NavigationPOISelector.landmarkTier(category: $0, isNamed: !name.isEmpty,
+                                                       isBranded: attributes["brand"] is String)
+                }.min()
                 // Road service POIs retain their existing route presentation thresholds.
                 copy.attributes["_minimumZoom"] = minimumZoom
                 copy.attributes["_sort"] = importance.rawValue * 1_000 + min(999, rank ?? 999)
@@ -309,7 +316,7 @@ final class MapPOIVisualRenderer {
             if $0.coordinate.latitude != $1.coordinate.latitude { return $0.coordinate.latitude < $1.coordinate.latitude }
             return $0.coordinate.longitude < $1.coordinate.longitude
         }
-        let context = "\(dark):\(settings.context):\(settings.visiblePOICategories.map(\.rawValue).sorted())"
+        let context = "\(dark):\(settings.context):\(settings.presentedPOICategories.map(\.rawValue).sorted())"
         if context != observationContext { observations.reset(); observationContext = context }
         points = Array(points.prefix(1_200))
         points = Array(observations.merge(points.map { point in
@@ -343,16 +350,48 @@ final class MapPOIVisualRenderer {
             if $0.coordinate.latitude != $1.coordinate.latitude { return $0.coordinate.latitude < $1.coordinate.latitude }
             return $0.coordinate.longitude < $1.coordinate.longitude
         }
+        if let focus { points = drivingPoints(points, on: map, focus: focus) } else { selector.reset() }
         // Stable content avoids a render -> source update -> render feedback loop.
         let nextKey = points.map { point in
             let attributes = point.attributes
-            let fields = ["_label", "_sprite", "_kind", "_color", "_selectionCategory", "_minimumZoom", "_sort", "osm_id", "brand"]
+            let fields = ["_label", "_sprite", "_kind", "_color", "_selectionCategory", "_minimumZoom", "_sort", "_driving", "osm_id", "brand"]
                 .map { String(describing: attributes[$0] ?? "") }.joined(separator: ":")
             return "\(point.identifier.map { String(describing: $0) } ?? ""):\(point.coordinate.latitude):\(point.coordinate.longitude):\(fields)"
         }.joined(separator: "|")
         guard nextKey != contentKey else { return }
         contentKey = nextKey
         output.shape = MLNShapeCollectionFeature(shapes: points)
+    }
+
+    /// Copies keep the shared observations reusable when the driver returns to browsing.
+    private func drivingPoints(_ points: [MLNPointFeature], on map: MLNMapView,
+                               focus: NavigationPOIFocus) -> [MLNPointFeature] {
+        var byID: [String: MLNPointFeature] = [:]
+        var candidates: [NavigationPOICandidate] = []
+        for point in points where MapDetailPolicy.contains(point.coordinate, on: map, margin: 24) {
+            let attributes = point.attributes
+            guard let category = (attributes["_category"] as? Int).flatMap(MapPOICategory.init(rawValue:)) else { continue }
+            let id = "\(attributes["_kind"] ?? ""):\(point.coordinate.latitude):\(point.coordinate.longitude)"
+            guard byID.updateValue(point, forKey: id) == nil else { continue }
+            candidates.append(.init(id: id,
+                coordinate: Coordinate(latitude: point.coordinate.latitude, longitude: point.coordinate.longitude),
+                category: category, landmarkTier: attributes["_landmarkTier"] as? Int,
+                hasRestrictedAccess: ["private", "customers", "permit", "residents", "delivery"]
+                    .contains(attributes["access"] as? String ?? "")))
+        }
+        return selector.select(candidates, focus: focus).enumerated().compactMap { order, choice in
+            guard let point = byID[choice.id] else { return nil }
+            let copy = MLNPointFeature()
+            copy.coordinate = point.coordinate
+            copy.identifier = point.identifier
+            copy.attributes = point.attributes
+            copy.attributes["_driving"] = true
+            copy.attributes["_sort"] = order
+            copy.attributes["_minimumZoom"] = choice.role == .landmark ? 15 : 12
+            // A short brand is read faster than the full name of a station.
+            if let brand = point.attributes["brand"] as? String, !brand.isEmpty { copy.attributes["_label"] = brand }
+            return copy
+        }
     }
 
     private func updateSelection(in style: MLNStyle, selected: SearchResult?, dark: Bool) {

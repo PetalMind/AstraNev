@@ -74,6 +74,13 @@ final class NaviAstraMapStyle {
     private var poiDensity: Int?
     private var poiRouteFilterKey = ""
     private var poiRouteFilter: MapPOIRouteFilter = .unrestricted
+    private var poiFocus: NavigationPOIFocus?
+    private var poiGeometry: RouteProgressGeometry?
+    private var poiConfirmedAt = Date.distantPast
+    /// Driving uses points already chosen by the selector; other modes keep the spatial filter.
+    private var poiDisplayFilter: MapPOIRouteFilter {
+        poiFocus == nil ? poiRouteFilter : .corridor(NSPredicate(format: "_driving == YES"))
+    }
     private var configured = false
     private var buildingFacadeLayer: MapBuildingFacadeLayer?
     private var buildingHeightKey = "render_height"
@@ -95,6 +102,9 @@ final class NaviAstraMapStyle {
         poiDensity = nil
         poiRouteFilterKey = ""
         poiRouteFilter = .unrestricted
+        poiFocus = nil
+        poiGeometry = nil
+        poiConfirmedAt = .distantPast
         configured = false
         buildingFacadeLayer = nil
         buildingHeightKey = "render_height"
@@ -121,7 +131,7 @@ final class NaviAstraMapStyle {
         poiDark = dark
         shopLogosEnabled = settings.shopLogosEnabled && zoom >= 17
         let density = densityLevel(for: zoom)
-        let categories = settings.visiblePOICategories.sorted { $0.rawValue < $1.rawValue }
+        let categories = settings.presentedPOICategories.sorted { $0.rawValue < $1.rawValue }
         let lighting = MapBuildingLighting.resolve(appearance: settings.appearance, coordinate: coordinate)
         let quietNight = lighting.quiet
         let brightness = (lighting.intensity * 20).rounded() / 20
@@ -330,7 +340,7 @@ final class NaviAstraMapStyle {
         MapEnvironmentStyle.apply(to: style, settings: settings, dark: dark)
         MapTerrainTextureStyle.apply(to: style, settings: settings, dark: dark)
         streetFurnitureRenderer.apply(to: style, settings: settings, dark: dark)
-        poiVisualRenderer.apply(to: style, settings: settings, zoom: zoom, dark: dark, routeFilter: poiRouteFilter)
+        poiVisualRenderer.apply(to: style, settings: settings, zoom: zoom, dark: dark, routeFilter: poiDisplayFilter)
         satelliteStyle.apply(to: style, enabled: settings.baseMap == .satellite)
         poiDensity = density
     }
@@ -340,26 +350,36 @@ final class NaviAstraMapStyle {
         let density = densityLevel(for: zoom)
         guard poiDensity != density else { return }
         if let settings = poiSettings {
-            poiVisualRenderer.apply(to: style, settings: settings, zoom: zoom, dark: poiDark, routeFilter: poiRouteFilter)
+            poiVisualRenderer.apply(to: style, settings: settings, zoom: zoom, dark: poiDark, routeFilter: poiDisplayFilter)
         }
         poiDensity = density
     }
 
-    func updatePOIRouteContext(_ state: NavigationState, context: MapDisplayContext) {
+    func updatePOIRouteContext(_ state: NavigationState, settings: MapSettings) {
         detailFocus = (state.cameraLocation ?? state.location)?.coordinate.cl
-        let filtered = context == .driving || context == .routePreview || context == .approachingDestination
+        let driving = state.transportMode == .car
+            && (settings.context == .driving || settings.context == .approachingDestination)
+        let filtered = driving || settings.context == .routePreview
         let traveling = state.status == .navigating || state.status == .rerouting
-        let confirmed = !traveling || MapDisplayPriorityEngine.canPresentRouteAlerts(state)
+        let arrived = state.status == .arrived
+        let road = traveling ? MapDisplayPriorityEngine.matchedRoad(in: state) : nil
+        let confirmed = !traveling || road != nil
+        if traveling, confirmed { poiConfirmedAt = .now }
+        // One uncertain GPS fix must not blink every place; a longer doubt hides them.
+        if driving, !confirmed, let focus = poiFocus, focus.geometry?.routeID == state.route?.id,
+           Date().timeIntervalSince(poiConfirmedAt) <= 10 { return }
+        if poiGeometry?.routeID != state.route?.id { poiGeometry = state.route.map { RouteProgressGeometry($0) } }
+        poiFocus = driving && confirmed
+            ? drivingFocus(state, settings: settings, wayID: road?.wayID, arrived: arrived) : nil
         let bucket = Int(state.roadAlertRouteDistance / 100)
-        let key = "\(filtered)-\(confirmed)-\(state.route?.id.uuidString ?? "none")-\(traveling ? bucket : 0)"
+        let key = "\(filtered)-\(driving)-\(arrived)-\(confirmed)-\(state.route?.id.uuidString ?? "none")-\(traveling ? bucket : 0)"
         guard key != poiRouteFilterKey else { return }
         poiRouteFilterKey = key
         detailRoute = []
         poiDensity = nil
         guard filtered else { poiRouteFilter = .unrestricted; return }
-        guard confirmed, let route = state.route else { poiRouteFilter = .hidden; return }
-        let geometry = RouteProgressGeometry(route)
-        let start = traveling ? max(0, Double(bucket) * 100) : 0
+        guard confirmed, let geometry = poiGeometry else { poiRouteFilter = .hidden; return }
+        let start = arrived ? max(0, geometry.length - 1_000) : (traveling ? max(0, Double(bucket) * 100) : 0)
         let end = min(geometry.length, start + (traveling ? 5_000 : 20_000))
         detailRoute = stride(from: start, through: min(end, start + 1_000), by: 40.0).compactMap {
             geometry.coordinate(at: $0)?.cl
@@ -376,6 +396,26 @@ final class NaviAstraMapStyle {
         poiRouteFilter = polygons.isEmpty ? .hidden : .corridor(NSPredicate(mglJSONObject: [
             "within", ["type": "MultiPolygon", "coordinates": polygons]
         ]))
+    }
+
+    private func drivingFocus(_ state: NavigationState, settings: MapSettings, wayID: Int64?,
+                              arrived: Bool) -> NavigationPOIFocus {
+        let tags = wayID.flatMap { id in state.roadAlertRoadSegments?.first { $0.id == id }?.tags }
+        var turn: NavigationPOIFocus.Turn?
+        if let progress = state.progress, let route = state.route, progress.geometryRouteID == route.id,
+           let maneuver = progress.nextManeuver, maneuver.kind.benefitsFromLandmark,
+           route.coordinates.indices.contains(maneuver.shapeIndex), progress.distanceToNextManeuver.isFinite {
+            turn = .init(id: maneuver.id, coordinate: route.coordinates[maneuver.shapeIndex],
+                         distance: progress.distanceToNextManeuver)
+        }
+        return NavigationPOIFocus(
+            geometry: poiGeometry, traveled: state.roadAlertRouteDistance,
+            speed: max(0, state.location?.speed ?? 0),
+            separatedCarriageway: NavigationPOISelector.hasSeparatedCarriageway(tags: tags,
+                                                                                speedLimitKph: state.speedLimitKph),
+            turn: turn, destination: state.destination?.coordinate, arrived: arrived,
+            exploring: state.cameraState == .freeLook || state.cameraState == .routeOverview,
+            energyCategories: settings.energyPOICategories)
     }
 
     private func densityLevel(for zoom: Double) -> Int {
@@ -957,7 +997,8 @@ final class NaviAstraMapStyle {
             self.sportSurfaceRenderer.refresh(on: map, settings: settings, dark: self.poiDark, enabled: true)
             self.streetFurnitureRenderer.refresh(on: map, settings: settings, enabled: true,
                 focus: self.detailFocus, route: self.detailRoute, routeFilter: self.poiRouteFilter)
-            self.poiVisualRenderer.refresh(on: map, settings: settings, dark: self.poiDark, selected: self.detailSelected)
+            self.poiVisualRenderer.refresh(on: map, settings: settings, dark: self.poiDark,
+                                           selected: self.detailSelected, focus: self.poiFocus)
             #if DEBUG
             if Date().timeIntervalSince(self.lastDetailLog) >= 10 {
                 self.lastDetailLog = .now

@@ -1207,7 +1207,7 @@ struct MapLibreView: UIViewRepresentable {
                                         enabled: parent.scene.energyPolicy.mapRenderingEnabled
                                             && parent.settings.baseMap != .satellite)
             let activelyNavigating = parent.state.status == .navigating || parent.state.status == .rerouting
-            navigationStyle.updatePOIRouteContext(parent.state, context: parent.settings.context)
+            navigationStyle.updatePOIRouteContext(parent.state, settings: parent.settings)
             navigationStyle.apply(to: style, settings: parent.settings, dark: usesDarkMapAppearance,
                                   activelyNavigating: activelyNavigating, zoom: map.zoomLevel,
                                   coordinate: map.centerCoordinate)

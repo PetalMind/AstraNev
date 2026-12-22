@@ -50,6 +50,8 @@ struct MapSettings {
     }
     var safetyPOICategories: Set<MapSafetyPOICategory> = Set(MapSafetyPOICategory.allCases)
     var context: MapDisplayContext = .browse
+    /// Refueling or charging places that match the selected vehicle.
+    var energyPOICategories: Set<MapPOICategory> = [.fuel, .charging]
 }
 
 struct MapProviderCapabilities {

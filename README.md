@@ -2,6 +2,8 @@
 
 Natywna aplikacja nawigacyjna dla iOS w SwiftUI. Mapa używa MapLibre Native i kafli OpenFreeMap.
 
+W iOS 1.1.190 (192) podczas jazdy samochodem mapa pokazuje najwyżej 3–4 miejsca naraz: paliwo lub ładowarki po drodze, punkt orientacyjny przed skrętem i parkingi blisko celu. [Miejsca podczas prowadzenia](docs/ROAD_GUIDANCE_AND_POI.md#miejsca-podczas-prowadzenia-samochodu).
+
 W iOS 1.1.189 (191) mapa ma czytelniejsze ulice w dzień i w nocy, a kamera i strzałka poruszają się płynniej we wszystkich trybach. Podgląd całej trasy otwiera się jednym ruchem. [Kamera nawigacji](docs/NAVIGATION_CAMERA.md), [paleta barw](docs/COLORS.md).
 
 W iOS 1.1.188 (190) cały interfejs powstał od nowa w stylu Liquid Glass: ekran mapy, wyszukiwanie, miejsca, planowanie i prowadzenie, komunikacja, historia, energia, plany podróży, ustawienia oraz Live Activity. Funkcje i zapis danych pozostały bez zmian. [System Astra Glass](docs/ASTRA_GLASS.md).
@@ -70,7 +72,7 @@ Polecenie pobiera zależności do standardowej pamięci pakietów Xcode przez sy
 
 - Panel wyszukiwania ma trzy wysokości. Uchwyt pozwala przeciągać panel, dotknięcie uchwytu przełącza wysokość; VoiceOver udostępnia regulację. Zawartość przewija się niezależnie.
 - Kamera uwzględnia zmierzone wysokości nagłówka i panelu. Pierwszy zaakceptowany pomiar GPS centruje użytkownika w odsłoniętej części mapy; ręczne przesunięcie mapy włącza swobodne przeglądanie. Przycisk lokalizacji przywraca centrowanie. Bez zgody na lokalizację lub poprawnego pomiaru aplikacja nie udaje znajomości pozycji.
-- Zaznaczone kategorie POI są zapisywane lokalnie. Podczas prowadzenia są dodatkowo filtrowane według sposobu podróży; przy dojeździe priorytet mają parkingi, ładowarki i przystanki.
+- Zaznaczone kategorie POI są zapisywane lokalnie. Podczas prowadzenia są dodatkowo filtrowane według sposobu podróży; w samochodzie wybór zależy też od prędkości, rodzaju drogi, najbliższego skrętu, odległości do celu i napędu pojazdu.
 - iOS / MapLibre: budynki 3D wymagają włączenia budynków i perspektywy 3D. Wysokość interpoluje się od zoomu 15 do 17 na podstawie `render_height` i `render_min_height`. Brak wysokości nie tworzy fikcyjnej bryły. Podczas prowadzenia wszystkie budynki mają mniejszą nieprzezroczystość, bez klasyfikowania ich położenia względem trasy.
 - iOS / MapLibre: gęstość POI rośnie przy zoomach 12, 15 i 17 z wykorzystaniem rankingu oraz kolizji etykiet. Numery adresowe pojawiają się od zoomu 17, jeśli są w kaflach. Paleta rozróżnia klasy i podklasy pokrycia terenu OpenMapTiles oraz typy wody; szerokości cieków, dróg i wielkości opisów POI zależą od zoomu. Od zoomu 13 lasy dostają subtelny, powtarzalny wzór koron, gęstszy od zoomu 15. To tekstura kartograficzna, nie punkty rzeczywistych drzew. Prowadzenie wycisza drogi i etykiety poboczne.
 - Warstwa transportu na iOS wyróżnia istniejącą geometrię kolejową w danych OSM. Przystanki z Transitous są pobierane dla widocznego obszaru mapy od odpowiedniego poziomu zbliżenia; ich dostępność zależy od feedów dla danego regionu.

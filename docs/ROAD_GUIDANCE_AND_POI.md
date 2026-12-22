@@ -28,10 +28,46 @@ Oznaczenia podczas jazdy nie tworzą stosu ikon w jednym miejscu. Wygrywa priory
 | --- | --- |
 | Przeglądanie | Kategorie użytkownika, widoczność według zoomu, grupowanie ważnych POI przy zoomie 10–12 |
 | Podgląd trasy | Paliwo, ładowanie i parkingi w początkowym korytarzu trasy, do 20 km |
-| Prowadzenie samochodu | Paliwo, ładowanie i parkingi w najbliższych 5 km korytarza trasy; ważne ostrzeżenia przed pojazdem |
-| Dojazd do celu | Parkingi i ładowarki według istniejącego kontekstu dojazdu |
+| Prowadzenie samochodu | Najwyżej 3–4 miejsca wybrane według sytuacji na drodze; ważne ostrzeżenia przed pojazdem |
+| Dojazd samochodem i przyjazd | Parkingi do 400 m od celu, a dla pojazdu ładowanego także ładowarka |
+| Pieszo, rower, komunikacja | Kategorie danego sposobu podróży, bez ograniczenia do korytarza, aż do przyjazdu |
 
 Przy zoomie poniżej 10 zwykłe POI są ukryte. Przy 10–12 pozostają ważne atrakcje i lotniska, od 12 paliwo i ładowarki, od 13 parkingi i noclegi, od 14 gastronomia, sklepy i zdrowie. Ranga dostawcy ogranicza liczbę obiektów przy oddaleniu. Grupę POI rozwija dotknięcie; przy dalszym zbliżeniu powracają pojedyncze symbole. Logotypy sklepów pojawiają się od zoomu 17. Kolizje zwykłych symboli uwzględniają priorytet kategorii.
+
+## Miejsca podczas prowadzenia samochodu
+
+Od iOS 1.1.190 aplikacja nie pokazuje wszystkich stacji, ładowarek i parkingów z korytarza trasy. `NavigationPOISelector` wybiera kilka z nich na podstawie sytuacji kierowcy.
+
+### Porównanie z innymi nawigacjami
+
+| Aplikacja | Co i kiedy pokazuje | Co przyjmujemy |
+| --- | --- | --- |
+| [Mapbox Navigation](https://docs.mapbox.com/map-styles/reference/navigation/) | Osobne tryby: zwykły, jazda bez celu, prowadzenie i przyjazd. W prowadzeniu najbardziej widoczne POI oraz paliwo, ładowanie i miejsca odpoczynku; osobny wybór paliwo / prąd | Tryby jazdy i dojazdu, wybór według napędu |
+| [Google Maps](https://9to5google.com/2025/11/05/google-maps-landmark-navigation-gemini-lens/) | Punkt orientacyjny widoczny z ulicy, pokazywany na trasie przy zbliżaniu się do skrętu (wdrażane w USA) | Jeden punkt przy skręcie |
+| [Waze](https://techcrunch.com/2018/03/28/waze-local/) | Pinezki firm blisko trasy, według źródeł najwyżej 3–4 naraz; [przy szybkiej jeździe mapa pokazuje mniej](https://www.waze.com/discuss/t/editing-places/380560) | Limit 3–4 i mniej przy dużej prędkości. Pełnoekranowych treści na postoju nie przyjmujemy |
+| [Garmin Up Ahead](https://www8.garmin.com/manuals/webhelp/drivesmart55-65/EN-US/GUID-FE51C4B3-18C1-4988-AE67-F4F61D20CE02.html) | Miejsca przed pojazdem: jedzenie, paliwo, miejsca odpoczynku | Tylko miejsca przed pojazdem; na autostradzie także parkingi |
+| [TomTom GO](https://download.tomtom.com/open/manuals/TomTom_GO_EXCLUSIVE/refman/TomTom-GO-EXCLUSIVE-EU-UM-en-gb.pdf) | Kategorie wybiera użytkownik, osobno dla mapy i paska trasy | Przełączniki kategorii mają pierwszeństwo |
+
+Opis powstał 22 grudnia 2026 r. na podstawie wyników wyszukiwania i ich streszczeń, bez pełnej lektury stron i bez testów tych aplikacji w samochodzie. Dla Apple Maps i HERE nie znaleziono potwierdzonych zasad. Odległości i progi poniżej są decyzją NaviAstra, a nie wartościami tych producentów.
+
+### Zasady wyboru
+
+| Sytuacja | Co widać |
+| --- | --- |
+| Zwykła droga | Do 4 miejsc: paliwo lub ładowarki do 80 m od trasy, najwyżej po 2 z kategorii |
+| Od 90 km/h | Do 3 miejsc |
+| Autostrada, jednokierunkowa droga ekspresowa | Do 3 miejsc do 200 m od trasy, także parkingi; miejsca za pasem rozdziału są pomijane |
+| Skręt lub rondo, 300 m albo 12 s wcześniej | Jeden nazwany punkt do 60 m od skrzyżowania. Pierwszeństwo mają stacje, markety, szpitale i zabytki, potem znane marki i pozostała gastronomia. Miejsca zasłaniające skrzyżowanie są ukryte |
+| Ostatnie 1,5 km | Do 3 parkingów w promieniu 400 m od celu, od najbliższego. Dopiero potem inne miejsca |
+| Mapa przesunięta ręcznie lub podgląd trasy | Do 12 miejsc na odcinku 20 km oraz parkingi przy celu |
+
+Zasięg na zwykłej i szybkiej drodze odpowiada 90 sekundom jazdy, od 1 do 4 km. Miejsce znika po minięciu. Raz pokazane pozostaje widoczne przy hamowaniu i nie jest wypierane przez kolejne. Liczą się tylko miejsca w kadrze mapy. Ostatnie 500 m pokazuje parkingi i ładowarki bez punktów orientacyjnych.
+
+Napęd pochodzi z planowania EV albo z wybranego pojazdu: spalinowy widzi stacje paliw, elektryczny ładowarki, hybryda plug-in i brak pojazdu obie kategorie. Kategoria wyłączona w ustawieniach pozostaje ukryta także jako punkt orientacyjny. Zamiast długiej nazwy mapa pokazuje markę, jeśli podają ją dane.
+
+Chwilowa niepewność GPS nie usuwa miejsc; po 10 sekundach bez potwierdzonej pozycji na trasie znikają. Rodzaj drogi pochodzi z danych OSM trasy, a przy ich braku z limitu co najmniej 120 km/h. W Wielkiej Brytanii i Irlandii pomijanie miejsc za pasem rozdziału jest wyłączone.
+
+Głos nie wymienia punktów orientacyjnych. Aplikacja nie wie, czy budynek rzeczywiście widać z drogi; ocenia rodzaj miejsca, nazwę i odległość od skrzyżowania.
 
 Korytarz POI służy prezentacji. Dostępność wjazdu i koszt objazdu ustala router z rzeczywistymi punktami dostępu. Dotychczasowy panel miejsca zachowuje dostępne szczegóły, zapisywanie miejsca i dodawanie postoju. Brak godzin otwarcia, oceny lub innej informacji nie jest uzupełniany fikcyjną wartością.
 
@@ -46,3 +82,5 @@ Nie ma danych o aktualnym kolorze świateł. Ograniczenia wysokości i masy są 
 ## Weryfikacja krytyczna
 
 `RoutingCriticalTests` obejmuje pomiary i znaki na równoległych drogach, przeciwny kierunek, brak danych kierunku, rozpoczęcie podróży w odcinku pomiarowym, niepewny i nieaktualny GPS oraz zmianę limitu dopiero po minięciu znaku. Nie dodano testów pojedynczych zmian układu ani przełączników.
+
+Wybór miejsc podczas jazdy sprawdzono poza repozytorium, uruchamiając `NavigationPOISelection.swift` w Swift 6.2: miasto, skręt, autostrada, dojazd, hamowanie, minięcie i przejazd obok 400 losowych punktów. Nie wykonano kompilacji iOS ani próby na urządzeniu.

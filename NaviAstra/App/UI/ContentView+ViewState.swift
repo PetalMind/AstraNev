@@ -213,7 +213,10 @@ extension ContentView {
             if !shouldShowContextualPOI { settings.context = .routePreview }
         }
         if isNavigating || navigationStore.state.status == .arrived {
-            if navigationStore.state.status == .arrived || (navigationStore.state.progress?.remainingDistance ?? .infinity) < 500 {
+            // Parking near the destination matters to drivers; other modes keep their own places until arrival.
+            let approachingByCar = navigationStore.state.transportMode == .car
+                && (navigationStore.state.progress?.remainingDistance ?? .infinity) < 500
+            if navigationStore.state.status == .arrived || approachingByCar {
                 settings.context = .approachingDestination
             } else {
                 switch navigationStore.state.transportMode {
@@ -224,7 +227,17 @@ extension ContentView {
                 }
             }
         }
+        settings.energyPOICategories = vehicleEnergyPOICategories
         return settings
+    }
+
+    private var vehicleEnergyPOICategories: Set<MapPOICategory> {
+        if navigationStore.state.routingPreferences.evPlanningEnabled { return [.charging] }
+        switch energyStore.selectedVehicle?.powertrain {
+        case .combustion: return [.fuel]
+        case .electric: return [.charging]
+        case .plugInHybrid, nil: return [.fuel, .charging]
+        }
     }
 
     var isNavigating: Bool {

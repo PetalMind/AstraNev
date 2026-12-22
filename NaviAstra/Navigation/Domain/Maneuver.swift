@@ -92,6 +92,15 @@ nonisolated enum ManeuverKind: Int, Sendable {
         }
     }
 
+    /// Street turns and roundabouts can be described by a place at the junction; ramps are signposted.
+    var benefitsFromLandmark: Bool {
+        switch self {
+        case .slightRight, .right, .sharpRight, .uTurnRight, .uTurnLeft, .sharpLeft, .left, .slightLeft,
+             .stayRight, .stayLeft, .roundaboutEnter, .roundaboutExit: true
+        default: false
+        }
+    }
+
     var isRoundabout: Bool { self == .roundaboutEnter || self == .roundaboutExit }
 }
 
