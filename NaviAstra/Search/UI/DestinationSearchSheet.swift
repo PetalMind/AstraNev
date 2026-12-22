@@ -191,7 +191,7 @@ struct DestinationSearchSheet: View {
     }
 
     private var searchAreaControls: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             Menu {
                 Button("Blisko mnie", systemImage: "location.fill") {
                     searchArea = nil
@@ -214,28 +214,37 @@ struct DestinationSearchSheet: View {
                     }
                 }
             } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: (alongRoute && searchScope == .places) ? "point.topleft.down.to.point.bottomright.curvepath" : searchArea != nil ? "map" : "location")
-                    Text(searchAreaTitle)
-                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+                HStack(spacing: 7) {
+                    Image(systemName: searchAreaSymbol).foregroundStyle(Color.accentColor)
+                    Text(searchAreaTitle).foregroundStyle(Color.naviTextPrimary)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(Color.naviTextSecondary)
                 }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Color.accentColor)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 15)
+                .frame(minHeight: AstraGlass.target)
+                .astraPlate(in: Capsule())
+                .contentShape(Capsule())
             }
             .accessibilityLabel("Obszar wyszukiwania: \(searchAreaTitle)")
             Spacer(minLength: 0)
-            if !trimmedQuery.isEmpty {
-                HStack(spacing: 6) {
-                    if isSearching || isTransitSearching { ProgressView().controlSize(.mini) }
-                    Text(isSearching || isTransitSearching ? "Aktualizuję wyniki…" : "Wybierz miejsce")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            if !trimmedQuery.isEmpty, isSearching || isTransitSearching {
+                HStack(spacing: 7) {
+                    ProgressView().controlSize(.small)
+                    Text("Aktualizuję wyniki…")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Color.naviTextSecondary)
                 }
                 .accessibilityElement(children: .combine)
+                .transition(.opacity)
             }
         }
+    }
+
+    private var searchAreaSymbol: String {
+        if alongRoute && searchScope == .places { return "point.topleft.down.to.point.bottomright.curvepath" }
+        return searchArea != nil ? "map.fill" : "location.fill"
     }
 
     @ViewBuilder
@@ -248,12 +257,10 @@ struct DestinationSearchSheet: View {
                 }
                 savedDestinations
             } else {
-                ContentUnavailableView(
-                    "Szukaj pociągu, stacji lub linii",
-                    systemImage: "tram.fill",
-                    description: Text("Wpisz numer pociągu lub linii albo nazwę stacji i przystanku w Polsce."))
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 28)
+                AstraEmptyState("Szukaj pociągu, stacji lub linii",
+                                message: "Wpisz numer pociągu lub linii albo nazwę stacji i przystanku w Polsce.",
+                                symbol: "tram.fill")
+                    .padding(.top, 20)
             }
         } else if searchScope == .places {
             matchingDestinations
@@ -277,25 +284,22 @@ struct DestinationSearchSheet: View {
 
     private var searchResultsScrollView: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 22) {
+            LazyVStack(alignment: .leading, spacing: AstraGlass.Space.section) {
                 searchResultSections
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 20)
+            .padding(.horizontal, 18)
+            .padding(.top, 16)
             .padding(.bottom, 28)
-            .frame(maxWidth: 620, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            .astraReadableColumn()
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
-        #if os(iOS)
-        .background(Color(uiColor: .systemGroupedBackground))
-        #endif
     }
 
     private var searchMainContent: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 12) {
+        searchResultsScrollView
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
                 #if !os(iOS)
                 HStack(spacing: 12) {
                     Text(searchNavigationTitle)
@@ -317,45 +321,47 @@ struct DestinationSearchSheet: View {
                 #endif
                 searchField
                 if speechInput.isListening {
-                    Label("Słucham… Powiedz nazwę miejsca lub przystanku.", systemImage: "waveform")
-                        .font(.caption)
-                        .foregroundStyle(Color.accentColor)
+                    searchHint("Słucham… Powiedz nazwę miejsca lub przystanku.", symbol: "waveform", tint: .accentColor)
                 }
                 if let message = speechInput.errorMessage {
-                    Label(message, systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(Color.naviTextSecondary)
+                    searchHint(message, symbol: "exclamationmark.triangle.fill", tint: .astraWarning)
                 }
                 if let savedPlaceNotice {
-                    Label(savedPlaceNotice, systemImage: "checkmark.circle.fill")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(Color(naviHex: NaviAstraColorPalette.success))
+                    searchHint(savedPlaceNotice, symbol: "checkmark.circle.fill", tint: .astraSuccess)
                         .transition(.opacity)
                 }
                 if let savingKind {
-                    HStack {
-                        Label("Zapisujesz jako: \(savingKind.title)", systemImage: savingKind.defaultIcon.symbol)
-                            .font(.subheadline.weight(.medium))
-                        Spacer()
+                    AstraRow("Zapisujesz jako: \(savingKind.title)", symbol: savingKind.defaultIcon.symbol, filledIcon: true) {
                         Button("Anuluj") { self.savingKind = nil }
                             .font(.subheadline.weight(.semibold))
-                            .frame(minHeight: 44)
+                            .foregroundStyle(Color.accentColor)
+                            .buttonStyle(.plain)
+                            .frame(minWidth: AstraGlass.target, minHeight: AstraGlass.target)
                     }
                 }
                 if !selectingRouteOrigin && !addingWaypoint && savingKind == nil { searchScopePicker }
                 searchAreaControls
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 12)
-            .padding(.bottom, 4)
-            .frame(maxWidth: 620)
+            .padding(12)
+            .astraPanel(radius: AstraGlass.Radius.sheet, density: 0.4)
+            .frame(maxWidth: AstraGlass.readableWidth)
             .frame(maxWidth: .infinity)
-            .background(.regularMaterial)
-
-            Divider()
-            searchResultsScrollView
+            .padding(.horizontal, 10)
+            .padding(.top, 4)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .astraScreen()
+    }
+
+    private func searchHint(_ text: String, symbol: String, tint: Color) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol).foregroundStyle(tint).accessibilityHidden(true)
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.footnote.weight(.medium))
+        .foregroundStyle(Color.naviTextPrimary)
+        .padding(.horizontal, 6)
+        .accessibilityElement(children: .combine)
     }
 
     private var searchNavigationTitle: String {
@@ -575,8 +581,8 @@ struct DestinationSearchSheet: View {
                     isSearchFocused = true
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.tertiary)
-                        .frame(width: 44, height: 44)
+                        .foregroundStyle(Color.naviTextSecondary)
+                        .frame(width: AstraGlass.target, height: AstraGlass.target)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -591,24 +597,27 @@ struct DestinationSearchSheet: View {
                     } else {
                         Image(systemName: speechInput.isListening ? "stop.fill" : "mic.fill")
                             .foregroundStyle(speechInput.isListening
-                                ? Color(naviHex: NaviAstraColorPalette.danger) : Color.naviTextSecondary)
+                                ? Color.astraOnAccent : Color.accentColor)
                             .symbolEffect(.pulse, isActive: speechInput.isListening && !reduceMotion)
                     }
                 }
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+                .frame(width: AstraGlass.target, height: AstraGlass.target)
+                .background(speechInput.isListening ? Color.astraDanger : Color.accentColor.opacity(0.14), in: Circle())
+                .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(speechInput.isListening || speechInput.isStarting
                                 ? "Zatrzymaj wyszukiwanie głosowe" : "Wyszukaj głosowo")
             .accessibilityHint("Wypowiedz nazwę miejsca, adresu, linii lub przystanku.")
         }
-        .font(.body)
-        .padding(.horizontal, 15)
-        .frame(minHeight: 54)
-        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16)
-            .strokeBorder(isSearchFocused ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.06)))
+        .font(.body.weight(.medium))
+        .padding(.leading, 18)
+        .padding(.trailing, 6)
+        .frame(minHeight: 56)
+        .astraPlate(in: Capsule())
+        .overlay {
+            Capsule().strokeBorder(Color.accentColor.opacity(isSearchFocused ? 0.6 : 0), lineWidth: 1.5)
+        }
     }
 
     private func toggleSpeechInput() {
@@ -623,15 +632,10 @@ struct DestinationSearchSheet: View {
     }
 
     private var quickPlacesSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                sectionHeading("Szybkie miejsca")
-                Spacer()
-                addPlaceMenu
-            }
-
+        VStack(alignment: .leading, spacing: 12) {
+            AstraSectionHeader("Szybkie miejsca") { addPlaceMenu }
             ScrollView(.horizontal) {
-                HStack(spacing: 8) {
+                HStack(spacing: 10) {
                     ForEach([PlaceKind.home, .work], id: \.self) { kind in
                         if let place = places.first(where: { $0.kind == kind }) {
                             quickPlaceCard(place)
@@ -639,57 +643,43 @@ struct DestinationSearchSheet: View {
                             Button {
                                 beginAddressSave(as: kind)
                             } label: {
-                                Label("Dodaj \(kind.title.lowercased())", systemImage: "plus")
-                                    .font(.subheadline.weight(.medium))
-                                    .padding(.horizontal, 13)
-                                    .frame(minHeight: 62)
-                                    .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 15))
+                                quickPlaceTile(title: "Dodaj \(kind.title.lowercased())", subtitle: "Wyszukaj adres",
+                                               symbol: "plus", filled: false)
                             }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(Color.accentColor)
+                            .buttonStyle(.astraPress)
                         }
                     }
-
-                    ForEach(pinnedFavoritePlaces) { place in
-                        quickPlaceCard(place)
-                    }
+                    ForEach(pinnedFavoritePlaces) { place in quickPlaceCard(place) }
                 }
                 .padding(.vertical, 2)
             }
             .scrollIndicators(.hidden)
-
+            .scrollClipDisabled()
         }
     }
 
     private var categoryShortcuts: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionHeading(alongRoute ? "Znajdź po trasie" : "Co jest w pobliżu?")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: categoryMinimumWidth), spacing: 8)], spacing: 8) {
-                categoryShortcut("Paliwo", query: "stacja paliw", symbol: "fuelpump.fill")
-                categoryShortcut("Ładowanie", query: "stacja ładowania", symbol: "bolt.car.fill")
-                categoryShortcut("Parking", query: "parking", symbol: "parkingsign.circle.fill")
-                categoryShortcut("Jedzenie", query: "restauracja", symbol: "fork.knife")
-                categoryShortcut("Kawa", query: "kawa", symbol: "cup.and.saucer.fill")
-                categoryShortcut("Paczkomaty", query: "paczkomaty i punkty odbioru", symbol: "shippingbox.fill")
+        VStack(alignment: .leading, spacing: 12) {
+            AstraSectionHeader(alongRoute ? "Znajdź po trasie" : "Co jest w pobliżu?")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: categoryMinimumWidth), spacing: 10)], spacing: 10) {
+                categoryShortcut("Paliwo", query: "stacja paliw", symbol: "fuelpump.fill", tint: .astraWarning)
+                categoryShortcut("Ładowanie", query: "stacja ładowania", symbol: "bolt.car.fill", tint: .astraSuccess)
+                categoryShortcut("Parking", query: "parking", symbol: "parkingsign.circle.fill", tint: .astraLocation)
+                categoryShortcut("Jedzenie", query: "restauracja", symbol: "fork.knife", tint: .astraDanger)
+                categoryShortcut("Kawa", query: "kawa", symbol: "cup.and.saucer.fill", tint: .astraWarning)
+                categoryShortcut("Paczkomaty", query: "paczkomaty i punkty odbioru", symbol: "shippingbox.fill", tint: .accentColor)
             }
         }
     }
 
-    private func categoryShortcut(_ title: String, query value: String, symbol: String) -> some View {
+    private func categoryShortcut(_ title: String, query value: String, symbol: String, tint: Color) -> some View {
         Button {
             isSearchFocused = false
             query = value
         } label: {
-            VStack(spacing: 8) {
-                Image(systemName: symbol).font(.title3)
-                Text(title).font(.caption.weight(.semibold))
-            }
-            .foregroundStyle(Color.accentColor)
-            .frame(maxWidth: .infinity, minHeight: 72)
-            .padding(.vertical, 6)
-            .background(Color.accentColor.opacity(0.065), in: RoundedRectangle(cornerRadius: 16))
+            AstraTileLabel(title: title, symbol: symbol, tint: tint)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.astraPress)
         .accessibilityLabel("Wyszukaj: \(title)")
     }
 
@@ -707,31 +697,33 @@ struct DestinationSearchSheet: View {
         Button {
             handleDestination(place.navigationDestination, contactIdentifier: place.sourceContactIdentifier)
         } label: {
-            HStack(spacing: 10) {
-                Image(systemName: place.icon.symbol)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 22)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(place.displayName)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.naviTextPrimary)
-                        .lineLimit(1)
-                    Text(quickEstimates[place.id.uuidString].map {
-                        "\(TravelDurationFormatter.string(minutes: $0.minutes)) · \(formattedRouteDistance($0.distanceMeters))"
-                    } ?? place.destination.address ?? "Zapisane miejsce")
-                        .font(.caption.weight(.medium).monospacedDigit())
-                        .foregroundStyle(Color.naviTextSecondary)
-                        .lineLimit(1)
-                }
-            }
-            .padding(.horizontal, 12)
-            .frame(minWidth: place.kind == .favorite ? 145 : 158, minHeight: 62, alignment: .leading)
-            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(Color.primary.opacity(0.045)))
+            quickPlaceTile(title: place.displayName,
+                           subtitle: quickEstimates[place.id.uuidString].map {
+                               "\(TravelDurationFormatter.string(minutes: $0.minutes)) · \(formattedRouteDistance($0.distanceMeters))"
+                           } ?? place.destination.address ?? "Zapisane miejsce",
+                           symbol: place.icon.symbol, filled: true)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.astraPress)
         .accessibilityLabel("Pokaż miejsce \(place.displayName)")
+    }
+
+    private func quickPlaceTile(title: String, subtitle: String, symbol: String, filled: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            AstraIconTile(symbol: symbol, size: 40, filled: filled)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(Color.naviTextPrimary)
+                Text(subtitle)
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(Color.naviTextSecondary)
+            }
+            .lineLimit(1)
+        }
+        .frame(width: 142, alignment: .leading)
+        .astraCard(padding: 14, radius: AstraGlass.Radius.tile)
+        .frame(maxWidth: 172)
+        .contentShape(Rectangle())
     }
 
     private var addPlaceMenu: some View {
@@ -760,11 +752,7 @@ struct DestinationSearchSheet: View {
                 }
             }
         } label: {
-            Label("Dodaj", systemImage: "plus")
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 11)
-                .frame(minHeight: 44)
-                .background(Color.accentColor.opacity(0.09), in: Capsule())
+            AstraChip(title: "Dodaj", symbol: "plus")
         }
         .accessibilityLabel("Dodaj zapisane miejsce")
     }
@@ -814,7 +802,7 @@ struct DestinationSearchSheet: View {
     @ViewBuilder
     private var contactsResultsSection: some View {
         if !visibleContactResults.isEmpty {
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 12) {
                 sectionHeading("Kontakty")
                 ForEach(visibleContactResults, id: \.id) { result in
                     #if os(iOS)
@@ -858,26 +846,13 @@ struct DestinationSearchSheet: View {
                 }
             }
         } else if !trimmedQuery.isEmpty && contactsAccessStatus == .notDetermined && !isSearching {
-            VStack(alignment: .leading, spacing: 7) {
-                if contactsAccessStatus == .notDetermined {
-                    Button(action: requestContactsAccess) {
-                        Label("Szukaj w Kontaktach", systemImage: "person.crop.circle.badge.plus")
-                            .font(.subheadline.weight(.medium))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 6)
-                    }
-                    .buttonStyle(.plain)
-                    Text("NaviAstra użyje zapisanych nazw i adresów, aby znaleźć cel nawigacji.")
-                        .font(.caption)
-                        .foregroundStyle(Color.naviTextSecondary)
-                } else {
-                    Text(contactsAccessStatus == .restricted
-                         ? "Dostęp do Kontaktów jest ograniczony przez system."
-                         : "Dostęp do Kontaktów jest wyłączony. Możesz go zmienić w Ustawieniach systemowych.")
-                        .font(.caption)
-                        .foregroundStyle(Color.naviTextSecondary)
-                }
+            Button(action: requestContactsAccess) {
+                AstraRow("Szukaj w Kontaktach",
+                         subtitle: "NaviAstra użyje zapisanych nazw i adresów, aby znaleźć cel nawigacji.",
+                         symbol: "person.crop.circle.badge.plus")
+                    .astraCard(padding: 14)
             }
+            .buttonStyle(.astraPress)
         }
     }
 
@@ -916,55 +891,59 @@ struct DestinationSearchSheet: View {
     @ViewBuilder
     private var savedDestinations: some View {
         if !additionalSavedPlaces.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    sectionHeading("Zapisane miejsca")
-                    Spacer()
-                    if additionalSavedPlaces.count > 4 {
-                        Button(showAllSavedPlaces ? "Zwiń" : "Wszystkie") { showAllSavedPlaces.toggle() }
-                            .font(.subheadline).frame(minHeight: 44)
-                    }
+            VStack(alignment: .leading, spacing: 12) {
+                AstraSectionHeader("Zapisane miejsca") {
+                    if additionalSavedPlaces.count > 4 { expandButton($showAllSavedPlaces) }
                 }
-                ForEach(Array(additionalSavedPlaces.prefix(showAllSavedPlaces ? additionalSavedPlaces.count : 4))) { place in
-                    destinationRow(place.navigationDestination,
-                                   subtitle: place.destination.address ?? place.kind.title,
-                                   symbol: place.icon.symbol)
-                }
+                destinationGroup(Array(additionalSavedPlaces.prefix(showAllSavedPlaces ? additionalSavedPlaces.count : 4)).map {
+                    LocalSearchSuggestion(destination: $0.navigationDestination,
+                                          subtitle: $0.destination.address ?? $0.kind.title,
+                                          symbol: $0.icon.symbol)
+                })
             }
         }
         if !unifiedRecentPlaces.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    sectionHeading("Ostatnio wybierane")
-                    Spacer()
-                    if unifiedRecentPlaces.count > 5 {
-                        Button(showAllRecentPlaces ? "Zwiń" : "Wszystkie") { showAllRecentPlaces.toggle() }
-                            .font(.subheadline).frame(minHeight: 44)
-                    }
+            VStack(alignment: .leading, spacing: 12) {
+                AstraSectionHeader("Ostatnio wybierane") {
+                    if unifiedRecentPlaces.count > 5 { expandButton($showAllRecentPlaces) }
                 }
-                ForEach(Array(unifiedRecentPlaces.prefix(showAllRecentPlaces ? unifiedRecentPlaces.count : 5))) { destination in
-                    destinationRow(destination, subtitle: destination.address ?? "Ostatnio wybrane miejsce",
-                                   symbol: "clock.arrow.circlepath")
-                }
+                destinationGroup(Array(unifiedRecentPlaces.prefix(showAllRecentPlaces ? unifiedRecentPlaces.count : 5)).map {
+                    LocalSearchSuggestion(destination: $0, subtitle: $0.address ?? "Ostatnio wybrane miejsce",
+                                          symbol: "clock.arrow.circlepath")
+                })
             }
         }
         if places.isEmpty && recentDestinations.isEmpty && recentSearches.isEmpty {
-            Text(pointSelectionHint)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, 8)
+            AstraNotice(pointSelectionHint, symbol: "hand.tap.fill", tint: .astraInfo)
         }
+    }
+
+    private func expandButton(_ isExpanded: Binding<Bool>) -> some View {
+        Button(isExpanded.wrappedValue ? "Zwiń" : "Wszystkie") {
+            withAnimation(reduceMotion ? nil : AstraGlass.spring) { isExpanded.wrappedValue.toggle() }
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(Color.accentColor)
+        .buttonStyle(.plain)
+        .frame(minWidth: AstraGlass.target, minHeight: AstraGlass.target)
+    }
+
+    private func destinationGroup(_ items: [LocalSearchSuggestion]) -> some View {
+        VStack(spacing: 10) {
+            ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                if index > 0 { AstraRowDivider() }
+                destinationRow(item.destination, subtitle: item.subtitle, symbol: item.symbol)
+            }
+        }
+        .astraCard(padding: 14)
     }
 
     @ViewBuilder
     private var matchingDestinations: some View {
         if !localMatches.isEmpty {
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 12) {
                 sectionHeading("Zapisane i ostatnie")
-                ForEach(localMatches) { suggestion in
-                    destinationRow(suggestion.destination, subtitle: suggestion.subtitle, symbol: suggestion.symbol)
-                }
+                destinationGroup(localMatches)
             }
         }
     }
@@ -991,13 +970,11 @@ struct DestinationSearchSheet: View {
     @ViewBuilder
     private var remoteResults: some View {
         if !visibleRemoteResults.isEmpty {
-            VStack(alignment: .leading, spacing: 7) {
-                HStack {
-                    sectionHeading("Wyniki")
-                    Spacer()
-                    Text("\(visibleRemoteResults.count)")
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(Color.naviTextSecondary)
+            VStack(alignment: .leading, spacing: 12) {
+                AstraSectionHeader("Wyniki") {
+                    AstraBadge(title: "\(visibleRemoteResults.count)")
+                        .monospacedDigit()
+                        .accessibilityLabel("Liczba wyników: \(visibleRemoteResults.count)")
                 }
                 ForEach(Array(visibleRemoteResults.enumerated()), id: \.element.id) { index, result in
                     #if os(iOS)
@@ -1021,11 +998,7 @@ struct DestinationSearchSheet: View {
                         showsOpeningHours: true)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 4)
-                        #if os(iOS)
-                        .iosCardSurface()
-                        #else
                         .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 18))
-                        #endif
                     #endif
                 }
             }
@@ -1034,69 +1007,67 @@ struct DestinationSearchSheet: View {
 
     @ViewBuilder
     private var transitResultsSection: some View {
-        if isTransitSearching || !transitResults.stops.isEmpty || !transitResults.lines.isEmpty {
-            VStack(alignment: .leading, spacing: 7) {
-                sectionHeading("Transport publiczny")
-                if isTransitSearching && transitResults.stops.isEmpty && transitResults.lines.isEmpty {
-                    ProgressView("Szukam przystanków i lokalnych linii…").font(.caption).padding(.vertical, 5)
-                }
-                if !transitResults.lines.isEmpty {
-                    Text("Linie").font(.caption.weight(.semibold)).foregroundStyle(Color.naviTextSecondary).padding(.top, 3)
-                    ForEach(transitResults.lines) { line in
-                        Button {
-                            isSearchFocused = false
-                            onSelectTransitLine(line)
-                            dismiss()
-                        } label: {
-                            HStack(spacing: 11) {
-                                Text(line.name).font(.subheadline.weight(.bold).monospacedDigit())
-                                    .foregroundStyle(.white).frame(minWidth: 36, minHeight: 30)
-                                    .background(mapTransitColor(line.colorHex), in: RoundedRectangle(cornerRadius: 8))
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(line.mode == "RAIL" ? "Pociąg" : line.mode == "TRAM" ? "Tramwaj" : "Autobus")
-                                        .font(.subheadline.weight(.medium)).foregroundStyle(Color.naviTextPrimary)
-                                    if !line.directions.isEmpty {
-                                        Text(line.directions).font(.caption).foregroundStyle(Color.naviTextSecondary).lineLimit(1)
-                                    }
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-                            }
-                            .padding(.vertical, 5).frame(minHeight: 52).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
+        if isTransitSearching && transitResults.stops.isEmpty && transitResults.lines.isEmpty {
+            AstraLoadingRow(title: "Szukam przystanków i lokalnych linii…")
+        }
+        if !transitResults.lines.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                sectionHeading("Linie")
+                VStack(spacing: 10) {
+                    ForEach(Array(transitResults.lines.enumerated()), id: \.element.id) { index, line in
+                        if index > 0 { AstraRowDivider(inset: 0) }
+                        transitLineRow(line)
                     }
                 }
-                if !transitResults.stops.isEmpty {
-                    Text("Stacje i przystanki").font(.caption.weight(.semibold)).foregroundStyle(Color.naviTextSecondary).padding(.top, 3)
-                    ForEach(transitResults.stops) { stop in
+                .astraCard(padding: 14)
+            }
+        }
+        if !transitResults.stops.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                sectionHeading("Stacje i przystanki")
+                VStack(spacing: 10) {
+                    ForEach(Array(transitResults.stops.enumerated()), id: \.element.id) { index, stop in
+                        if index > 0 { AstraRowDivider() }
                         Button {
                             isSearchFocused = false
                             onSelectTransitStop(stop)
                             dismiss()
                         } label: {
-                            HStack(spacing: 11) {
-                                Image(systemName: "tram.fill")
-                                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.accentColor)
-                                    .frame(width: 34, height: 34)
-                                    .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(stop.name).font(.subheadline.weight(.medium)).foregroundStyle(Color.naviTextPrimary)
-                                    if !stop.lines.isEmpty {
-                                        Text(stop.lines.prefix(6).joined(separator: " · "))
-                                            .font(.caption).foregroundStyle(Color.naviTextSecondary).lineLimit(1)
-                                    }
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-                            }
-                            .padding(.vertical, 4).frame(minHeight: 52).contentShape(Rectangle())
+                            AstraRow(stop.name,
+                                     subtitle: stop.lines.isEmpty ? nil : stop.lines.prefix(6).joined(separator: " · "),
+                                     symbol: "tram.fill")
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.astraPress)
                     }
                 }
+                .astraCard(padding: 14)
             }
         }
+    }
+
+    private func transitLineRow(_ line: TransitLineSearchResult) -> some View {
+        Button {
+            isSearchFocused = false
+            onSelectTransitLine(line)
+            dismiss()
+        } label: {
+            HStack(spacing: 13) {
+                AstraLineBadge(line: line.name, color: mapTransitColor(line.colorHex), large: true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(line.mode == "RAIL" ? "Pociąg" : line.mode == "TRAM" ? "Tramwaj" : "Autobus")
+                        .font(.body.weight(.semibold)).foregroundStyle(Color.naviTextPrimary)
+                    if !line.directions.isEmpty {
+                        Text(line.directions).font(.subheadline).foregroundStyle(Color.naviTextSecondary).lineLimit(2)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 4)
+                AstraChevron()
+            }
+            .frame(minHeight: AstraGlass.target)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.astraPress)
     }
 
     private var travelEstimateOrigin: Coordinate? { activeSearchContext?.origin }
@@ -1170,33 +1141,9 @@ struct DestinationSearchSheet: View {
             isSearchFocused = false
             handleDestination(destination, contactIdentifier: nil)
         } label: {
-            HStack(spacing: 13) {
-                Image(systemName: symbol)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 38, height: 38)
-                    .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(destination.name)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Color.naviTextPrimary)
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(Color.naviTextSecondary)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .padding(.vertical, 12)
-            .frame(minHeight: 64)
-            .contentShape(Rectangle())
+            AstraRow(destination.name, subtitle: subtitle, symbol: symbol)
         }
-        .buttonStyle(.plain)
-        .overlay(alignment: .bottom) {
-            Divider().padding(.leading, 51)
-        }
+        .buttonStyle(.astraPress)
     }
 
     private func handleDestination(_ destination: Destination, contactIdentifier: String?) {
@@ -1239,11 +1186,7 @@ struct DestinationSearchSheet: View {
     }
 
     private func sectionHeading(_ title: String) -> some View {
-        Text(title)
-            .font(.headline)
-            .foregroundStyle(Color.naviTextPrimary)
-            .accessibilityAddTraits(.isHeader)
-            .padding(.bottom, 4)
+        AstraSectionHeader(title)
     }
 
     private func append(_ destination: Destination, subtitle: String, symbol: String,

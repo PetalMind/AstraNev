@@ -24,7 +24,7 @@ extension ContentView {
             .navigationTitle("Ulubione miejsca")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Zamknij") { appRouter.dismiss(.favorites) }
+                    Button("Zamknij", systemImage: "xmark") { appRouter.dismiss(.favorites) }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button("Dodaj", systemImage: "plus", action: beginFavoriteSearch)

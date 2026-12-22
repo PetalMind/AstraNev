@@ -25,32 +25,28 @@ struct DrivingSpeedInstrument: View {
     }
 
     var body: some View {
-        HStack(spacing: condensed ? 6 : 10) {
-            VStack(spacing: 0) {
+        HStack(spacing: condensed ? 8 : 12) {
+            VStack(spacing: -2) {
                 ZStack {
-                    // Reserve three full-size digits even while displaying 0–99.
-                    // The instrument must grow before the parent moves its tools.
+                    // Rezerwujemy trzy cyfry, żeby zmiana prędkości nie przesuwała narzędzi mapy.
                     Text("888")
                         .hidden()
                         .accessibilityHidden(true)
                     Text(speed.map { $0.formatted(.number.locale(PolishRegionalFormat.locale)) } ?? "—")
+                        .contentTransition(.numericText())
                 }
-                .font(.system(size: speedFontSize, weight: .semibold, design: .rounded).monospacedDigit())
-                .foregroundStyle(exceedsLimit
-                    ? Color(naviHex: NaviAstraColorPalette.danger) : Color.naviTextPrimary)
+                .font(.system(size: speedFontSize, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(exceedsLimit ? Color.astraDanger : Color.naviTextPrimary)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 Text("km/h")
-                    .font(.system(size: unitFontSize, weight: .medium))
+                    .font(.system(size: unitFontSize, weight: .semibold))
                     .foregroundStyle(Color.naviTextSecondary)
             }
 
             if let limit {
-                Rectangle()
-                    .fill(Color.naviTextSecondary.opacity(0.25))
-                    .frame(width: 1, height: 30 * detailScale)
-                VStack(spacing: 2) {
-                    DrivingSpeedLimitLayout(minimumDiameter: (condensed ? 48 : 52) * detailScale,
+                VStack(spacing: 3) {
+                    DrivingSpeedLimitLayout(minimumDiameter: (condensed ? 46 : 52) * detailScale,
                                             inset: 7 * detailScale) {
                         ZStack {
                             Text("888")
@@ -58,29 +54,32 @@ struct DrivingSpeedInstrument: View {
                                 .accessibilityHidden(true)
                             Text(limit.formatted(.number.locale(PolishRegionalFormat.locale)))
                         }
-                        .font(.system(size: (condensed ? 17 : 18) * detailScale,
-                                      weight: .bold, design: .rounded).monospacedDigit())
+                        .font(.system(size: (condensed ? 17 : 19) * detailScale,
+                                      weight: .bold).monospacedDigit())
                         .foregroundStyle(.black)
                         .lineLimit(1)
                         .fixedSize()
                     }
                     .background(.white, in: Circle())
-                    .overlay(Circle().strokeBorder(Color(naviHex: NaviAstraColorPalette.roadSignRed), lineWidth: 3))
+                    .overlay(Circle().strokeBorder(Color(naviHex: NaviAstraColorPalette.roadSignRed), lineWidth: 4))
                     if let remainingDistanceText {
                         Text(remainingDistanceText)
-                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .font(.caption2.weight(.bold).monospacedDigit())
                             .foregroundStyle(Color.naviTextPrimary)
                             .fixedSize()
                     }
                 }
             }
         }
-        .padding(.horizontal, condensed ? 8 : 12)
+        .padding(.leading, condensed ? 12 : 16)
+        .padding(.trailing, limit == nil ? (condensed ? 12 : 16) : 8)
         .padding(.vertical, 8)
-        .modifier(NavigationGlassSurface(radius: 20))
+        .astraPanel(radius: 30, density: 0.6)
         .overlay {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(exceedsLimit ? Color(naviHex: NaviAstraColorPalette.danger) : .clear, lineWidth: 1.5)
+            if exceedsLimit {
+                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                    .strokeBorder(Color.astraDanger, lineWidth: 2.5)
+            }
         }
         .fixedSize()
     }

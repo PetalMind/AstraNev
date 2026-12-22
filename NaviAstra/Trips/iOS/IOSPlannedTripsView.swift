@@ -15,6 +15,7 @@ struct IOSPlannedTripsView: View {
     @State private var path: [UUID] = []
     @State private var removing: PlannedTrip?
     @State private var skipping: PlannedTrip?
+    @State private var showsPast = false
     var body: some View {
         NavigationStack(path: $path) {
             TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -22,7 +23,7 @@ struct IOSPlannedTripsView: View {
             }
             .navigationTitle("Podróże").navigationBarTitleDisplayMode(.large)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Zamknij", action: onClose) }
+                ToolbarItem(placement: .cancellationAction) { Button("Zamknij", systemImage: "xmark", action: onClose) }
                 ToolbarItem(placement: .primaryAction) { Button("Zaplanuj", systemImage: "plus", action: onCreate) }
             }
             .navigationDestination(for: UUID.self) { detail($0) }
@@ -46,49 +47,62 @@ struct IOSPlannedTripsView: View {
 
     private func library(_ snapshot: IOSPlannedTripLibrarySnapshot) -> some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 18) {
-                Picker("Podróże", selection: $tab) { Text("Zaplanowane").tag(Tab.upcoming); Text("Regularne").tag(Tab.regular) }.pickerStyle(.segmented)
-                if service.errorMessage != nil { notice("Nie udało się odczytać lub zapisać planów na urządzeniu. Zachowaliśmy dotychczasowe dane.", symbol: "exclamationmark.triangle") }
-                if let message = service.reminderMessage { notice(IOSTripUserMessage.reminders(message), symbol: "bell.badge") }
+            LazyVStack(alignment: .leading, spacing: 16) {
+                AstraSegmentedPicker(title: "Podróże", items: [
+                    .init(value: Tab.upcoming, title: "Zaplanowane", symbol: "calendar"),
+                    .init(value: Tab.regular, title: "Regularne", symbol: "repeat")
+                ], selection: $tab)
+                if service.errorMessage != nil {
+                    AstraNotice("Nie udało się odczytać lub zapisać planów na urządzeniu. Zachowaliśmy dotychczasowe dane.",
+                                symbol: "exclamationmark.triangle.fill", tint: .astraWarning)
+                }
+                if let message = service.reminderMessage {
+                    AstraNotice(IOSTripUserMessage.reminders(message), symbol: "bell.badge.fill")
+                }
                 if tab == .upcoming {
                     ForEach(snapshot.sections) { group in
-                        IOSSectionHeading(title: group.title)
+                        AstraSectionHeader(group.title).padding(.top, 6)
                         ForEach(group.entries) { entry in tripCard(entry, regular: false) }
                     }
                     if snapshot.sections.isEmpty { emptyState }
                     if !snapshot.past.isEmpty {
-                        DisclosureGroup("Poprzednie plany") {
-                            VStack(spacing: 10) { ForEach(snapshot.past) { entry in tripCard(entry, regular: false) } }.padding(.top, 10)
-                        }.font(.subheadline.weight(.semibold))
+                        AstraDisclosure(title: "Poprzednie plany", symbol: "clock.arrow.circlepath", isExpanded: $showsPast) {
+                            VStack(spacing: 12) { ForEach(snapshot.past) { entry in tripCard(entry, regular: false) } }
+                        }
                     }
                 } else {
                     ForEach(snapshot.regular) { entry in tripCard(entry, regular: true) }
                     if snapshot.regular.isEmpty { emptyState }
                 }
-                Button("Ostatnie podróże", systemImage: "clock.arrow.circlepath", action: onHistory)
-                    .frame(minHeight: 44).font(.subheadline.weight(.semibold))
-                Text("Plany pozostają na tym urządzeniu. Przypomnienia korzystają z ostatnio obliczonej trasy.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }.padding(16).frame(maxWidth: IOSLayout.readableWidth).frame(maxWidth: .infinity)
-        }.background(Color(.systemGroupedBackground))
+                Button(action: onHistory) {
+                    AstraRow("Ostatnie podróże", subtitle: "Historia przejazdów i ślady GPS",
+                             symbol: "point.topleft.down.to.point.bottomright.curvepath")
+                        .astraCard(padding: 14)
+                }
+                .buttonStyle(.astraPress)
+                AstraFootnote("Plany pozostają na tym urządzeniu. Przypomnienia korzystają z ostatnio obliczonej trasy.")
+                    .padding(.horizontal, 6)
+            }
+            .padding(18)
+            .astraReadableColumn()
+        }
+        .astraScreen()
     }
 
     private var emptyState: some View {
-        ContentUnavailableView {
-            Label(tab == .upcoming ? "Zaplanuj następną podróż" : "Brak regularnych podróży", systemImage: "calendar.badge.plus")
-        } description: {
-            Text("Wybierz miejsca na mapie lub wpisz adres, sprawdź trasę i ustaw termin.")
-        } actions: {
-            Button("Zaplanuj podróż", action: onCreate).buttonStyle(.borderedProminent)
+        AstraEmptyState(tab == .upcoming ? "Zaplanuj następną podróż" : "Brak regularnych podróży",
+                        message: "Wybierz miejsca na mapie lub wpisz adres, sprawdź trasę i ustaw termin.",
+                        symbol: "calendar.badge.plus") {
+            AstraActionButton("Zaplanuj podróż", symbol: "plus", action: onCreate)
         }
-        .iosCardSurface(radius: 22)
+        .astraCard()
     }
 
     private func tripCard(_ entry: IOSPlannedTripLibrarySnapshot.Entry, regular: Bool) -> some View {
         NavigationLink(value: entry.id) {
             IOSPlannedTripCard(entry: entry, regular: regular, refreshing: service.refreshingIDs.contains(entry.id))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.astraPress)
         .contextMenu {
             Button("Edytuj na mapie", systemImage: "map") { onEdit(entry.trip) }
             Button("Usuń plan", systemImage: "trash", role: .destructive) { removing = entry.trip }
@@ -101,9 +115,12 @@ struct IOSPlannedTripsView: View {
                 refreshing: service.refreshingIDs.contains(trip.id), onEdit: onEdit, onStart: onStart,
                 onRefresh: { Task { await service.refresh(trip.id) } },
                 onSkip: { skipping = trip }, onDelete: { removing = trip })
-        } else { ContentUnavailableView("Plan nie jest dostępny", systemImage: "calendar") }
+        } else {
+            AstraEmptyState("Plan nie jest dostępny", message: "Ta podróż została usunięta lub zmieniona.", symbol: "calendar")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background { AstraBackdrop() }
+        }
     }
-    private func notice(_ text: String, symbol: String) -> some View { Label(text, systemImage: symbol).font(.footnote).foregroundStyle(.secondary) }
     private func open(_ id: UUID) { if service.trips.contains(where: { $0.id == id }) { path = [id] } }
 
 }

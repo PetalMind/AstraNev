@@ -43,7 +43,7 @@ extension TransitRepository {
             text += " · wydanie \(version)"
         }
         if let retrievedAt = database.railwayFeedRetrievedAt {
-            text += " · pobrano \(retrievedAt.formatted(date: .abbreviated, time: .shortened))"
+            text += " · pobrano \(PolishRegionalFormat.dateTime(retrievedAt))"
         }
         return text + " · dane przetworzone przez NaviAstra"
     }

@@ -12,37 +12,33 @@ struct SavedPlacesListView: View {
     let onSearch: () -> Void
 
     var body: some View {
-        List {
-            if places.isEmpty {
-                ContentUnavailableView {
-                    Label("Twoje miejsca pod ręką", systemImage: "heart")
-                } description: {
-                    Text("Zapisz Dom, Pracę i ulubione adresy, aby szybciej planować podróże.")
-                } actions: {
-                    Button("Wyszukaj miejsce", systemImage: "magnifyingglass", action: onSearch)
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: AstraGlass.Space.section) {
+                if places.isEmpty {
+                    AstraEmptyState("Twoje miejsca pod ręką",
+                                    message: "Zapisz Dom, Pracę i ulubione adresy, aby szybciej planować podróże.",
+                                    symbol: "heart.fill") {
+                        AstraActionButton("Wyszukaj miejsce", symbol: "magnifyingglass", action: onSearch)
+                    }
+                    .padding(.top, 40)
                 }
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
+                section("Dom i praca", places: [PlaceKind.home, .work].compactMap { kind in
+                    places.first { $0.kind == kind }
+                })
+                section("Przypięte", places: places.filter { $0.kind == .favorite && $0.isPinned })
+                section("Ulubione", places: places.filter { $0.kind == .favorite && !$0.isPinned })
             }
-            section("Dom i praca", places: [PlaceKind.home, .work].compactMap { kind in
-                places.first { $0.kind == kind }
-            })
-            section("Przypięte", places: places.filter { $0.kind == .favorite && $0.isPinned })
-            section("Ulubione", places: places.filter { $0.kind == .favorite && !$0.isPinned })
+            .padding(18)
+            .astraReadableColumn()
         }
-        #if os(iOS)
-        .listStyle(.insetGrouped)
-        #else
-        .listStyle(.plain)
-        #endif
+        .astraScreen()
     }
 
     @ViewBuilder
     private func section(_ title: String, places: [SavedPlace]) -> some View {
         if !places.isEmpty {
-            Section(title) {
+            VStack(alignment: .leading, spacing: 12) {
+                AstraSectionHeader(title)
                 ForEach(places) { place in
                     SavedPlaceLibraryRow(
                         place: place,
@@ -77,72 +73,55 @@ private struct SavedPlaceLibraryRow: View {
     var body: some View {
         rowLayout {
             Button(action: onSelect) {
-                HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: place.icon.symbol)
-                        .font(.headline)
-                        .foregroundStyle(Color.accentColor)
-                        .frame(width: 40, height: 40)
-                        .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .center, spacing: 14) {
+                    AstraIconTile(symbol: place.icon.symbol, size: 50, filled: place.kind != .favorite)
+                    VStack(alignment: .leading, spacing: 3) {
                         Text(place.displayName)
                             .font(.headline)
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(Color.naviTextPrimary)
                         Text(place.sourceContactIdentifier != nil
                              ? "Z Kontaktów · \(place.destination.address ?? place.kind.title)"
                              : (place.destination.address ?? place.kind.title))
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.naviTextSecondary)
                             .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                         travelSummary
                     }
+                    .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(minHeight: 44, alignment: .leading)
-                .padding(.vertical, 6)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.astraPress)
             .accessibilityElement(children: .combine)
             .accessibilityHint("Pokaż miejsce i zaplanuj trasę")
 
-            HStack(spacing: 0) {
-                Button(action: onEdit) {
-                    Image(systemName: "pencil")
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
+            Menu {
+                Button("Edytuj", systemImage: "pencil", action: onEdit)
+                if place.kind == .favorite {
+                    Button(place.isPinned ? "Odepnij od wyszukiwarki" : "Przypnij pod wyszukiwarką",
+                           systemImage: place.isPinned ? "pin.slash" : "pin", action: onTogglePin)
                 }
-                .accessibilityLabel("Edytuj miejsce \(place.displayName)")
-                Menu {
-                    if place.kind == .favorite {
-                        Button(place.isPinned ? "Odepnij od wyszukiwarki" : "Przypnij pod wyszukiwarką",
-                               systemImage: place.isPinned ? "pin.slash" : "pin", action: onTogglePin)
-                    }
-                    Button("Usuń", systemImage: "trash", role: .destructive, action: onRemove)
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Opcje miejsca \(place.displayName)")
+                Button("Usuń", systemImage: "trash", role: .destructive, action: onRemove)
+            } label: {
+                AstraIconLabel(symbol: "ellipsis", tint: .naviTextPrimary)
             }
-            .buttonStyle(.borderless)
-            .foregroundStyle(Color.accentColor)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Opcje miejsca \(place.displayName)")
         }
+        .astraCard(padding: 14)
     }
 
     @ViewBuilder
     private var travelSummary: some View {
         if let estimate {
             Label("\(TravelDurationFormatter.string(minutes: estimate.minutes)) · \(distance(estimate.distanceMeters))",
-                  systemImage: "arrow.triangle.turn.up.right.diamond")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                  systemImage: "arrow.triangle.turn.up.right.diamond.fill")
+                .font(.footnote.weight(.semibold).monospacedDigit())
+                .foregroundStyle(Color.accentColor)
         } else {
-            Text(isCalculating ? "Obliczanie trasy…" : "Trasa niedostępna")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            AstraFootnote(isCalculating ? "Obliczanie trasy…" : "Trasa niedostępna")
         }
     }
 

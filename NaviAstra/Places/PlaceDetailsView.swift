@@ -94,7 +94,7 @@ struct PlaceDetailsView: View {
     }
 
     private var placeDetailsContent: some View {
-        VStack(alignment: .leading, spacing: presentation == .compact ? 12 : 16) {
+        VStack(alignment: .leading, spacing: presentation == .compact ? 12 : 18) {
             HStack(alignment: .top, spacing: 12) {
                 PlaceDetailsHeroSummary(
                     title: details?.name ?? result.destination.name,
@@ -120,7 +120,7 @@ struct PlaceDetailsView: View {
                 FavoriteFeedbackOverlay(feedback: $favoriteFeedback)
             }
             if let saveError {
-                Text(saveError).font(.caption).foregroundStyle(Color(naviHex: NaviAstraColorPalette.danger))
+                AstraNotice(saveError, symbol: "exclamationmark.triangle.fill", tint: .astraDanger)
             }
 
             if presentation != .compact, let details,
@@ -130,49 +130,43 @@ struct PlaceDetailsView: View {
 
             if presentation == .medium, let onExpandDetails {
                 Button(action: onExpandDetails) {
-                    HStack {
-                        Text("Wszystkie szczegóły")
-                        Spacer(minLength: 8)
-                        Image(systemName: "chevron.up")
+                    AstraRow("Wszystkie szczegóły", symbol: "list.bullet.rectangle") {
+                        AstraChevron(symbol: "chevron.up")
                     }
-                    .font(.subheadline.weight(.semibold))
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.accentColor)
+                .buttonStyle(.astraPress)
                 .accessibilityHint("Rozwiń panel, aby zobaczyć pełne informacje o miejscu")
             }
 
             if presentation != .compact, result.isPOI,
                PaliwoMapaFuelPriceProvider.isFuelStation(category: details?.category ?? result.category) {
                 if let onAddFuelEntry {
-                    Button {
+                    AstraActionButton("Dodaj tankowanie", symbol: "fuelpump.fill", kind: .secondary) {
                         onAddFuelEntry(fuelPriceIdentity)
-                    } label: {
-                        Label("Dodaj tankowanie", systemImage: "fuelpump.fill")
-                            .frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.bordered)
-                    .tint(Color.accentColor)
                     .accessibilityHint("Zapisz tankowanie na wybranej stacji")
                 }
                 PlaceFuelPricesSection(identity: fuelPriceIdentity)
             }
 
             if presentation == .full {
-                ForEach(supplementalDetails, id: \.self) { detail in
-                    Label(detail, systemImage: "info.circle")
-                        .font(.subheadline)
+                if !supplementalDetails.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(supplementalDetails, id: \.self) { detail in
+                            Label(detail, systemImage: "info.circle")
+                                .font(.subheadline)
+                                .foregroundStyle(Color.naviTextPrimary)
+                        }
+                    }
+                    .astraCard(padding: 14, radius: AstraGlass.Radius.tile)
                 }
                 if let details {
                     PlaceDetailsAttributesSection(details: details, showHours: $showHours)
                 }
 
                 if showsPlacePhoto {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(placePhoto?.role == .brandLogo ? "Marka" : "Zdjęcia i okolica")
-                            .font(.headline.weight(.semibold))
+                    VStack(alignment: .leading, spacing: 12) {
+                        AstraSectionHeader(placePhoto?.role == .brandLogo ? "Marka" : "Zdjęcia i okolica")
                         placePhotoSection
                     }
                 }
@@ -201,10 +195,7 @@ struct PlaceDetailsView: View {
                 }
             }
         }
-        .padding(embeddedInBottomSheet ? 0 : 16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(embeddedInBottomSheet ? Color.clear : Color.primary.opacity(0.035),
-                    in: RoundedRectangle(cornerRadius: 16))
     }
 
     private var placeDetailsActionBar: some View {
@@ -228,7 +219,7 @@ struct PlaceDetailsView: View {
         VStack(alignment: .leading, spacing: 8) {
             if let address = details?.address ?? result.destination.address, !address.isEmpty {
                 Label(address, systemImage: "mappin.and.ellipse")
-                    .font(.subheadline)
+                    .font(.body)
                     .foregroundStyle(Color.naviTextPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
@@ -238,8 +229,7 @@ struct PlaceDetailsView: View {
                                                      isLoading: isLoading || isLoadingSupplementalHours,
                                                      showHours: $showHours)
                 if isLoadingSupplementalHours, details.openingHours == nil {
-                    ProgressView("Sprawdzam godziny otwarcia…")
-                        .font(.caption)
+                    AstraLoadingRow(title: "Sprawdzam godziny otwarcia…")
                 }
             }
         }
@@ -249,22 +239,14 @@ struct PlaceDetailsView: View {
     @ViewBuilder
     private var detailsLoadStatus: some View {
         if isLoading {
-            ProgressView("Uzupełnianie informacji…")
-                .font(.caption)
+            AstraLoadingRow(title: "Uzupełnianie informacji…")
         } else if let loadError {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(loadError).font(.caption).foregroundStyle(Color.naviTextSecondary)
-                Button("Spróbuj ponownie", systemImage: "arrow.clockwise") { retry += 1 }
-                    .font(.caption.weight(.semibold))
-                    .frame(minHeight: 44)
+            AstraNotice(loadError, symbol: "wifi.exclamationmark", tint: .astraWarning) {
+                AstraActionButton("Spróbuj ponownie", symbol: "arrow.clockwise", kind: .secondary) { retry += 1 }
             }
         } else if result.isPOI, details?.hasAdditionalInformation != true, supplementalDetails.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Brak dodatkowych informacji o tym miejscu.")
-                    .font(.caption).foregroundStyle(Color.naviTextSecondary)
-                Button("Sprawdź ponownie", systemImage: "arrow.clockwise") { retry += 1 }
-                    .font(.caption.weight(.semibold))
-                    .frame(minHeight: 44)
+            AstraNotice("Brak dodatkowych informacji o tym miejscu.", symbol: "info.circle", tint: .astraInfo) {
+                AstraActionButton("Sprawdź ponownie", symbol: "arrow.clockwise", kind: .secondary) { retry += 1 }
             }
         }
     }
@@ -588,15 +570,15 @@ struct PlaceDetailsView: View {
                                         Image(systemName: "photo").frame(maxWidth: .infinity, maxHeight: .infinity)
                                     }
                                 }
-                                .frame(width: 76, height: 58)
+                                .frame(width: 84, height: 64)
                                 .clipped()
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                .clipShape(RoundedRectangle(cornerRadius: AstraGlass.Radius.small, style: .continuous))
                                 .overlay {
-                                    RoundedRectangle(cornerRadius: 10)
-                                        .stroke(placePhoto?.imageURL == photo.imageURL ? Color.accentColor : Color.clear, lineWidth: 2)
+                                    RoundedRectangle(cornerRadius: AstraGlass.Radius.small, style: .continuous)
+                                        .strokeBorder(placePhoto?.imageURL == photo.imageURL ? Color.accentColor : Color.clear, lineWidth: 3)
                                 }
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.astraPress)
                             .accessibilityLabel("Pokaż zdjęcie miejsca: \(photo.attribution)")
                             .accessibilityAddTraits(placePhoto?.imageURL == photo.imageURL ? .isSelected : [])
                         }
@@ -709,6 +691,7 @@ private extension PlaceDetails {
 
 struct PlaceSearchResultRow: View {
     @Environment(\.scenePhase) private var hoursScenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let result: SearchResult
     let index: Int
     let isSaved: Bool
@@ -749,41 +732,41 @@ struct PlaceSearchResultRow: View {
             HStack(spacing: 7) {
                 Button {
                     let expands = !isExpanded
-                    withAnimation(.easeInOut(duration: 0.2)) { isExpanded = expands }
+                    withAnimation(reduceMotion ? nil : AstraGlass.spring) { isExpanded = expands }
                     if expands { onExpand?() }
                 } label: {
-                    HStack(spacing: 13) {
+                    HStack(alignment: .top, spacing: 13) {
                         Text("\(index)")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Color.accentColor)
-                            .frame(width: 38, height: 38)
-                            .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+                            .font(.system(.subheadline, design: .rounded, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.astraOnAccent)
+                            .frame(minWidth: 32, minHeight: 32)
+                            .background(Color.accentColor.gradient, in: Circle())
                         VStack(alignment: .leading, spacing: 3) {
                             Text(result.destination.name)
-                                .font(.subheadline.weight(.medium))
+                                .font(.headline)
                                 .foregroundStyle(Color.naviTextPrimary)
                             if showsSourceSubtitle {
                                 Text(result.subtitle)
-                                    .font(.caption)
+                                    .font(.subheadline)
                                     .foregroundStyle(Color.naviTextSecondary)
                             }
                             if let primaryMetaLine {
                                 Text(primaryMetaLine)
-                                    .font(.caption)
+                                    .font(.subheadline)
                                     .foregroundStyle(Color.naviTextSecondary)
                                     .lineLimit(1)
                             }
                             if let summary = result.travelSummary {
                                 Text(summary)
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(Color.naviTextSecondary)
-                                    .lineLimit(1)
+                                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(Color.accentColor)
                             }
                             if showsOpeningHours, result.isPOI, !result.isContact {
                                 Text(listHours?.statusText ?? "Brak danych o godzinach")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(listHours?.isOpen == true ? Color.green
-                                        : listHours?.isOpen == false ? Color.orange : Color.naviTextSecondary)
+                                    .font(.footnote.weight(.medium))
+                                    .foregroundStyle(listHours?.isOpen == true ? Color.astraSuccess
+                                        : listHours?.isOpen == false ? Color.astraWarning : Color.naviTextSecondary)
                                 if let arrivalHours {
                                     Text(arrivalHours.isOpen == true ? "Przy dojeździe: otwarte"
                                         : arrivalHours.isOpen == false ? "Przy dojeździe: zamknięte" : "Przy dojeździe: brak danych")
@@ -797,45 +780,41 @@ struct PlaceSearchResultRow: View {
                             }
                             ForEach(supplementalDetails, id: \.self) { detail in
                                 Text(detail)
-                                    .font(.caption)
+                                    .font(.footnote)
                                     .foregroundStyle(Color.naviTextSecondary)
-                                    .lineLimit(1)
+                                    .lineLimit(2)
                             }
                         }
+                        .multilineTextAlignment(.leading)
                         Spacer(minLength: 0)
-                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tertiary)
+                        AstraChevron(symbol: isExpanded ? "chevron.up" : "chevron.down")
+                            .padding(.top, 5)
                     }
-                    .padding(.vertical, 8)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.astraPress)
                 .accessibilityHint(isExpanded ? "Ukryj szczegóły miejsca" : "Pokaż szczegóły miejsca")
 
                 if showsQuickRouteAction {
                     Button(action: onSelect) {
-                        Image(systemName: isNavigating ? "plus" : "arrow.turn.up.right")
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(Color.accentColor)
-                            .frame(width: 44, height: 44)
-                            .background(Color.accentColor.opacity(0.12),
-                                        in: RoundedRectangle(cornerRadius: 12))
+                        Image(systemName: isNavigating ? "plus" : "arrow.triangle.turn.up.right.diamond.fill")
+                            .font(.headline)
+                            .foregroundStyle(Color.astraOnAccent)
+                            .frame(width: AstraGlass.target, height: AstraGlass.target)
+                            .background(Color.accentColor.gradient, in: Circle())
+                            .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.astraPress)
                     .accessibilityLabel("\(primaryActionTitle): \(result.destination.name)")
                     .accessibilityHint("Wyznacza trasę bez rozwijania szczegółów miejsca")
                 }
 
                 if !isExpanded {
                     Button(action: toggleFavorite) {
-                        Image(systemName: showsAsSaved ? "heart.fill" : "heart")
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(showsAsSaved ? Color.accentColor : Color.naviTextSecondary)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
+                        AstraIconLabel(symbol: showsAsSaved ? "heart.fill" : "heart",
+                                       tint: showsAsSaved ? .astraDanger : .naviTextPrimary)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.astraPress)
                     .accessibilityLabel(showsAsSaved ? "Usuń z Ulubionych" : "Dodaj do Ulubionych")
                     .accessibilityHint(showsAsSaved ? "Wymaga potwierdzenia" : "Zapisz to miejsce na później")
                     .disabled(showsAsSaved && onRemove == nil)
@@ -845,14 +824,12 @@ struct PlaceSearchResultRow: View {
             #if os(iOS)
             if result.needsTravelEstimate, result.travelEstimateStatus != .calculating {
                 Button(action: onEstimate ?? onSelect) {
-                    Label(onEstimate == nil ? primaryActionTitle : "Sprawdź dojazd",
-                          systemImage: "arrow.triangle.turn.up.right.diamond")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(minHeight: 44)
+                    AstraChip(title: onEstimate == nil ? primaryActionTitle : "Sprawdź dojazd",
+                              symbol: "arrow.triangle.turn.up.right.diamond")
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.accentColor)
-                .padding(.leading, 51)
+                .buttonStyle(.astraPress)
+                .padding(.leading, 45)
+                .padding(.top, 10)
                 .accessibilityHint(onEstimate == nil ? primaryActionTitle : "Oblicz czas i odległość dla tego miejsca")
             }
             #endif
@@ -868,8 +845,8 @@ struct PlaceSearchResultRow: View {
                                  onRemove: onRemove, onRename: onRename,
                                  onPlanRoute: onSelect)
                     .id(result.placeIdentity.cacheKey)
-                    .padding(.bottom, 8)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .padding(.top, 16)
+                    .transition(.opacity)
             }
         }
         .confirmationDialog("Usunąć z Ulubionych?", isPresented: $showRemoveFavoriteConfirmation,
@@ -967,69 +944,58 @@ struct FavoriteFeedback: Identifiable {
 }
 
 struct FavoriteFeedbackOverlay: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var feedback: FavoriteFeedback?
 
     var body: some View {
         if let feedback {
-            HStack(spacing: 10) {
+            let isWarning = feedback.symbol == "exclamationmark.triangle.fill"
+            HStack(spacing: 12) {
                 Image(systemName: feedback.symbol)
-                    .foregroundStyle(Color(naviHex: feedback.symbol == "exclamationmark.triangle.fill"
-                        ? NaviAstraColorPalette.warning : NaviAstraColorPalette.danger))
-                VStack(alignment: .leading, spacing: 2) {
+                    .font(.title3)
+                    .foregroundStyle(isWarning ? Color.astraWarning : Color.astraSuccess)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
                     Text(feedback.message)
-                        .font(.subheadline.weight(.medium))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Color.naviTextPrimary)
                     if let detail = feedback.detail {
                         Text(detail)
-                            .font(.caption)
+                            .font(.footnote)
                             .foregroundStyle(Color.naviTextSecondary)
                     }
                 }
-
+                .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
-
-                if let undoAction = feedback.undoAction {
-                    Button("Cofnij") {
-                        dismissThen(undoAction)
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.accentColor)
-                }
-
-                if let secondaryAction = feedback.secondaryAction {
-                    Button("Zmień") {
-                        dismissThen(secondaryAction)
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.accentColor)
-                }
+                if let undoAction = feedback.undoAction { action("Cofnij", perform: undoAction) }
+                if let secondaryAction = feedback.secondaryAction { action("Zmień", perform: secondaryAction) }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 17, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08))
-            }
-            .shadow(color: .black.opacity(0.12), radius: 12, y: 5)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(minHeight: 56)
+            .astraPanel(radius: AstraGlass.Radius.card, density: 0.5)
             .padding(.horizontal, 14)
             .padding(.top, 8)
-            .transition(.move(edge: .top).combined(with: .opacity))
+            .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             .zIndex(20)
             .accessibilityElement(children: .contain)
             .task(id: feedback.id) {
                 let feedbackID = feedback.id
                 try? await Task.sleep(for: .seconds(4))
                 guard !Task.isCancelled, self.feedback?.id == feedbackID else { return }
-                withAnimation(.easeOut(duration: 0.18)) { self.feedback = nil }
+                withAnimation(reduceMotion ? nil : AstraGlass.snappy) { self.feedback = nil }
             }
         }
     }
 
-    private func dismissThen(_ action: () -> Void) {
-        withAnimation(.easeOut(duration: 0.15)) { feedback = nil }
-        action()
+    private func action(_ title: String, perform: @escaping () -> Void) -> some View {
+        Button(title) {
+            withAnimation(reduceMotion ? nil : AstraGlass.snappy) { feedback = nil }
+            perform()
+        }
+        .font(.subheadline.weight(.bold))
+        .foregroundStyle(Color.accentColor)
+        .buttonStyle(.plain)
+        .frame(minWidth: AstraGlass.target, minHeight: AstraGlass.target)
     }
 }

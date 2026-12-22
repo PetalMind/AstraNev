@@ -1,27 +1,15 @@
 import SwiftUI
 
+/// Znacznik początku lub końca trasy.
 private struct RoutePlanningEndpointMarker: View {
-    @Environment(\.colorScheme) private var colorScheme
     let symbolName: String
     var isCurrentLocation = false
+    var isDestination = false
 
     var body: some View {
-        Image(systemName: symbolName)
-            .font(.system(size: symbolName == "flag.fill" ? 13 : 14, weight: .semibold))
-            .foregroundStyle(isCurrentLocation || colorScheme == .light
-                ? Color.white
-                : Color(naviHex: NaviAstraColorPalette.textPrimaryDay))
-            .frame(width: 31, height: 31)
-            .background(Color(naviHex: markerColor), in: Circle())
-    }
-
-    private var markerColor: UInt32 {
-        if isCurrentLocation {
-            return colorScheme == .dark ? NaviAstraColorPalette.userLocationNight : NaviAstraColorPalette.userLocationDay
-        }
-        return colorScheme == .dark
-            ? NaviAstraColorPalette.textPrimaryNight
-            : NaviAstraColorPalette.textPrimaryDay
+        AstraIconTile(symbol: symbolName,
+                      tint: isDestination ? .accentColor : (isCurrentLocation ? .astraLocation : .astraRoute),
+                      size: 34, filled: true)
     }
 }
 
@@ -58,7 +46,7 @@ extension ContentView {
 
     private func routeVariantCaption(_ description: RouteVariantDescriptions.Description, compact: Bool) -> some View {
         Text(compact ? description.compactTitle : description.title)
-            .font(compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
+            .font(.subheadline.weight(.semibold))
             .foregroundStyle(Color.accentColor)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -112,21 +100,9 @@ extension ContentView {
     func routeStopDragHandle(identifier: String, label: String, darkStyle: Bool = false) -> some View {
         if navigationStore.state.status == .routePreview {
             Image(systemName: "line.3.horizontal")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(routeStopDropTargetID == identifier
-                                 ? Color.accentColor
-                                 : (darkStyle ? Color.white.opacity(0.86) : Color.primary.opacity(0.72)))
-                .frame(width: 44, height: 44)
-                .background {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(routeStopDropTargetID == identifier
-                              ? Color.accentColor.opacity(0.14)
-                              : (darkStyle ? Color.white.opacity(0.075) : Color.primary.opacity(0.045)))
-                }
-                .overlay {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(darkStyle ? Color.white.opacity(0.1) : Color.primary.opacity(0.09), lineWidth: 1)
-                }
+                .font(.body.weight(.semibold))
+                .foregroundStyle(routeStopDropTargetID == identifier ? Color.accentColor : Color.naviTextSecondary)
+                .frame(width: AstraGlass.target, height: AstraGlass.target)
                 .contentShape(Rectangle())
                 .draggable(identifier) { routeStopDragPreview(label: label) }
                 .accessibilityLabel("Zmień kolejność: \(label)")
@@ -147,35 +123,22 @@ extension ContentView {
                 }
         } else {
             Image(systemName: "line.3.horizontal")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(darkStyle ? Color.white.opacity(0.3) : Color.naviTextSecondary.opacity(0.55))
-                .frame(width: 44, height: 44)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Color.naviTextSecondary.opacity(0.35))
+                .frame(width: AstraGlass.target, height: AstraGlass.target)
                 .accessibilityHidden(true)
         }
     }
 
     private func routeStopDragPreview(label: String) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: "line.3.horizontal")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(Color.accentColor)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Zmień kolejność")
-                    .font(.system(size: 13, weight: .semibold))
-                Text(label)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Color.naviTextSecondary.opacity(0.68))
-                    .lineLimit(1)
-            }
+        Label(label, systemImage: "line.3.horizontal")
+            .font(.headline)
             .foregroundStyle(Color.naviTextPrimary)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .modifier(NavigationGlassSurface(radius: 16, interactive: true))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.accentColor.opacity(0.48), lineWidth: 1)
-        }
+            .lineLimit(1)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .background(Color.astraSolidSurface, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.accentColor.opacity(0.6), lineWidth: 1.5))
     }
 
     private var routePlanningShareURL: URL? {
@@ -219,16 +182,14 @@ extension ContentView {
         NavigationBottomSheet(detent: $routePreviewDetent,
                               maximumHeight: maxHeight,
                               accessibilityLabel: "Podgląd trasy",
-                              appearance: .discovery,
                               isDragging: $isMapBottomSheetDragging,
                               mediumHeightFraction: 0.72,
                               minimumPeekHeight: navigationStore.state.route != nil || navigationStore.state.status == .error
                                   ? 220 : nil,
                               minimumMediumHeight: 420,
-                              dragHandleHeight: 44,
-                              hidesExpandedChevron: true,
                               resizesFromContent: false,
-                              fitsCompactContent: true) { detent, _ in
+                              fitsCompactContent: true,
+                              floatsAboveEdges: true) { detent, _ in
             Group {
                 switch detent {
                 case .peek:
@@ -238,7 +199,7 @@ extension ContentView {
                         routePlanningPeek
                     }
                 case .medium:
-                    VStack(spacing: 6) {
+                    VStack(spacing: 12) {
                         routePlanningTransportSelector
                         routePlanningCompactEndpoints
                         if navigationStore.state.route == nil {
@@ -246,61 +207,17 @@ extension ContentView {
                         }
                     }
                 case .expanded:
-                    VStack(spacing: 10) {
-                        routePlanningExpandedHeader
-                        routePlanningTransportSelector
-                        routePlanningCompactEndpoints
-
-                        journeyTimeControl
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button("Profile i preferencje trasy", systemImage: "slider.horizontal.3") {
-                            appRouter.present(.routeSettings)
-                        }
-                        Button("Zasięg, ślady GPS i obszary omijane", systemImage: "map") {
-                            appRouter.present(.routingTools)
-                        }
-
-                        if let route = navigationStore.state.route {
-                            if navigationStore.state.transportMode == .car {
-                                routeEnergyPreview(route)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            routePlanningExpandedRouteOptions(for: route)
-                            Button {
-                                withAnimation(.spring(response: 0.32, dampingFraction: 0.88)) {
-                                    routePlanningDetailsExpanded.toggle()
-                                }
-                            } label: {
-                                Label(routePlanningDetailsExpanded ? "Ukryj szczegóły trasy" : "Szczegóły trasy",
-                                      systemImage: routePlanningDetailsExpanded ? "chevron.up" : "chevron.down")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(Color.accentColor)
-                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityHint(routePlanningDetailsExpanded
-                                               ? "Ukryj ustawienia i szczegóły trasy"
-                                               : "Pokaż ustawienia i szczegóły trasy")
-                            if routePlanningDetailsExpanded {
-                                routePlanningDetails(for: route, showsManeuvers: false)
-                                    .transition(.opacity.combined(with: .move(edge: .top)))
-                            }
-                        } else {
-                            routePlanningUnavailable
-                        }
-                    }
+                    AnyView(routePlanningExpandedContent)
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.bottom, detent == .peek ? 0 : 4)
+            .padding(.bottom, detent == .peek ? 0 : 8)
         } footer: { detent, _ in
             if detent == .expanded, navigationStore.state.status == .routePreview {
                 EmptyView()
             } else {
                 routePlanningFooter(bottomInset: bottomInset,
                                     compact: detent != .expanded || maxHeight < 360,
-                                    medium: detent == .medium && maxHeight >= 360,
                                     showsSecondaryActions: detent != .peek &&
                                         (detent == .expanded || maxHeight >= 600))
             }
@@ -310,150 +227,179 @@ extension ContentView {
         .sensoryFeedback(.selection, trigger: routeStopReorderFeedbackToken)
     }
 
+    private var routePlanningExpandedContent: some View {
+        VStack(spacing: 14) {
+            routePlanningExpandedHeader
+            routePlanningTransportSelector
+            routePlanningCompactEndpoints
+            journeyTimeControl
+
+            if let route = navigationStore.state.route {
+                AnyView(routePlanningExpandedRouteOptions(for: route))
+                if navigationStore.state.transportMode == .car {
+                    routeEnergyPreview(route)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                routePlanningTools
+                AnyView(routePlanningDetailsDisclosure(for: route))
+            } else {
+                routePlanningUnavailable
+                routePlanningTools
+            }
+        }
+        .padding(.bottom, 20)
+    }
+
+    private var routePlanningTools: some View {
+        VStack(spacing: 10) {
+            Button { appRouter.present(.routeSettings) } label: {
+                AstraRow("Profile i preferencje trasy", symbol: "slider.horizontal.3")
+            }
+            AstraRowDivider()
+            Button { appRouter.present(.routingTools) } label: {
+                AstraRow("Zasięg, ślady GPS i obszary omijane", symbol: "map.fill", tint: .astraRoute)
+            }
+        }
+        .buttonStyle(.astraPress)
+        .astraCard(padding: 14)
+    }
+
+    private func routePlanningDetailsDisclosure(for route: NavigationRoute) -> some View {
+        VStack(spacing: 14) {
+            Button {
+                withAnimation(reduceMotion ? nil : AstraGlass.spring) {
+                    routePlanningDetailsExpanded.toggle()
+                }
+            } label: {
+                AstraRow(routePlanningDetailsExpanded ? "Ukryj szczegóły trasy" : "Szczegóły trasy",
+                         symbol: "list.bullet.rectangle.portrait", tint: .astraInfo) {
+                    AstraChevron(symbol: routePlanningDetailsExpanded ? "chevron.up" : "chevron.down")
+                }
+                .astraCard(padding: 14)
+            }
+            .buttonStyle(.astraPress)
+            .accessibilityHint(routePlanningDetailsExpanded
+                               ? "Ukryj ustawienia i szczegóły trasy"
+                               : "Pokaż ustawienia i szczegóły trasy")
+            if routePlanningDetailsExpanded {
+                routePlanningDetails(for: route, showsManeuvers: false)
+                    .transition(.opacity)
+            }
+        }
+    }
+
     private var routePlanningCompactEndpoints: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Text("Punkty trasy")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.naviTextSecondary)
-                Spacer(minLength: 0)
-                Button {
-                    selectingRouteOriginInSearch = false
-                    addingWaypoint = true
-                    appRouter.present(.search)
-                } label: {
-                    Label("Dodaj przystanek", systemImage: "plus")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+            routePlanningEndpointRow(
+                identifier: "route-origin", dragLabel: "punkt startowy",
+                marker: RoutePlanningEndpointMarker(
+                    symbolName: routeOriginPoint?.isCurrentLocation == true ? "location.north.fill" : "mappin",
+                    isCurrentLocation: routeOriginPoint?.isCurrentLocation == true),
+                title: routeOriginPoint?.name ?? "Twoja lokalizacja",
+                accessibilityLabel: "Punkt startowy: \(routeOriginPoint?.name ?? "Twoja lokalizacja")",
+                action: { appRouter.present(.originPicker) }) {
+                    AstraIconButton("Zamień punkt startowy i cel", symbol: "arrow.up.arrow.down", size: 36,
+                                    action: swapRouteEndpoints)
+                        .disabled(navigationStore.state.destination == nil || routeOriginPoint == nil)
                 }
-                .buttonStyle(.plain)
-                .disabled(navigationStore.state.waypoints.count >= 8 || navigationStore.state.status != .routePreview)
-                .accessibilityLabel("Dodaj przystanek przed celem podróży")
-            }
-
-            HStack(spacing: 10) {
-                RoutePlanningEndpointMarker(
-                    symbolName: routeOriginPoint?.isCurrentLocation == true ? "location.north.fill" : "a.circle.fill",
-                    isCurrentLocation: routeOriginPoint?.isCurrentLocation == true)
-
-                Button { appRouter.present(.originPicker) } label: {
-                    Text(routeOriginPoint?.name ?? "Twoja lokalizacja")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Color.naviTextPrimary)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, minHeight: 47, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Punkt startowy: \(routeOriginPoint?.name ?? "Twoja lokalizacja")")
-
-                Button(action: swapRouteEndpoints) {
-                    Image(systemName: "arrow.up.arrow.down")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Color.naviTextSecondary.opacity(0.62))
-                        .frame(width: 36, height: 36)
-                        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .disabled(navigationStore.state.destination == nil || routeOriginPoint == nil)
-                .accessibilityLabel("Zamień punkt startowy i cel")
-
-                routeStopDragHandle(identifier: "route-origin", label: "punkt startowy")
-            }
-            .dropDestination(for: String.self) { draggedIDs, location in
-                guard let draggedID = draggedIDs.first else { return false }
-                return acceptRouteStopDrop(draggedID, targetID: "route-origin", insertAfterTarget: location.y >= 22)
-            } isTargeted: { isTargeted in
-                updateRouteStopDropTarget("route-origin", isTargeted: isTargeted)
-            }
-            .modifier(RouteStopDropTargetHighlight(isTargeted: routeStopDropTargetID == "route-origin"))
 
             routeWaypointRows(darkStyle: false)
             routeWaypointConnector(darkStyle: false)
 
-            HStack(spacing: 10) {
-                RoutePlanningEndpointMarker(symbolName: "flag.fill")
+            routePlanningEndpointRow(
+                identifier: "route-destination", dragLabel: "cel podróży",
+                marker: RoutePlanningEndpointMarker(symbolName: "flag.checkered", isDestination: true),
+                title: navigationStore.state.destination?.name ?? "Dokąd?",
+                accessibilityLabel: "Cel podróży: \(navigationStore.state.destination?.name ?? "Nie wybrano")",
+                action: presentSearch) { EmptyView() }
 
-                Button(action: presentSearch) {
-                    Text(navigationStore.state.destination?.name ?? "Dokąd?")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Color.naviTextPrimary)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, minHeight: 47, alignment: .leading)
-                        .contentShape(Rectangle())
+            AstraRowDivider(inset: 46).padding(.vertical, 6)
+            Button {
+                selectingRouteOriginInSearch = false
+                addingWaypoint = true
+                appRouter.present(.search)
+            } label: {
+                HStack(spacing: 12) {
+                    AstraIconTile(symbol: "plus", size: 34)
+                    Text("Dodaj przystanek")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Cel podróży: \(navigationStore.state.destination?.name ?? "Nie wybrano")")
-
-                routeStopDragHandle(identifier: "route-destination", label: "cel podróży")
+                .frame(minHeight: AstraGlass.target)
+                .contentShape(Rectangle())
             }
-            .dropDestination(for: String.self) { draggedIDs, location in
-                guard let draggedID = draggedIDs.first else { return false }
-                return acceptRouteStopDrop(draggedID, targetID: "route-destination", insertAfterTarget: location.y >= 22)
-            } isTargeted: { isTargeted in
-                updateRouteStopDropTarget("route-destination", isTargeted: isTargeted)
-            }
-            .modifier(RouteStopDropTargetHighlight(isTargeted: routeStopDropTargetID == "route-destination"))
+            .buttonStyle(.astraPress)
+            .disabled(navigationStore.state.waypoints.count >= 8 || navigationStore.state.status != .routePreview)
+            .accessibilityLabel("Dodaj przystanek przed celem podróży")
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .modifier(NavigationGlassSurface(radius: 19, interactive: true))
+        .astraPlate(radius: AstraGlass.Radius.card)
+    }
+
+    private func routePlanningEndpointRow(identifier: String, dragLabel: String, marker: RoutePlanningEndpointMarker,
+                                          title: String, accessibilityLabel: String,
+                                          action: @escaping () -> Void,
+                                          @ViewBuilder accessory: () -> some View) -> some View {
+        HStack(spacing: 12) {
+            marker
+
+            Button(action: action) {
+                Text(title)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Color.naviTextPrimary)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.astraPress)
+            .accessibilityLabel(accessibilityLabel)
+
+            accessory()
+            routeStopDragHandle(identifier: identifier, label: dragLabel)
+        }
+        .dropDestination(for: String.self) { draggedIDs, location in
+            guard let draggedID = draggedIDs.first else { return false }
+            return acceptRouteStopDrop(draggedID, targetID: identifier, insertAfterTarget: location.y >= 24)
+        } isTargeted: { isTargeted in
+            updateRouteStopDropTarget(identifier, isTargeted: isTargeted)
+        }
+        .modifier(RouteStopDropTargetHighlight(isTargeted: routeStopDropTargetID == identifier))
     }
 
     private var routePlanningExpandedHeader: some View {
         HStack(spacing: 12) {
-            if let url = routePlanningShareURL {
-                ShareLink(item: url) {
-                    routePlanningHeaderIcon("square.and.arrow.up", accessibilityLabel: "Udostępnij trasę")
-                }
-                .buttonStyle(.plain)
-            } else {
-                Button {} label: {
-                    routePlanningHeaderIcon("square.and.arrow.up", accessibilityLabel: "Udostępnianie trasy niedostępne")
-                }
-                .buttonStyle(.plain)
-                .disabled(true)
-                .opacity(0.5)
-            }
-
-            Spacer(minLength: 0)
-
-            VStack(spacing: 5) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text("Trasa")
-                    .font(.system(size: 18, weight: .semibold, design: .rounded))
+                    .font(.title2.weight(.bold))
                     .foregroundStyle(Color.naviTextPrimary)
-
-                if navigationStore.state.transportMode == .car {
-                    routePlanningAvoidTollsChip
+                    .accessibilityAddTraits(.isHeader)
+                if let destination = navigationStore.state.destination {
+                    Text(destination.name)
+                        .font(.subheadline)
+                        .foregroundStyle(Color.naviTextSecondary)
+                        .lineLimit(1)
                 }
             }
 
             Spacer(minLength: 0)
 
-            Button {
-                navigationStore.stop()
-            } label: {
-                routePlanningHeaderIcon("xmark", accessibilityLabel: "Zamknij planowanie trasy")
+            if navigationStore.state.transportMode == .car {
+                routePlanningAvoidTollsChip
             }
-            .buttonStyle(.plain)
-        }
-        .frame(maxWidth: .infinity, minHeight: 56)
-    }
 
-    private func routePlanningHeaderIcon(_ symbol: String, accessibilityLabel: String) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 18, weight: .semibold))
-            .foregroundStyle(Color.naviTextSecondary.opacity(0.92))
-            .frame(width: 44, height: 44)
-            .background(Color.primary.opacity(0.055), in: Circle())
-            .contentShape(Circle())
-            .accessibilityLabel(accessibilityLabel)
+            if let url = routePlanningShareURL {
+                ShareLink(item: url) { AstraIconLabel(symbol: "square.and.arrow.up") }
+                    .buttonStyle(.astraPress)
+                    .accessibilityLabel("Udostępnij trasę")
+            }
+
+            AstraIconButton("Zamknij planowanie trasy", symbol: "xmark") { navigationStore.stop() }
+        }
+        .padding(.horizontal, 4)
     }
 
     private var routePlanningAvoidTollsChip: some View {
@@ -463,14 +409,9 @@ extension ContentView {
             preferences.avoidTolls.toggle()
             Task { await navigationStore.updateRoutingPreferences(preferences) }
         } label: {
-            Text("Unikaj opłat")
-                .font(.system(size: 12, weight: .semibold, design: .rounded))
-                .foregroundStyle(isEnabled ? Color.white : Color.naviTextInactive)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                .background(isEnabled ? Color.accentColor : Color.naviTextInactive.opacity(0.14), in: Capsule())
+            AstraChip(title: "Unikaj opłat", selected: isEnabled)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.astraPress)
         .accessibilityLabel("Unikaj dróg płatnych")
         .accessibilityValue(isEnabled ? "Włączone" : "Wyłączone")
     }
@@ -479,33 +420,19 @@ extension ContentView {
         Button {
             routePreviewDetent = .medium
         } label: {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(navigationStore.state.destination?.name ?? "Podgląd trasy")
-                        .font(.system(size: 15, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Color.naviTextPrimary)
-                        .lineLimit(1)
-                    if navigationStore.state.status == .error {
-                        Text(navigationStore.state.errorMessage ?? "Nie udało się wyznaczyć trasy.")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Color.naviTextSecondary.opacity(0.78))
-                            .lineLimit(2)
-                    } else {
-                        Text("Start: \(routeOriginPoint?.name ?? "Twoja lokalizacja")")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Color.naviTextSecondary.opacity(0.66))
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.up")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.naviTextSecondary.opacity(0.55))
+            AstraRow(navigationStore.state.destination?.name ?? "Podgląd trasy",
+                     subtitle: navigationStore.state.status == .error
+                        ? navigationStore.state.errorMessage ?? "Nie udało się wyznaczyć trasy."
+                        : "Start: \(routeOriginPoint?.name ?? "Twoja lokalizacja")",
+                     symbol: navigationStore.state.status == .error ? "exclamationmark.triangle.fill" : "flag.checkered",
+                     tint: navigationStore.state.status == .error ? .astraWarning : .accentColor,
+                     filledIcon: true) {
+                AstraChevron(symbol: "chevron.up")
             }
-            .contentShape(Rectangle())
-            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .padding(.horizontal, 4)
+            .padding(.bottom, 6)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.astraPress)
         .accessibilityLabel(routePlanningPeekAccessibilityLabel)
         .accessibilityHint("Rozwiń panel, aby zobaczyć przystanki i alternatywne trasy")
     }
@@ -520,93 +447,6 @@ extension ContentView {
             return "Trasa do \(destination) jest przygotowywana"
         }
         return "Trasa do \(destination), \(time(route.previewTravelTime)), przyjazd \(routePlanningArrivalTime(route)), \(distance(route.distance))"
-    }
-
-    private var routePlanningEndpoints: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                RoutePlanningEndpointMarker(
-                    symbolName: routeOriginPoint?.isCurrentLocation == true ? "location.north.fill" : "a.circle.fill",
-                    isCurrentLocation: routeOriginPoint?.isCurrentLocation == true)
-                Button { appRouter.present(.originPicker) } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(routeOriginPoint?.name ?? "Twoja lokalizacja")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Color.naviTextPrimary)
-                            .lineLimit(1)
-                        Text("Punkt startowy")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Color.naviTextSecondary.opacity(0.56))
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 47, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Punkt startowy: \(routeOriginPoint?.name ?? "Twoja lokalizacja")")
-                routeStopDragHandle(identifier: "route-origin", label: "punkt startowy")
-                Button(action: swapRouteEndpoints) {
-                    Image(systemName: "arrow.up.arrow.down")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Color.naviTextSecondary.opacity(0.62))
-                        .frame(width: 44, height: 44)
-                }
-                .buttonStyle(.plain)
-                .disabled(navigationStore.state.destination == nil || routeOriginPoint == nil)
-                .accessibilityLabel("Zamień punkt startowy i cel")
-            }
-            .dropDestination(for: String.self) { draggedIDs, location in
-                guard let draggedID = draggedIDs.first else { return false }
-                return acceptRouteStopDrop(draggedID, targetID: "route-origin", insertAfterTarget: location.y >= 24)
-            } isTargeted: { isTargeted in
-                updateRouteStopDropTarget("route-origin", isTargeted: isTargeted)
-            }
-            .modifier(RouteStopDropTargetHighlight(isTargeted: routeStopDropTargetID == "route-origin"))
-
-            routeWaypointRows(darkStyle: false)
-            routeWaypointConnector(darkStyle: false)
-
-            HStack(spacing: 10) {
-                RoutePlanningEndpointMarker(symbolName: "flag.fill")
-                Button(action: presentSearch) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(navigationStore.state.destination?.name ?? "Dokąd?")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Color.naviTextPrimary)
-                            .lineLimit(1)
-                        Text(navigationStore.state.destination?.address ?? "Cel podróży")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Color.naviTextSecondary.opacity(0.56))
-                            .lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 47, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Cel podróży: \(navigationStore.state.destination?.name ?? "Nie wybrano")")
-                    Button(action: toggleDestinationFavorite) {
-                        Image(systemName: isDestinationFavorite ? "heart.fill" : "heart")
-                            .font(.system(size: 17, weight: .medium))
-                            .foregroundStyle(isDestinationFavorite ? Color.accentColor : Color.naviTextSecondary)
-                        .frame(width: 44, height: 44)
-                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(isDestinationFavorite ? "Usuń cel z ulubionych" : "Zapisz cel w ulubionych")
-                routeStopDragHandle(identifier: "route-destination", label: "cel podróży")
-            }
-            .dropDestination(for: String.self) { draggedIDs, location in
-                guard let draggedID = draggedIDs.first else { return false }
-                return acceptRouteStopDrop(draggedID, targetID: "route-destination", insertAfterTarget: location.y >= 24)
-            } isTargeted: { isTargeted in
-                updateRouteStopDropTarget("route-destination", isTargeted: isTargeted)
-            }
-            .modifier(RouteStopDropTargetHighlight(isTargeted: routeStopDropTargetID == "route-destination"))
-
-            routeWaypointAddButton()
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .modifier(NavigationGlassSurface(radius: 23, interactive: true))
     }
 
     private var routePlanningTransportSelector: some View {
@@ -691,7 +531,10 @@ extension ContentView {
         let routes = routePlanningOptions.sorted { $0.previewTravelTime(at: now) < $1.previewTravelTime(at: now) }
         let fastestRouteID = routes.first?.id
         if !routes.isEmpty {
-            VStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
+                AstraSectionHeader(navigationStore.state.transportMode == .transit ? "Połączenia" : "Warianty trasy")
+                    .padding(.horizontal, 4)
+                    .padding(.top, 6)
                 ForEach(Array(routes.enumerated()), id: \.element.id) { item in
                     routePlanningExpandedRouteCard(
                         item.element,
@@ -721,7 +564,7 @@ extension ContentView {
                 routePlanningJourneyOverview(journey, darkStyle: false, compact: true)
             }
         } startAction: {
-            routePlanningStartAction(compact: true, expandedCard: true) {
+            routePlanningStartAction {
                 startRoutePlanningOption(route)
             }
         }
@@ -770,7 +613,7 @@ extension ContentView {
 #endif
             .accessibilityAddTraits(isSelected ? .isSelected : [])
 
-            routePlanningStartAction(compact: true, expandedCard: true) {
+            routePlanningStartAction {
                 startRoutePlanningOption(route)
             }
         }
@@ -799,24 +642,20 @@ extension ContentView {
     private func routePlanningDetails(for route: NavigationRoute, showsManeuvers: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             RouteInformationView(route: route).id(route.id)
+                .astraCard()
             if showsManeuvers, !route.maneuvers.isEmpty {
-                VStack(alignment: .leading, spacing: 9) {
-                    Text("Przebieg trasy")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Color.naviTextPrimary)
+                VStack(alignment: .leading, spacing: 14) {
+                    AstraSectionHeader("Przebieg trasy")
                     ForEach(Array(route.maneuvers)) { maneuver in
-                        HStack(alignment: .top, spacing: 9) {
-                            ManeuverIcon(type: maneuver.type, fallbackSymbol: maneuver.iconName, size: 18, roundabout: maneuver.roundabout)
-                                .foregroundStyle(Color.accentColor)
-                                .frame(width: 20)
-                            VStack(alignment: .leading, spacing: 1) {
+                        HStack(alignment: .top, spacing: 13) {
+                            ManeuverLens(maneuver: maneuver, size: 36, filled: false)
+                            VStack(alignment: .leading, spacing: 2) {
                                 Text(maneuver.displayInstruction)
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(Color.naviTextSecondary.opacity(0.88))
+                                    .font(.subheadline.weight(.semibold))
                                 if let street = maneuver.streetLine {
                                     Text(street)
-                                        .font(.system(size: 10, weight: .medium))
-                                        .foregroundStyle(Color.naviTextSecondary.opacity(0.55))
+                                        .font(.footnote)
+                                        .foregroundStyle(Color.naviTextSecondary)
                                 }
                                 ManeuverInformationView(maneuver: maneuver)
                             }
@@ -824,260 +663,212 @@ extension ContentView {
                         }
                     }
                 }
+                .astraCard()
             }
 
             waypointDetails
 
             if navigationStore.state.transportMode == .car {
-                VStack(alignment: .leading, spacing: 7) {
-                    Text("Opcje jazdy")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Color.naviTextPrimary)
-                    routePreferenceToggle("Unikaj autostrad", keyPath: \.avoidHighways)
-                    routePreferenceToggle("Unikaj dróg płatnych", keyPath: \.avoidTolls)
-                    routePreferenceToggle("Unikaj promów", keyPath: \.avoidFerries)
-                    routePreferenceToggle("Unikaj dróg gruntowych", keyPath: \.avoidUnpaved)
-                    Text("Unikanie autostrad, opłat i promów jest preferencją. Trasa może je zawierać, gdy są potrzebne do dojazdu.")
-                        .font(.caption).foregroundStyle(Color.naviTextSecondary)
-                }
-                .tint(Color.accentColor)
+                routePlanningDrivingOptions
+                routeTrafficSection
             }
 
             if !route.chargingStops.isEmpty {
-                VStack(alignment: .leading, spacing: 7) {
-                    Text("Ładowanie po drodze")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Color.naviTextPrimary)
-                    Text("Szacowany czas postojów: \(Int((route.chargingDuration / 60).rounded())) min")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color.naviTextSecondary.opacity(0.62))
-                    Text("Czas ładowania jest szacunkiem z rezerwą na spadek mocy i podłączenie. Pogoda, zużycie energii i kolejki mogą wydłużyć podróż.")
-                        .font(.caption).foregroundStyle(Color.naviTextSecondary)
-                    ForEach(route.chargingStops) { stop in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(stop.destination.name)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Color.naviTextPrimary)
-                            Text("\(stop.connectorTypes.joined(separator: ", ")) · do \(Int(stop.maximumPowerKW.rounded())) kW · postój \(Int((stop.estimatedChargingTime / 60).rounded())) min")
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(Color.naviTextSecondary.opacity(0.62))
-                            Text(stop.availabilityKnown ? "Status: działająca według OpenStreetMap" : "Dostępność ładowarki nieznana")
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(Color.naviTextSecondary.opacity(0.52))
-                            Text(stop.publicAccess == true ? "Dostęp publiczny według OpenStreetMap" : "Dostęp publiczny niepotwierdzony")
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(Color.naviTextSecondary.opacity(0.52))
-                        }
-                        .padding(.top, 3)
-                    }
-                }
+                AnyView(routePlanningChargingStops(route))
             }
 
             if let journey = route.journey {
                 routePlanningJourneyDetails(journey, darkStyle: false)
-            }
-
-            if navigationStore.state.transportMode == .car {
-#if os(iOS)
-                routeTrafficDelaySummary
-#endif
-                Button { appRouter.present(.trafficDetails) } label: {
-                    Label("Szczegóły ruchu", systemImage: "car.side")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
-                        .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
-                }
-                .buttonStyle(.plain)
+                    .astraCard()
             }
         }
-        .padding(14)
-        .modifier(NavigationGlassSurface(radius: 21))
+    }
+
+    private var routePlanningDrivingOptions: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            AstraSectionHeader("Opcje jazdy")
+            routePreferenceToggle("Unikaj autostrad", keyPath: \.avoidHighways)
+            AstraRowDivider(inset: 0)
+            routePreferenceToggle("Unikaj dróg płatnych", keyPath: \.avoidTolls)
+            AstraRowDivider(inset: 0)
+            routePreferenceToggle("Unikaj promów", keyPath: \.avoidFerries)
+            AstraRowDivider(inset: 0)
+            routePreferenceToggle("Unikaj dróg gruntowych", keyPath: \.avoidUnpaved)
+            Text("Unikanie autostrad, opłat i promów jest preferencją. Trasa może je zawierać, gdy są potrzebne do dojazdu.")
+                .font(.footnote).foregroundStyle(Color.naviTextSecondary)
+        }
+        .astraCard()
+    }
+
+    private var routeTrafficSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+#if os(iOS)
+            routeTrafficDelaySummary
+#endif
+            Button { appRouter.present(.trafficDetails) } label: {
+                AstraRow("Szczegóły ruchu", symbol: "car.2.fill", tint: .astraWarning)
+                    .astraCard(padding: 14)
+            }
+            .buttonStyle(.astraPress)
+        }
+    }
+
+    private func routePlanningChargingStops(_ route: NavigationRoute) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            AstraSectionHeader("Ładowanie po drodze",
+                               subtitle: "Szacowany czas postojów: \(Int((route.chargingDuration / 60).rounded())) min",
+                               symbol: "bolt.car.fill")
+            ForEach(route.chargingStops) { stop in
+                HStack(alignment: .top, spacing: 13) {
+                    AstraIconTile(symbol: "bolt.fill", tint: .astraSuccess, filled: true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(stop.destination.name).font(.body.weight(.semibold))
+                        Text("\(stop.connectorTypes.joined(separator: ", ")) · do \(Int(stop.maximumPowerKW.rounded())) kW · postój \(Int((stop.estimatedChargingTime / 60).rounded())) min")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.naviTextSecondary)
+                        Text(stop.availabilityKnown ? "Status: działająca według OpenStreetMap" : "Dostępność ładowarki nieznana")
+                            .font(.footnote)
+                            .foregroundStyle(Color.naviTextSecondary)
+                        Text(stop.publicAccess == true ? "Dostęp publiczny według OpenStreetMap" : "Dostęp publiczny niepotwierdzony")
+                            .font(.footnote)
+                            .foregroundStyle(Color.naviTextSecondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            Text("Czas ładowania jest szacunkiem z rezerwą na spadek mocy i podłączenie. Pogoda, zużycie energii i kolejki mogą wydłużyć podróż.")
+                .font(.footnote).foregroundStyle(Color.naviTextSecondary)
+        }
+        .astraCard()
     }
 
     func routePlanningJourneyOverview(_ journey: Journey,
                                       darkStyle: Bool,
                                       compact: Bool = false) -> some View {
         let rides = journey.legs.filter { $0.mode != "WALK" }
-        let primary = Color.naviTextPrimary
-        let secondary = Color.naviTextSecondary
-        let walkingColor = Color(naviHex: colorScheme == .dark
-            ? NaviAstraColorPalette.walkingRouteNight : NaviAstraColorPalette.walkingRouteDay)
         let realtime = routePlanningRealtimeSummary(for: journey)
-        return VStack(alignment: .leading, spacing: compact ? 3 : 5) {
-            HStack(spacing: 5) {
-                Image(systemName: rides.first.map { routePlanningTransitSymbol(for: $0) } ?? "figure.walk")
-                    .font(.system(size: compact ? 9 : 11, weight: .semibold))
-                    .foregroundStyle(rides.first.map {
-                        mapTransitColor($0.lineColorHex ?? NaviAstraColorPalette.transitFallback)
-                    } ?? walkingColor)
-                Text(rides.isEmpty ? "Dojście pieszo" : rides.map { $0.line ?? $0.mode }.joined(separator: " → "))
-                    .font(.system(size: compact ? 10 : 11, weight: .semibold, design: .rounded))
-                    .foregroundStyle(primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                Spacer(minLength: 2)
-                Label(realtime.title, systemImage: realtime.symbol)
-                    .font(.system(size: compact ? 8 : 9, weight: .semibold))
-                    .foregroundStyle(realtime.color)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+        return VStack(alignment: .leading, spacing: 8) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    if rides.isEmpty {
+                        AstraBadge(title: "Dojście pieszo", symbol: "figure.walk")
+                    }
+                    ForEach(Array(rides.enumerated()), id: \.element.id) { index, leg in
+                        if index > 0 {
+                            Image(systemName: "chevron.compact.right").foregroundStyle(Color.naviTextSecondary)
+                        }
+                        AstraLineBadge(line: leg.line ?? "Kurs",
+                                       color: mapTransitColor(leg.lineColorHex ?? NaviAstraColorPalette.transitFallback),
+                                       symbol: routePlanningTransitSymbol(for: leg))
+                    }
+                }
             }
-            HStack(spacing: 4) {
-                Text("Wsiadasz \(rides.first.map { PolishRegionalFormat.time($0.departure) } ?? PolishRegionalFormat.time(journey.departure))")
-                Text("·")
-                Text("Przyjazd \(PolishRegionalFormat.time(journey.arrival))")
-            }
-            .font(.system(size: compact ? 9 : 10, weight: .medium, design: .rounded).monospacedDigit())
-            .foregroundStyle(secondary)
-            HStack(spacing: 10) {
-                Label("Pieszo \(transitMetricTime(journey.walkingDuration))", systemImage: "figure.walk")
-                Label("\(journey.transferCount) \(transferCaption(journey.transferCount))", systemImage: "arrow.triangle.swap")
-            }
-            .font(.system(size: compact ? 9 : 10, weight: .medium))
-            .foregroundStyle(secondary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+
+            Text("Wsiadasz \(PolishRegionalFormat.time(rides.first?.departure ?? journey.departure)) · przyjazd \(PolishRegionalFormat.time(journey.arrival))")
+                .font(.subheadline.weight(.medium).monospacedDigit())
+                .foregroundStyle(Color.naviTextPrimary)
+            Text("Pieszo \(transitMetricTime(journey.walkingDuration)) · \(journey.transferCount) \(transferCaption(journey.transferCount))")
+                .font(.footnote)
+                .foregroundStyle(Color.naviTextSecondary)
             if let firstRide = rides.first {
                 Label("Wsiadanie: \(firstRide.from)", systemImage: "mappin.and.ellipse")
-                    .font(.system(size: compact ? 9 : 10, weight: .medium))
-                    .foregroundStyle(secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .font(.footnote)
+                    .foregroundStyle(Color.naviTextSecondary)
             }
+            AstraBadge(title: realtime.title, symbol: realtime.symbol, tint: realtime.color)
         }
         .accessibilityElement(children: .combine)
     }
 
     func routePlanningJourneyDetails(_ journey: Journey, darkStyle: Bool) -> some View {
-        let primary = Color.naviTextPrimary
-        let secondary = Color.naviTextSecondary
-        return VStack(alignment: .leading, spacing: 9) {
-            Text("Połączenie")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(primary)
+        VStack(alignment: .leading, spacing: 14) {
+            AstraSectionHeader("Połączenie", subtitle: transitRealtimeStatus(for: journey), symbol: "tram.fill")
             routePlanningJourneyOverview(journey, darkStyle: darkStyle)
-            Text("Oczekiwanie \(transitMetricTime(journey.waitingDuration))")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(secondary)
-            Text(transitRealtimeStatus(for: journey))
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(secondary)
-            if !journey.alerts.isEmpty {
-                ForEach(Array(journey.alerts.enumerated()), id: \.offset) { _, alert in
-                    Label(alert, systemImage: "exclamationmark.triangle.fill")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(Color(naviHex: NaviAstraColorPalette.warning))
-                }
-            } else if !journey.alertsFeedAvailable {
-                Text("Komunikaty na trasie niedostępne")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(secondary)
-            } else {
-                Text("Brak aktywnych komunikatów dla tej trasy")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(secondary)
+
+            ForEach(Array(journey.alerts.enumerated()), id: \.offset) { _, alert in
+                AstraNotice(alert, symbol: "exclamationmark.triangle.fill", tint: .astraWarning)
             }
-            if let attribution = journey.railwayScheduleAttribution {
-                Text(attribution)
-                    .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(secondary)
-            }
-            if journey.scheduleIsCached {
-                Text("Rozkład pobrany z pamięci urządzenia")
-                    .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(secondary)
-            }
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(journey.legs.enumerated()), id: \.element.id) { index, leg in
-                    routePlanningJourneyLeg(leg, in: journey, darkStyle: darkStyle)
-                    if index < journey.legs.count - 1 {
-                        Rectangle()
-                            .fill(darkStyle ? Color.white.opacity(0.16) : Color.primary.opacity(0.12))
-                            .frame(width: 2, height: 12)
-                            .padding(.leading, 12)
-                    }
+
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(journey.legs) { leg in
+                    routePlanningJourneyLeg(leg, in: journey)
                 }
             }
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Oczekiwanie \(transitMetricTime(journey.waitingDuration))")
+                if journey.alerts.isEmpty {
+                    Text(journey.alertsFeedAvailable
+                         ? "Brak aktywnych komunikatów dla tej trasy" : "Komunikaty na trasie niedostępne")
+                }
+                if let attribution = journey.railwayScheduleAttribution {
+                    Text(attribution)
+                }
+                if journey.scheduleIsCached {
+                    Text("Rozkład pobrany z pamięci urządzenia")
+                }
+            }
+            .font(.footnote)
+            .foregroundStyle(Color.naviTextSecondary)
         }
     }
 
-    @ViewBuilder
-    private func routePlanningJourneyLeg(_ leg: JourneyLeg,
-                                        in journey: Journey,
-                                        darkStyle: Bool) -> some View {
+    private func routePlanningJourneyLeg(_ leg: JourneyLeg, in journey: Journey) -> some View {
         let isWalking = leg.mode == "WALK"
-        let primary = Color.naviTextPrimary
-        let secondary = Color.naviTextSecondary
-        let walkingColor = Color(naviHex: colorScheme == .dark
-            ? NaviAstraColorPalette.walkingRouteNight : NaviAstraColorPalette.walkingRouteDay)
-        HStack(alignment: .top, spacing: 9) {
-            Image(systemName: isWalking ? "figure.walk" : routePlanningTransitSymbol(for: leg))
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(isWalking ? walkingColor : .white)
-                .frame(width: 26, height: 26)
-                .background(isWalking ? walkingColor.opacity(0.15) : mapTransitColor(leg.lineColorHex ?? NaviAstraColorPalette.transitFallback),
-                            in: Circle())
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 4) {
+        let color = isWalking
+            ? Color(naviHex: colorScheme == .dark
+                ? NaviAstraColorPalette.walkingRouteNight : NaviAstraColorPalette.walkingRouteDay)
+            : mapTransitColor(leg.lineColorHex ?? NaviAstraColorPalette.transitFallback)
+        return HStack(alignment: .top, spacing: 13) {
+            AstraIconTile(symbol: isWalking ? "figure.walk" : routePlanningTransitSymbol(for: leg),
+                          tint: color, filled: !isWalking)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) {
                     if !isWalking, let line = leg.line {
-                        Text(line)
-                            .font(.system(size: 10, weight: .bold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(mapTransitColor(leg.lineColorHex ?? NaviAstraColorPalette.transitFallback), in: Capsule())
+                        AstraLineBadge(line: line, color: color)
                     } else {
                         Text(isWalking ? (leg.isTransfer ? "Przesiadka pieszo" : "Dojście pieszo") : "Transport publiczny")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(primary)
+                            .font(.subheadline.weight(.semibold))
                     }
                     Spacer(minLength: 4)
                     Text("\(PolishRegionalFormat.time(leg.departure))–\(PolishRegionalFormat.time(leg.arrival))")
-                        .font(.system(size: 9, weight: .medium, design: .rounded).monospacedDigit())
-                        .foregroundStyle(secondary)
+                        .font(.footnote.weight(.medium).monospacedDigit())
+                        .foregroundStyle(Color.naviTextSecondary)
                         .lineLimit(1)
                 }
                 Text("\(leg.from) → \(leg.to)")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(primary)
+                    .font(.subheadline)
+                    .foregroundStyle(Color.naviTextPrimary)
                     .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 7) {
-                    if isWalking {
-                        Text(transitMetricTime(leg.arrival.timeIntervalSince(leg.departure)))
-                            .foregroundStyle(secondary)
-                        if leg.walkingTimeIsApproximate {
-                            Text("Czas dojścia szacunkowy")
-                                .foregroundStyle(secondary)
-                        } else if !leg.hasResolvedWalkingGeometry {
-                            Text("Przebieg dojścia orientacyjny")
-                                .foregroundStyle(secondary)
-                        }
-                    } else {
-                        if leg.transitStops.count > 1 {
-                            Text("\(leg.transitStops.count) przyst.")
-                                .foregroundStyle(secondary)
-                        }
-                        if let delay = displayedTransitDelay(for: leg), abs(delay) >= 30 {
-                            Text(delayLabel(TimeInterval(delay)))
-                                .foregroundStyle(transitDelayColor(delay))
-                            Text(transitTimeSourceLabel(for: leg, in: journey))
-                                .foregroundStyle(secondary)
-                        } else if leg.realTime || hasLiveTransitUpdate(for: leg) {
-                            Text(transitTimeSourceLabel(for: leg, in: journey))
-                                .foregroundStyle(secondary)
-                        } else {
-                            Text("wg rozkładu")
-                                .foregroundStyle(secondary)
-                        }
-                    }
-                }
-                .font(.system(size: 9, weight: .medium))
+                Text(routePlanningLegStatus(leg, in: journey))
+                    .font(.footnote)
+                    .foregroundStyle(displayedTransitDelay(for: leg).flatMap { abs($0) >= 30 ? transitDelayColor($0) : nil }
+                                     ?? Color.naviTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(9)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(darkStyle ? Color.white.opacity(0.055) : Color.primary.opacity(0.035),
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func routePlanningLegStatus(_ leg: JourneyLeg, in journey: Journey) -> String {
+        if leg.mode == "WALK" {
+            let duration = transitMetricTime(leg.arrival.timeIntervalSince(leg.departure))
+            if leg.walkingTimeIsApproximate { return "\(duration) · czas dojścia szacunkowy" }
+            return leg.hasResolvedWalkingGeometry ? duration : "\(duration) · przebieg dojścia orientacyjny"
+        }
+        var parts: [String] = []
+        if leg.transitStops.count > 1 { parts.append("\(leg.transitStops.count) przyst.") }
+        if let delay = displayedTransitDelay(for: leg), abs(delay) >= 30 {
+            parts += [delayLabel(TimeInterval(delay)), transitTimeSourceLabel(for: leg, in: journey)]
+        } else if leg.realTime || hasLiveTransitUpdate(for: leg) {
+            parts.append(transitTimeSourceLabel(for: leg, in: journey))
+        } else {
+            parts.append("wg rozkładu")
+        }
+        return parts.joined(separator: " · ")
     }
 
     private func routePlanningTransitSymbol(for leg: JourneyLeg) -> String {
@@ -1090,10 +881,10 @@ extension ContentView {
 
     private func routePlanningRealtimeSummary(for journey: Journey) -> (title: String, symbol: String, color: Color) {
         switch journey.realtimeFreshness {
-        case .live: ("Na żywo", "dot.radiowaves.left.and.right", Color(naviHex: NaviAstraColorPalette.success))
-        case .degraded: ("Realtime opóźnione", "clock.badge.exclamationmark", Color(naviHex: NaviAstraColorPalette.warning))
-        case .stale: ("Realtime nieświeże", "clock", Color.naviTextSecondary)
-        case .unavailable: ("Tylko rozkład", "clock", Color(naviHex: NaviAstraColorPalette.info))
+        case .live: ("Na żywo", "dot.radiowaves.left.and.right", .astraSuccess)
+        case .degraded: ("Dane opóźnione", "clock.badge.exclamationmark", .astraWarning)
+        case .stale: ("Dane nieaktualne", "clock", .naviTextSecondary)
+        case .unavailable: ("Tylko rozkład", "clock", .astraInfo)
         }
     }
 
@@ -1110,82 +901,44 @@ extension ContentView {
     @ViewBuilder
     private var routePlanningUnavailable: some View {
         if navigationStore.state.status == .error {
-            Text(navigationStore.state.errorMessage ?? "Nie udało się wyznaczyć trasy.")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Color.naviTextSecondary.opacity(0.75))
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .modifier(NavigationGlassSurface(radius: 19))
+            AstraNotice("Nie udało się wyznaczyć trasy", message: navigationStore.state.errorMessage,
+                        symbol: "exclamationmark.triangle.fill", tint: .astraWarning)
         }
     }
 
-    private func routePlanningFooter(bottomInset: CGFloat, compact: Bool, medium: Bool,
+    private func routePlanningFooter(bottomInset: CGFloat, compact: Bool,
                                     showsSecondaryActions: Bool) -> some View {
-        VStack(spacing: 7) {
+        VStack(spacing: 10) {
             if navigationStore.state.status == .routePreview,
                let route = navigationStore.state.route {
-                routePlanningSelectedRouteCard(route, compact: compact, medium: medium)
+                routePlanningSelectedRouteCard(route, compact: compact)
             } else if navigationStore.state.status == .error {
-                Button {
+                AstraActionButton("Spróbuj ponownie", symbol: "arrow.clockwise") {
                     Task { await navigationStore.planRoute() }
-                } label: {
-                    Label(compact ? "Ponów" : "Spróbuj ponownie", systemImage: "arrow.clockwise")
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
-                .buttonStyle(.plain)
             } else if navigationStore.state.status == .routeCalculating {
-                HStack(spacing: 9) {
-                    ProgressView()
-                    Text(navigationStore.state.transportMode == .transit ? "Szukam połączeń…" : "Wyznaczanie trasy…")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Color.naviTextSecondary.opacity(0.78))
-                    Spacer(minLength: 0)
-                }
-                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                AstraLoadingRow(title: navigationStore.state.transportMode == .transit
+                                ? "Szukam połączeń…" : "Wyznaczanie trasy…")
             }
 
-            if showsSecondaryActions {
-                routePlanningSecondaryActions(compact: compact)
-            } else {
+            HStack(spacing: 10) {
                 routePlanningCancelAction
+                if showsSecondaryActions, let url = routePlanningShareURL {
+                    ShareLink(item: url) {
+                        Label("Udostępnij", systemImage: "square.and.arrow.up")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .frame(maxWidth: .infinity, minHeight: AstraGlass.target)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.astraPress)
+                    .accessibilityLabel("Udostępnij trasę")
+                }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.top, compact ? 0 : 8)
-        .padding(.bottom, compact ? 8 : max(12, min(22, bottomInset * 0.55)))
-        .background(.regularMaterial)
-    }
-
-    private func routePlanningSecondaryActions(compact: Bool) -> some View {
-        HStack(spacing: 10) {
-            routePlanningCancelAction
-
-            if let url = routePlanningShareURL {
-                ShareLink(item: url) {
-                    Label("Udostępnij", systemImage: "square.and.arrow.up")
-                        .font(compact ? .system(size: 13, weight: .medium) : .subheadline.weight(.medium))
-                        .frame(maxWidth: .infinity, minHeight: compact ? 38 : 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.naviTextSecondary.opacity(0.7))
-                .accessibilityLabel("Udostępnij trasę")
-            } else {
-                Button {} label: {
-                    Label("Udostępnij", systemImage: "square.and.arrow.up")
-                        .font(compact ? .system(size: 13, weight: .medium) : .subheadline.weight(.medium))
-                        .frame(maxWidth: .infinity, minHeight: compact ? 38 : 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.naviTextSecondary.opacity(0.42))
-                .disabled(true)
-                .accessibilityLabel("Udostępnianie trasy niedostępne")
-            }
-        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, compact ? 6 : max(12, bottomInset))
     }
 
     private var routePlanningCancelAction: some View {
@@ -1194,82 +947,66 @@ extension ContentView {
         } label: {
             Label("Anuluj trasę", systemImage: "xmark")
                 .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(Color.astraDanger)
+                .frame(maxWidth: .infinity, minHeight: AstraGlass.target)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(Color(naviHex: NaviAstraColorPalette.danger))
+        .buttonStyle(.astraPress)
         .accessibilityLabel("Anuluj trasę")
     }
 
-    private func routePlanningSelectedRouteCard(_ route: NavigationRoute, compact: Bool,
-                                                medium: Bool) -> some View {
+    private func routePlanningSelectedRouteCard(_ route: NavigationRoute, compact: Bool) -> some View {
         let routes = routePlanningCarouselRoutes
         let selectedIndex = routes.firstIndex(where: { $0.id == route.id }) ?? 0
 #if os(iOS)
         let description = routeVariantDescription(route)
 #endif
 
-        return HStack(spacing: medium ? 14 : (compact ? 12 : 16)) {
-            VStack(alignment: .leading, spacing: medium ? 5 : (compact ? 3 : 7)) {
+        return HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
 #if os(iOS)
-                routeVariantCaption(description, compact: compact || medium)
+                routeVariantCaption(description, compact: compact)
 #endif
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(time(route.previewTravelTime))
-                        .font(.system(size: medium ? 26 : (compact ? 23 : 34), weight: .bold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(Color.naviTextPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Spacer(minLength: 0)
-                    if routes.count > 1 {
-                        Text("\(selectedIndex + 1) / \(routes.count)")
-                            .font((medium ? Font.headline : (compact ? Font.caption : Font.subheadline))
-                                .weight(.semibold).monospacedDigit())
-                            .foregroundStyle(Color.naviTextSecondary.opacity(0.62))
-                    }
-                }
+                Text(time(route.previewTravelTime))
+                    .font(.system(compact ? .title : .largeTitle, design: .rounded, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.naviTextPrimary)
+                    .contentTransition(.numericText())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
 
                 Text("U celu \(routePlanningArrivalTime(route)) · \(distance(route.distance))")
-                    .font(.system(size: medium ? 14 : (compact ? 11 : 14), weight: .medium, design: .rounded).monospacedDigit())
-                    .foregroundStyle(Color.naviTextSecondary.opacity(0.7))
+                    .font(.subheadline.weight(.medium).monospacedDigit())
+                    .foregroundStyle(Color.naviTextSecondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
 
                 routeEnergyCostCaption(route)
 
                 if !compact, let traffic = routePlanningTrafficSummary(for: route) {
-                    Label(traffic.title, systemImage: traffic.symbol)
-                        .font(.system(size: medium ? 11 : 12, weight: .semibold))
-                        .foregroundStyle(traffic.color)
-                        .lineLimit(1)
+                    AstraBadge(title: traffic.title, symbol: traffic.symbol, tint: traffic.color)
                 }
 
                 if routes.count > 1 {
-                    HStack(spacing: 6) {
-                        HStack(spacing: 4) {
-                            ForEach(routes.indices, id: \.self) { index in
-                                Capsule()
-                                    .fill(index == selectedIndex ? Color.accentColor : Color.primary.opacity(0.2))
-                                    .frame(width: index == selectedIndex ? 13 : 5, height: 5)
-                            }
+                    HStack(spacing: 5) {
+                        ForEach(routes.indices, id: \.self) { index in
+                            Capsule()
+                                .fill(index == selectedIndex ? Color.accentColor : Color.primary.opacity(0.2))
+                                .frame(width: index == selectedIndex ? 18 : 6, height: 6)
                         }
-                        .accessibilityHidden(true)
-                        Text("Przesuń, aby zmienić trasę")
-                            .font(.system(size: compact && !medium ? 10 : 12, weight: .medium))
-                            .foregroundStyle(Color.naviTextSecondary.opacity(0.55))
-                            .lineLimit(1)
                     }
+                    .padding(.top, 6)
+                    .accessibilityHidden(true)
                 }
             }
 
             Spacer(minLength: 0)
-            routePlanningStartAction(compact: true, emphasized: medium || !compact, medium: medium)
+            routePlanningStartAction()
         }
-        .padding(medium ? 10 : (compact ? 9 : 16))
-        .frame(maxWidth: .infinity, minHeight: medium ? 92 : (compact ? 70 : 208), alignment: .leading)
-        .modifier(NavigationStableSurface(radius: 20))
-        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .astraPlate(radius: AstraGlass.Radius.card, tint: .accentColor)
+        .contentShape(RoundedRectangle(cornerRadius: AstraGlass.Radius.card, style: .continuous))
         .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { value in
             guard routes.count > 1, abs(value.translation.width) > abs(value.translation.height) * 1.25,
                   abs(value.translation.width) >= 36 else { return }
@@ -1303,9 +1040,8 @@ extension ContentView {
         }
     }
 
-    private func routePlanningStartAction(compact: Bool = false, emphasized: Bool = false,
-                                          medium: Bool = false, expandedCard: Bool = false,
-                                          action: (() -> Void)? = nil) -> some View {
+    /// Główna akcja planowania: duża soczewka „Start”.
+    private func routePlanningStartAction(action: (() -> Void)? = nil) -> some View {
         let canStart = navigationStore.state.status == .routePreview && navigationStore.state.route != nil
         return Button {
             if let action {
@@ -1316,46 +1052,43 @@ extension ContentView {
                 navigationStore.begin()
             }
         } label: {
-            VStack(spacing: compact && !emphasized && !expandedCard ? 4 : 9) {
-                Image(systemName: isRouteOriginAwayFromUser ? "location.magnifyingglass" : "location.fill")
-                    .font(.system(size: compact ? (medium || expandedCard ? 22 : (emphasized ? 26 : 18)) : 17, weight: .bold))
-                Text(compact ? "Start" : (isRouteOriginAwayFromUser ? "Nawiguj do startu" : "Rozpocznij nawigację"))
-                    .font(.system(size: compact ? (medium ? 17 : (expandedCard ? 16 : (emphasized ? 20 : 13))) : 15, weight: .bold, design: .rounded))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+            VStack(spacing: 4) {
+                Image(systemName: isRouteOriginAwayFromUser ? "location.magnifyingglass" : "location.north.fill")
+                    .font(.title2.weight(.bold))
+                Text("Start").font(.headline)
             }
-            .foregroundStyle(.white)
-            .frame(maxWidth: compact ? nil : .infinity,
-                   minHeight: compact ? (medium ? 64 : (expandedCard ? 92 : (emphasized ? 130 : 58))) : 56)
-            .frame(width: compact ? (medium ? 72 : (expandedCard ? 92 : (emphasized ? 112 : 72))) : nil)
-            .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .foregroundStyle(Color.astraOnAccent)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(width: 84, height: 84)
+            .background(Color.accentColor.gradient, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(
+                    LinearGradient(colors: [.white.opacity(0.65), .white.opacity(0.05), .white.opacity(0.25)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
             }
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .shadow(color: Color.accentColor.opacity(0.3), radius: 12, y: 5)
+            .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.astraPress)
         .disabled(!canStart)
-        .opacity(canStart ? 1 : 0.55)
         .accessibilityLabel(isRouteOriginAwayFromUser ? "Nawiguj do punktu startowego" : "Rozpocznij nawigację")
     }
 
 }
 
 struct RouteStopDropTargetHighlight: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let isTargeted: Bool
 
     func body(content: Content) -> some View {
         content
             .background {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(isTargeted ? Color.accentColor.opacity(0.14) : Color.clear)
+                RoundedRectangle(cornerRadius: AstraGlass.Radius.small, style: .continuous)
+                    .fill(Color.accentColor.opacity(isTargeted ? 0.18 : 0))
+                    .strokeBorder(Color.accentColor.opacity(isTargeted ? 0.85 : 0), lineWidth: 1.5)
+                    .padding(.horizontal, -6)
             }
-            .overlay {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(isTargeted ? Color.accentColor.opacity(0.8) : Color.clear, lineWidth: 1.5)
-            }
-            .animation(.easeOut(duration: 0.16), value: isTargeted)
+            .animation(reduceMotion ? nil : AstraGlass.snappy, value: isTargeted)
     }
 }

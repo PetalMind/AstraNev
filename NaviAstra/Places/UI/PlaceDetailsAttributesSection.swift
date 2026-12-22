@@ -44,7 +44,7 @@ struct PlaceDetailsAttributesSection: View {
                         PlaceParkingInformationSection(parking: parking, details: details, showHours: $showHours)
                     }
                     if let driveThrough = details.driveThrough {
-                        Label(driveThrough.lowercased() == "yes" ? "Drive-through" : "Drive-through: \(driveThrough)",
+                        Label(driveThrough.lowercased() == "yes" ? "Obsługa bez wysiadania z auta" : "Obsługa z auta: \(driveThrough.lowercased() == "no" ? "nie" : "niepotwierdzona")",
                               systemImage: "car.side")
                             .font(.subheadline)
                     }
@@ -69,15 +69,14 @@ struct PlaceDetailsAttributesSection: View {
     @ViewBuilder
     private func detailGroup<Content: View>(_ title: String,
                                             @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.naviTextSecondary)
+                .font(.headline)
+                .foregroundStyle(Color.naviTextPrimary)
+                .accessibilityAddTraits(.isHeader)
             content()
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 16))
+        .astraCard(radius: AstraGlass.Radius.tile)
     }
 
     private func wheelchairTitle(_ value: String) -> String {
@@ -85,7 +84,7 @@ struct PlaceDetailsAttributesSection: View {
         case "yes", "designated": "Dostęp dla wózków"
         case "limited": "Ograniczony dostęp dla wózków"
         case "no": "Brak dostępu dla wózków"
-        default: "Dostępność: \(value)"
+        default: "Dostępność dla wózków niepotwierdzona"
         }
     }
 }
@@ -115,13 +114,13 @@ struct PlaceDetailsCompactAttributesSection: View {
             if !isLoading, details.openingHours?.isEmpty != false,
                details.osmParking?.openingHours?.isEmpty != false {
                 Label("Godziny otwarcia niedostępne", systemImage: "clock.badge.questionmark")
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(Color.naviTextSecondary)
             }
 
             if let parking = details.parking, details.osmParking == nil {
                 Label("Parking: \(parking)", systemImage: "parkingsign.circle")
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(Color.naviTextSecondary)
             }
             if let parking = details.osmParking {
@@ -130,12 +129,12 @@ struct PlaceDetailsCompactAttributesSection: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     if let availableSpaces = parking.availableSpaces {
-                        Text("\(availableSpaces) wolne")
+                        AstraBadge(title: "Wolne: \(availableSpaces)", tint: .astraSuccess)
                             .monospacedDigit()
                             .fixedSize()
                     }
                 }
-                .font(.caption.weight(.medium))
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(Color.naviTextSecondary)
             }
         }
@@ -144,6 +143,7 @@ struct PlaceDetailsCompactAttributesSection: View {
 }
 
 private struct PlaceDetailsOpeningHoursSection: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let rawHours: String
     let coordinate: Coordinate?
     let countryCode: String?
@@ -178,62 +178,76 @@ private struct PlaceDetailsOpeningHoursSection: View {
     }
 
     private func hoursContent(at date: Date) -> some View {
-        DisclosureGroup(isExpanded: $isExpanded) {
-            if let rows = presentation?.weeklyRows {
-                ForEach(Array(rows.enumerated()), id: \.offset) { item in
-                    HStack {
-                        Text(item.element.day).frame(width: 52, alignment: .leading)
-                        Spacer(minLength: 8)
-                        Text(item.element.hours).multilineTextAlignment(.trailing)
-                    }
-                    .font(.subheadline)
-                    .fontWeight(isToday(item.offset, at: date) ? .semibold : .regular)
-                    .foregroundStyle(isToday(item.offset, at: date) ? Color.naviTextPrimary : Color.naviTextSecondary)
-                    .padding(.vertical, 5)
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                withAnimation(reduceMotion ? nil : AstraGlass.spring) { isExpanded.toggle() }
+            } label: {
+                HStack(spacing: 11) {
+                    hoursStatus
+                    Spacer(minLength: 6)
+                    AstraChevron(symbol: isExpanded ? "chevron.up" : "chevron.down")
                 }
-            } else if let failure = presentation?.failure {
-                Text(failure.errorDescription ?? "Godziny niedostępne")
-                    .font(.caption)
-                    .foregroundStyle(Color.naviTextSecondary)
-                Text(rawHours)
-                    .font(.caption)
-                    .foregroundStyle(Color.naviTextSecondary)
-                    .textSelection(.enabled)
-            } else {
-                Text(rawHours)
-                    .font(.caption)
-                    .foregroundStyle(Color.naviTextSecondary)
-                    .textSelection(.enabled)
+                .frame(minHeight: AstraGlass.target)
+                .contentShape(Rectangle())
             }
-            Text("Godziny mogą się różnić w święta.")
-                .font(.caption2).foregroundStyle(Color.naviTextSecondary)
-        } label: {
-            Group {
-                if let status = presentation?.statusText {
-                    Label(status, systemImage: status.hasPrefix("Otwarte") ? "clock.fill" : "clock")
-                        .foregroundStyle(status.hasPrefix("Otwarte")
-                            ? Color(naviHex: NaviAstraColorPalette.success) : Color.secondary)
-                } else if let failure = presentation?.failure {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Label("Godziny podane · status nieznany", systemImage: "clock")
-                        Text(rawHours).font(.caption).foregroundStyle(Color.naviTextSecondary)
-                        Text(failure.errorDescription ?? "Nie udało się obliczyć statusu otwarcia")
-                            .font(.caption2).foregroundStyle(Color.naviTextSecondary)
+            .buttonStyle(.astraPress)
+            .accessibilityHint("Rozwiń lub zwiń tygodniowe godziny otwarcia")
+            .accessibilityValue(isExpanded ? "Rozwinięte" : "Zwinięte")
+            if isExpanded {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let rows = presentation?.weeklyRows {
+                        ForEach(Array(rows.enumerated()), id: \.offset) { item in
+                            let today = isToday(item.offset, at: date)
+                            HStack {
+                                Text(item.element.day)
+                                Spacer(minLength: 8)
+                                Text(item.element.hours).monospacedDigit().multilineTextAlignment(.trailing)
+                            }
+                            .font(.subheadline.weight(today ? .bold : .regular))
+                            .foregroundStyle(today ? Color.naviTextPrimary : Color.naviTextSecondary)
+                            .accessibilityElement(children: .combine)
+                        }
+                    } else {
+                        if let failure = presentation?.failure {
+                            AstraFootnote(failure.errorDescription ?? "Godziny niedostępne")
+                        }
+                        AstraFootnote(rawHours).textSelection(.enabled)
                     }
-                        .foregroundStyle(Color.naviTextSecondary)
-                } else if presentation?.isAvailable == true {
-                    Label("Godziny niepewne", systemImage: "questionmark.circle")
-                        .foregroundStyle(Color.naviTextSecondary)
-                } else {
-                    Label("Godziny otwarcia", systemImage: "clock")
-                        .foregroundStyle(Color.naviTextSecondary)
+                    AstraFootnote("Godziny mogą się różnić w święta.")
                 }
+                .padding(.bottom, 6)
+                .transition(.opacity)
             }
-            .font(.subheadline.weight(.semibold))
-            .frame(minHeight: 44, alignment: .leading)
         }
-        .font(.subheadline)
-        .accessibilityHint("Rozwiń lub zwiń tygodniowe godziny otwarcia")
+        .padding(.horizontal, 14)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .astraPlate(radius: AstraGlass.Radius.tile)
+    }
+
+    @ViewBuilder
+    private var hoursStatus: some View {
+        if let status = presentation?.statusText {
+            let isOpen = status.hasPrefix("Otwarte")
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(isOpen ? Color.astraSuccess : Color.astraWarning)
+                    .frame(width: 10, height: 10)
+                    .accessibilityHidden(true)
+                Text(status).font(.headline).foregroundStyle(Color.naviTextPrimary)
+            }
+        } else if let failure = presentation?.failure {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Godziny podane · status nieznany").font(.headline).foregroundStyle(Color.naviTextPrimary)
+                AstraFootnote(failure.errorDescription ?? "Nie udało się obliczyć statusu otwarcia")
+            }
+            .multilineTextAlignment(.leading)
+        } else {
+            Label(presentation?.isAvailable == true ? "Godziny niepewne" : "Godziny otwarcia",
+                  systemImage: presentation?.isAvailable == true ? "questionmark.circle" : "clock")
+                .font(.headline)
+                .foregroundStyle(Color.naviTextPrimary)
+        }
     }
 }
 
@@ -340,18 +354,11 @@ private struct PlaceParkingInformationSection: View {
                 .font(.caption2)
                 .foregroundStyle(Color.naviTextSecondary)
         }
-        .padding(11)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func parkingRow(_ title: String, _ value: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Text(title).foregroundStyle(Color.naviTextSecondary)
-            Text(value).textSelection(.enabled)
-            Spacer(minLength: 0)
-        }
-        .font(.caption)
+        AstraValueRow(title, value).textSelection(.enabled)
     }
 
     private func parkingPriceText(_ price: ParkingPrice) -> String {

@@ -18,39 +18,42 @@ struct OfflineRoutingView: View {
 
     var body: some View {
         Form {
-            Section {
+            AstraFormSection("Trasy offline", symbol: "wifi.slash",
+                             footer: "Bez internetu używana jest aktywna paczka. Włącz, aby korzystać z niej także online. Cała trasa, łącznie z objazdami, musi mieścić się w jej obszarze.") {
                 if let pack = store.activePack {
-                    Label(pack.name, systemImage: "checkmark.circle.fill")
-                    if pack.motorVehiclesOnly {
-                        Text("Tylko trasy dla pojazdów silnikowych")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
+                    AstraRow(pack.name,
+                             subtitle: pack.motorVehiclesOnly ? "Tylko trasy dla pojazdów silnikowych" : "Aktywna paczka",
+                             symbol: "checkmark", tint: .astraSuccess, filledIcon: true) { EmptyView() }
                 } else {
-                    Text("Brak aktywnej paczki drogowej").foregroundStyle(.secondary)
+                    Text("Brak aktywnej paczki drogowej").foregroundStyle(Color.naviTextSecondary)
                 }
                 Toggle("Preferuj trasy offline", isOn: $store.preferOffline)
                     .disabled(store.activePack == nil && !store.preferOffline)
-            } header: { Text("Trasy offline") } footer: {
-                Text("Bez internetu używana jest aktywna paczka. Włącz, aby korzystać z niej także online. Cała trasa, łącznie z objazdami, musi mieścić się w jej obszarze.")
             }
-            if let error = store.error { Section { Text(error).foregroundStyle(.red) } }
+            if let error = store.error {
+                AstraFormSection {
+                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Color.astraDanger)
+                }
+            }
             if store.isInstalling {
-                Section("Pobieranie lub przygotowanie danych") {
-                    Text(store.transferName)
+                AstraFormSection("Pobieranie lub przygotowanie danych", symbol: "arrow.down.circle") {
+                    Text(store.transferName).font(.headline)
                     if let progress = store.progress { ProgressView(value: progress) }
                     else { ProgressView() }
                     if store.downloadedBytes > 0 {
-                        Text(OfflineStorageFormat.bytes(store.downloadedBytes))
-                            .font(.caption).foregroundStyle(.secondary)
+                        AstraFootnote(OfflineStorageFormat.bytes(store.downloadedBytes))
                     }
-                    Button("Anuluj", role: .cancel) { store.cancelTransfer() }
+                    Button("Anuluj", systemImage: "xmark", role: .cancel) { store.cancelTransfer() }
                 }
             }
-            Section("Dodaj dane drogowe") {
-                NavigationLink("Pobierz dane dla regionu") { catalogView }
+            AstraFormSection("Dodaj dane drogowe", symbol: "plus.circle") {
+                NavigationLink { catalogView } label: {
+                    AstraRow("Pobierz dane dla regionu", subtitle: "Katalog gotowych paczek",
+                             symbol: "arrow.down.circle.fill") { EmptyView() }
+                }
                 DisclosureGroup("Własna paczka drogowa") {
                     Text("Wymagane jest nieskompresowane archiwum .tar z danymi Valhalla 3.6.x.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                     Button("Importuj paczkę .tar", systemImage: "square.and.arrow.down") { showImporter = true }
                     Toggle("Paczka tylko dla pojazdów silnikowych", isOn: $motorVehiclesOnly)
                     TextField("Nazwa regionu", text: $customName)
@@ -64,10 +67,11 @@ struct OfflineRoutingView: View {
                     }.disabled(downloadURL == nil || store.isInstalling)
                 }
             }.disabled(store.isInstalling)
-            Section("Zapisane paczki") {
+            AstraFormSection("Zapisane paczki", symbol: "shippingbox.fill") {
                 if store.packs.isEmpty {
-                    ContentUnavailableView("Brak danych drogowych", systemImage: "shippingbox",
-                        description: Text("Pobierz region lub zaimportuj paczkę, aby wyznaczać trasy bez internetu."))
+                    AstraEmptyState("Brak danych drogowych",
+                                    message: "Pobierz region lub zaimportuj paczkę, aby wyznaczać trasy bez internetu.",
+                                    symbol: "shippingbox")
                 }
                 ForEach(store.packs) { pack in
                     OfflineRoutingPackRow(pack: pack, isActive: store.activeID == pack.id,
@@ -76,13 +80,14 @@ struct OfflineRoutingView: View {
                 }
             }
 
-            Section("Źródła danych i licencje") {
+            AstraFormSection("Źródła danych i licencje", symbol: "doc.text") {
                 Link("Valhalla Mobile · silnik i licencja", destination: URL(string: "https://github.com/Rallista/valhalla-mobile")!)
                 Link("Librescoot · katalog paczek i zasady danych", destination: URL(string: "https://github.com/librescoot/valhalla-tiles")!)
                 Link("© Autorzy OpenStreetMap · ODbL", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
             }
         }
         .formStyle(.grouped)
+        .astraScreen()
         .scrollDismissesKeyboard(.interactively)
         .environment(\.locale, PolishRegionalFormat.locale)
         .navigationTitle("Dane drogowe offline")
@@ -107,11 +112,9 @@ struct OfflineRoutingView: View {
 
     private var catalogView: some View {
         List {
-            Section {
-                Text("Dane tylko dla pojazdów silnikowych, bez tras pieszych i rowerowych. Mapę obszaru pobierz osobno.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                if store.isLoadingCatalog { ProgressView("Odczytywanie katalogu") }
-                if let error = store.error { Text(error).foregroundStyle(.red) }
+            AstraFormSection(footer: "Dane tylko dla pojazdów silnikowych, bez tras pieszych i rowerowych. Mapę obszaru pobierz osobno.") {
+                if store.isLoadingCatalog { AstraLoadingRow(title: "Odczytywanie katalogu") }
+                if let error = store.error { Text(error).foregroundStyle(Color.astraDanger) }
                 if !store.isLoadingCatalog && store.catalog.isEmpty {
                     Button("Wczytaj katalog ponownie") { Task { await store.loadCatalog() } }
                 }
@@ -120,22 +123,21 @@ struct OfflineRoutingView: View {
                         store.download(url: download.browserDownloadURL, name: download.title,
                             motorVehiclesOnly: true, expectedSHA256: download.sha256)
                     } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(download.title)
-                            Text(OfflineStorageFormat.bytes(download.size))
-                                .font(.caption).foregroundStyle(.secondary)
+                        AstraRow(download.title, subtitle: OfflineStorageFormat.bytes(download.size), symbol: "shippingbox.fill") {
+                            AstraChevron(symbol: "arrow.down.circle")
                         }
                     }.disabled(store.isInstalling)
                 }
             }
             if store.isInstalling {
-                Section {
-                    Text("Pobieranie: \(store.transferName)")
+                AstraFormSection {
+                    Text("Pobieranie: \(store.transferName)").font(.headline)
                     if let progress = store.progress { ProgressView(value: progress) } else { ProgressView() }
                     Button("Anuluj", role: .cancel) { store.cancelTransfer() }
                 }
             }
         }
+        .astraScreen()
         .navigationTitle("Paczki drogowe")
         .task { await store.loadCatalog() }
     }

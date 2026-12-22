@@ -96,7 +96,7 @@ extension ContentView {
                     origin: routeOriginPoint?.coordinate ?? navigationStore.state.location?.coordinate,
                     navigation: navigationStore, trips: placeStore.trips)
                     .toolbar { ToolbarItem(placement: .cancellationAction) {
-                        Button("Zamknij") { appRouter.dismiss(.routingTools) }
+                        Button("Zamknij", systemImage: "xmark") { appRouter.dismiss(.routingTools) }
                     } }
             }
             .presentationDetents([.large])
@@ -106,7 +106,7 @@ extension ContentView {
             NavigationStack {
                 EnergyDashboard(store: energyStore, places: placeStore, coordinate: navigationStore.state.location?.coordinate)
                     .toolbar { ToolbarItem(placement: .cancellationAction) {
-                        Button("Zamknij") { appRouter.dismiss(.energy) }
+                        Button("Zamknij", systemImage: "xmark") { appRouter.dismiss(.energy) }
                     } }
             }
         case .plannedTrips:

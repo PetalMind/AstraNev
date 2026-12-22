@@ -56,105 +56,94 @@ struct IOSDestinationResultRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 0) {
+            HStack(alignment: .top, spacing: 6) {
                 Button(action: onSelect) {
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: symbol)
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(Color.accentColor)
-                            .frame(width: 40, height: 40)
-                            .background(Color.accentColor.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 5) {
+                    HStack(alignment: .top, spacing: 13) {
+                        AstraIconTile(symbol: symbol, tint: isSaved ? .astraDanger : .accentColor, size: 44)
+                        VStack(alignment: .leading, spacing: 4) {
                             Text(highlightedName)
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(.primary)
+                                .font(.headline)
+                                .foregroundStyle(Color.naviTextPrimary)
                             Text(address)
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.naviTextSecondary)
                                 .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                             if let summary = result.travelSummary {
                                 HStack(spacing: 6) {
                                     if result.travelEstimateStatus == .calculating {
                                         ProgressView().controlSize(.mini).accessibilityHidden(true)
+                                    } else {
+                                        Image(systemName: "arrow.triangle.turn.up.right.diamond.fill")
+                                            .foregroundStyle(Color.accentColor)
+                                            .accessibilityHidden(true)
                                     }
-                                    Text(summary)
-                                        .font(.caption.weight(.medium).monospacedDigit())
-                                        .foregroundStyle(.secondary)
+                                    Text(summary).monospacedDigit()
                                 }
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Color.naviTextPrimary)
                             }
                             if let hours, let status = hours.statusText {
-                                Text(status)
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(hours.isOpen == false ? Color.orange : Color.secondary)
+                                HStack(spacing: 6) {
+                                    Circle()
+                                        .fill(hours.isOpen == false ? Color.astraWarning
+                                              : hours.isOpen == true ? Color.astraSuccess : Color.naviTextInactive)
+                                        .frame(width: 7, height: 7)
+                                        .accessibilityHidden(true)
+                                    Text(status)
+                                }
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(Color.naviTextSecondary)
                             } else if isLoadingHours {
-                                Text("Sprawdzam godziny otwarcia…")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                AstraFootnote("Sprawdzam godziny otwarcia…")
                             }
                             if arrivalHours?.isOpen == false {
                                 Label("Przy dojeździe: zamknięte", systemImage: "clock.badge.exclamationmark")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.orange)
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(Color.astraWarning)
                             }
                         }
+                        .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .padding(.vertical, 15)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.astraPress)
                 .accessibilityElement(children: .combine)
                 .accessibilityHint(actionTitle)
 
                 Button {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { expanded.toggle() }
+                    withAnimation(reduceMotion ? nil : AstraGlass.spring) { expanded.toggle() }
                     if expanded { onExpand() }
                 } label: {
-                    Image(systemName: expanded ? "chevron.up" : "info.circle")
-                        .font(.body)
-                        .foregroundStyle(.secondary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                    AstraIconLabel(symbol: expanded ? "chevron.up" : "info", tint: .naviTextSecondary)
                 }
-                .buttonStyle(.plain)
-                .padding(.top, 12)
+                .buttonStyle(.astraPress)
                 .accessibilityLabel("\(expanded ? "Ukryj szczegóły" : "Szczegóły miejsca"): \(result.destination.name)")
                 .accessibilityValue(expanded ? "Rozwinięte" : "Zwinięte")
             }
             if result.needsTravelEstimate, result.travelEstimateStatus != .calculating {
-                VStack(alignment: .leading, spacing: 4) {
-                    if let recoveryMessage {
-                        Text(recoveryMessage).font(.caption).foregroundStyle(.secondary)
-                    }
+                VStack(alignment: .leading, spacing: 6) {
+                    if let recoveryMessage { AstraFootnote(recoveryMessage) }
                     Button(action: onEstimate ?? onSelect) {
-                        Label(onEstimate == nil ? actionTitle : "Sprawdź dojazd",
-                              systemImage: "arrow.triangle.turn.up.right.diamond")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
+                        AstraChip(title: onEstimate == nil ? actionTitle : "Sprawdź dojazd",
+                                  symbol: "arrow.triangle.turn.up.right.diamond")
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.accentColor)
+                    .buttonStyle(.astraPress)
                     .accessibilityHint(onEstimate == nil ? actionTitle : "Oblicz czas i odległość dla tego miejsca")
                 }
-                .padding(.leading, 52)
-                .padding(.trailing, 12)
-                .padding(.bottom, 8)
+                .padding(.leading, 57)
+                .padding(.top, 10)
             }
             if expanded {
-                Divider().padding(.bottom, 12)
+                AstraRowDivider(inset: 0).padding(.vertical, 14)
                 PlaceDetailsView(result: result, isSaved: isSaved, onSave: onSave,
                                  isNavigating: isStop, primaryActionTitle: actionTitle,
                                  onRemove: onRemove, onRename: onRename,
                                  onOpeningHoursUpdate: receiveHoursDetails, onPlanRoute: onSelect)
-                    .padding(.bottom, 14)
                     .transition(.opacity)
             }
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 6)
-        .iosCardSurface(radius: 18)
+        .astraCard(padding: 14)
         .task(id: hoursDataKey) {
             isLoadingHours = false
             guard scenePhase == .active, result.isPOI, !result.isContact else { return }

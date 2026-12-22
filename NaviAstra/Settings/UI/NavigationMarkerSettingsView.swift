@@ -12,19 +12,15 @@ struct NavigationMarkerSettingsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 18) {
                 preview
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Wygląd").font(.headline)
+                settingCard("Wygląd", symbol: "location.north.circle.fill") {
                     Picker("Rodzaj znacznika", selection: $store.transportPositionIconsEnabled) {
                         Text("Model").tag(true)
                         Text("Strzałka").tag(false)
                     }
                     .modifier(MarkerAdaptivePickerStyle())
-                }
-                if store.transportPositionIconsEnabled {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Personalizujesz").font(.headline)
+                    if store.transportPositionIconsEnabled {
                         Picker("Wygląd dla sposobu podróży", selection: $selectedTransport) {
                             Text("Auto").tag(NavigationPositionIcon.car)
                             Text("Rower").tag(NavigationPositionIcon.bicycle)
@@ -32,35 +28,39 @@ struct NavigationMarkerSettingsView: View {
                         }
                         .modifier(MarkerAdaptivePickerStyle())
                     }
-                    modelPicker
                 }
+                if store.transportPositionIconsEnabled { modelPicker }
                 paintPicker
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Wielkość").font(.headline)
+                settingCard("Wielkość", symbol: "arrow.up.left.and.arrow.down.right") {
                     Picker("Wielkość znacznika", selection: $store.markerAppearance.size) {
                         ForEach(NavigationMarkerSize.allCases) { Text($0.title).tag($0) }
                     }
                     .modifier(MarkerAdaptivePickerStyle())
                 }
-                Label {
-                    Text("W komunikacji publicznej znacznik dopasowuje się do aktualnego etapu. Podczas dojścia i oczekiwania pokazuje pieszego.")
-                } icon: {
-                    Image(systemName: "tram.fill")
+                VStack(alignment: .leading, spacing: 8) {
+                    AstraFootnote("W komunikacji publicznej znacznik dopasowuje się do aktualnego etapu. Podczas dojścia i oczekiwania pokazuje pieszego.")
+                    AstraFootnote("Przerywany obrys oznacza przybliżoną pozycję.")
                 }
-                .font(.footnote).foregroundStyle(.secondary)
-                Text("Przerywany obrys oznacza przybliżoną pozycję.")
-                    .font(.footnote).foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
             }
-            .padding(20)
-            .frame(maxWidth: 680, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            .padding(18)
+            .astraReadableColumn()
         }
+        .astraScreen()
         #if os(iOS)
-        .background(Color(uiColor: .systemGroupedBackground))
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .navigationTitle("Twój znacznik")
         .onAppear { nightPreview = colorScheme == .dark }
+    }
+
+    private func settingCard<Content: View>(_ title: String, symbol: String,
+                                            @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            AstraSectionHeader(title, symbol: symbol)
+            content()
+        }
+        .astraCard()
     }
 
     private var preview: some View {
@@ -71,8 +71,8 @@ struct NavigationMarkerSettingsView: View {
                     .frame(width: 64 * store.markerAppearance.size.scale,
                            height: 64 * store.markerAppearance.size.scale)
             }
-            .frame(height: 180)
-            .clipShape(RoundedRectangle(cornerRadius: 22))
+            .frame(height: 220)
+            .clipShape(RoundedRectangle(cornerRadius: AstraGlass.Radius.tile, style: .continuous))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Podgląd wyglądu: \(store.transportPositionIconsEnabled ? selectedModel.title : "Strzałka"), \(selectedPaint.title)")
             let layout = dynamicTypeSize.isAccessibilitySize
@@ -88,46 +88,46 @@ struct NavigationMarkerSettingsView: View {
                 }
             }
             .modifier(MarkerAdaptivePickerStyle())
-            Text("Podgląd wyglądu na przykładowej mapie")
-                .font(.caption).foregroundStyle(.secondary)
+            AstraFootnote("Podgląd wyglądu na przykładowej mapie")
         }
-        .padding(12)
         #if os(iOS)
-        .iosCardSurface(radius: 24)
+        .astraCard(padding: 12)
         #else
+        .padding(12)
         .modifier(NavigationGlassSurface(radius: 26))
         #endif
     }
 
     private var modelPicker: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Model").font(.headline)
+        settingCard("Model", symbol: "cube.fill") {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: modelColumnWidth))], spacing: 10) {
                 ForEach(models) { model in
+                    let isSelected = selectedModel == model
                     Button {
                         if selectedTransport == .car { store.markerAppearance.car = model }
                         if selectedTransport == .bicycle { store.markerAppearance.bicycle = model }
                     } label: {
-                        VStack(spacing: 4) {
+                        VStack(spacing: 6) {
                             NavigationMarkerPreview(presentation: presentation(model: model))
                                 .frame(width: 64, height: 64)
                                 .allowsHitTesting(false)
-                            Text(model.title).font(.caption.weight(.semibold))
-                                .foregroundStyle(.primary)
-                            Image(systemName: selectedModel == model ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(selectedModel == model ? Color.accentColor : Color.secondary)
+                            Text(model.title).font(.footnote.weight(.semibold))
+                                .foregroundStyle(Color.naviTextPrimary)
+                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(isSelected ? Color.accentColor : Color.naviTextSecondary)
                         }
-                        .frame(maxWidth: .infinity).padding(.vertical, 12)
-                        .background(Color.primary.opacity(selectedModel == model ? 0.08 : 0.035),
-                                    in: RoundedRectangle(cornerRadius: 18))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(isSelected ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.05),
+                                    in: RoundedRectangle(cornerRadius: AstraGlass.Radius.small, style: .continuous))
                         .overlay {
-                            RoundedRectangle(cornerRadius: 18)
-                                .strokeBorder(selectedModel == model ? Color.accentColor : Color.clear, lineWidth: 2)
+                            RoundedRectangle(cornerRadius: AstraGlass.Radius.small, style: .continuous)
+                                .strokeBorder(isSelected ? Color.accentColor : Color.clear, lineWidth: 2)
                         }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.astraPress)
                     .accessibilityLabel(model.title)
-                    .accessibilityAddTraits(selectedModel == model ? [.isSelected] : [])
+                    .accessibilityAddTraits(isSelected ? [.isSelected] : [])
                 }
             }
             if selectedTransport == .car {
@@ -139,11 +139,9 @@ struct NavigationMarkerSettingsView: View {
     }
 
     private var paintPicker: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(store.transportPositionIconsEnabled ? "Kolor" : "Kolor strzałki").font(.headline)
-                Spacer()
-                Text(selectedPaint.title).font(.subheadline).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 14) {
+            AstraSectionHeader(store.transportPositionIconsEnabled ? "Kolor" : "Kolor strzałki", symbol: "paintpalette.fill") {
+                Text(selectedPaint.title).font(.subheadline).foregroundStyle(Color.naviTextSecondary)
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 44))], spacing: 12) {
                 ForEach(NavigationMarkerPaint.allCases) { paint in
@@ -160,12 +158,13 @@ struct NavigationMarkerSettingsView: View {
                             .frame(width: 48, height: 48)
                             .overlay(Circle().strokeBorder(selectedPaint == paint ? Color.accentColor : Color.clear, lineWidth: 2))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.astraPress)
                     .accessibilityLabel(paint.title)
                     .accessibilityAddTraits(selectedPaint == paint ? [.isSelected] : [])
                 }
             }
         }
+        .astraCard()
     }
 
     private var models: [NavigationMarkerModel] {

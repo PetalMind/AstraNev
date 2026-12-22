@@ -14,166 +14,161 @@ extension ContentView {
     }
 
     func discoveryPanel(compact: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AstraGlass.Space.section) {
             searchButton
             if !compact {
 #if os(iOS)
                 recentParkingSuggestion
 #endif
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Ulubione")
-                        .font(.headline.weight(.semibold))
-                    Spacer()
-                    Button("Zobacz wszystkie", systemImage: "heart") { appRouter.present(.favorites) }
-                        .font(.caption.weight(.semibold))
-                        .frame(minHeight: 44)
-                }
-                if !savedPlaceShortcuts.isEmpty {
-                    quickDestinationShelf(savedPlaceShortcuts)
-                } else {
-                    Text("Zapisz Dom, Pracę lub ulubiony adres, aby mieć je zawsze pod ręką.")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.naviTextSecondary)
-                }
+                discoveryFavorites
+                discoveryCategories
+                discoveryRecents
+                discoveryLibrary
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 2)
+        .padding(.bottom, compact ? 14 : 24)
+    }
 
-                Divider()
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Szukaj w pobliżu")
-                        .font(.headline.weight(.semibold))
-                    Text("Wybierz kategorię miejsc wokół Ciebie")
-                        .font(.caption)
-                        .foregroundStyle(Color.naviTextSecondary)
+    private var discoveryFavorites: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            AstraSectionHeader("Ulubione") {
+                discoveryLink("Wszystkie", accessibility: "Zobacz wszystkie ulubione") {
+                    appRouter.present(.favorites)
                 }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 8)], spacing: 8) {
+            }
+            if savedPlaceShortcuts.isEmpty {
+                Button(action: beginFavoriteSearch) {
+                    AstraRow("Dodaj Dom lub Pracę",
+                             subtitle: "Zapisane adresy będą zawsze pod ręką",
+                             symbol: "plus") { EmptyView() }
+                        .padding(14)
+                        .astraPlate(radius: AstraGlass.Radius.card)
+                }
+                .buttonStyle(.astraPress)
+            } else {
+                quickDestinationShelf(savedPlaceShortcuts)
+            }
+        }
+    }
+
+    private var discoveryCategories: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            AstraSectionHeader("W pobliżu")
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
                     ForEach([NearbyPlaceCategory.fuel, .charging, .parking, .food, .parcels]) { category in
                         Button { presentNearby(category) } label: {
-                            HStack(spacing: 9) {
-                                Image(systemName: category.symbol)
-                                    .foregroundStyle(Color.naviPOI(category.markerKind))
-                                    .frame(width: 24)
-                                Text(category.title)
-                                    .foregroundStyle(Color.naviTextPrimary)
-                                Spacer(minLength: 0)
-                                Image(systemName: "chevron.right")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(Color.naviTextSecondary)
-                            }
-                            .font(.subheadline.weight(.medium))
-                            .padding(.horizontal, 12)
-                            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                            .background(Color.naviPOI(category.markerKind).opacity(0.07),
-                                        in: RoundedRectangle(cornerRadius: 14))
-                            .contentShape(RoundedRectangle(cornerRadius: 14))
+                            AstraChip(title: category.title, symbol: category.symbol,
+                                      tint: Color.naviPOI(category.markerKind))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.astraPress)
                         .accessibilityHint("Wyszukaj \(category.title.lowercased()) w pobliżu")
                     }
                 }
-                .accessibilityLabel("Miejsca w pobliżu")
+            }
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+            .accessibilityLabel("Miejsca w pobliżu")
+        }
+    }
 
-                Button { appRouter.present(.energy) } label: {
-                    HStack {
-                        Label("Paliwo i koszty jazdy", systemImage: "fuelpump.fill")
-                        Spacer()
-                        Text(energyStore.selectedVehicle?.name ?? "Dodaj pojazd")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Image(systemName: "chevron.right").font(.caption)
+    private var discoveryRecents: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            AstraSectionHeader("Ostatnie miejsca")
+            let recent = Array(recentPlaceShortcuts.prefix(3))
+            if recent.isEmpty {
+                Text("Ostatnio wybrane miejsca pojawią się tutaj.")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.naviTextSecondary)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(recent) { shortcut in
+                        recentPlaceRow(shortcut)
+                        if shortcut.id != recent.last?.id { AstraRowDivider() }
                     }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    #if os(iOS)
-                    .iosCardSurface(radius: 16)
-                    #else
-                    .modifier(NavigationGlassSurface(radius: 14))
-                    #endif
                 }
-                .buttonStyle(.plain)
-
-                Button { appRouter.present(.plannedTrips) } label: {
-                    Label("Zaplanowane podróże", systemImage: "calendar.badge.clock")
-                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                        .padding(.horizontal, 12)
-                        #if os(iOS)
-                        .iosCardSurface(radius: 16)
-                        #else
-                        .modifier(NavigationGlassSurface(radius: 14))
-                        #endif
-                }
-                .buttonStyle(.plain)
-
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Ostatnie miejsca")
-                        .font(.headline.weight(.semibold))
-                    Spacer()
-                    Button {
-                        appRouter.present(.history)
-                    } label: {
-                        Label("Historia", systemImage: "clock.arrow.circlepath")
-                            .font(.subheadline.weight(.medium))
-                            .frame(minHeight: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.accentColor)
-                    .accessibilityLabel("Historia podróży")
-                }
-                if !recentPlaceShortcuts.isEmpty {
-                    VStack(spacing: 7) {
-                        ForEach(recentPlaceShortcuts.prefix(3)) { shortcut in
-                            recentPlaceRow(shortcut)
-                        }
-                    }
-                } else {
-                    Text("Ostatnio wybrane miejsca pojawią się tutaj.")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.naviTextSecondary)
-                }
+                .padding(.horizontal, 14)
+                .astraPlate(radius: AstraGlass.Radius.card)
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, compact ? 4 : 18)
+    }
+
+    private var discoveryLibrary: some View {
+        VStack(spacing: 0) {
+            discoveryLibraryRow("Zaplanowane podróże", symbol: "calendar", tint: .astraRoute) {
+                appRouter.present(.plannedTrips)
+            }
+            AstraRowDivider()
+            discoveryLibraryRow("Historia podróży", symbol: "clock.arrow.circlepath", tint: .accentColor) {
+                appRouter.present(.history)
+            }
+            AstraRowDivider()
+            discoveryLibraryRow("Paliwo i koszty jazdy",
+                                subtitle: energyStore.selectedVehicle?.name ?? "Dodaj pojazd",
+                                symbol: "fuelpump.fill", tint: .astraSuccess) {
+                appRouter.present(.energy)
+            }
+        }
+        .padding(.horizontal, 14)
+        .astraPlate(radius: AstraGlass.Radius.card)
+    }
+
+    private func discoveryLibraryRow(_ title: String, subtitle: String? = nil, symbol: String, tint: Color,
+                                     action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            AstraRow(title, subtitle: subtitle, symbol: symbol, tint: tint)
+                .padding(.vertical, 10)
+        }
+        .buttonStyle(.astraPress)
+    }
+
+    private func discoveryLink(_ title: String, accessibility: String,
+                               action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Text(title)
+                Image(systemName: "chevron.right").font(.caption.weight(.bold))
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.accentColor)
+            .frame(minHeight: AstraGlass.target)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.astraPress)
+        .accessibilityLabel(accessibility)
     }
 
     @ViewBuilder
     var nearbyTransitCard: some View {
         if let stop = navigationStore.state.nearbyTransitStop,
            !navigationStore.state.nearbyTransitDepartures.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
                 Button { openTransitStop(stop) } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "tram.fill").foregroundStyle(Color.accentColor)
-                        Text("Transport w pobliżu").font(.subheadline.weight(.semibold)).foregroundStyle(Color.naviTextPrimary)
-                        Spacer()
-                        Text("Dojście: trasa niewyznaczona")
-                            .font(.caption).foregroundStyle(Color.naviTextSecondary)
-                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    .contentShape(Rectangle())
+                    AstraRow(stop.name, subtitle: "Dojście: trasa niewyznaczona", symbol: "tram.fill")
                 }
-                .buttonStyle(.plain)
-                Text(stop.name).font(.caption).foregroundStyle(Color.naviTextSecondary).lineLimit(1)
+                .buttonStyle(.astraPress)
                 ForEach(navigationStore.state.nearbyTransitDepartures.prefix(3)) { departure in
+                    AstraRowDivider(inset: 0)
                     Button { openTransitDeparture(departure) } label: {
                         TimelineView(.periodic(from: .now, by: 20)) { context in
-                            HStack(spacing: 9) {
-                                Text(departure.line).font(.caption.weight(.bold).monospacedDigit())
-                                    .foregroundStyle(.white).frame(minWidth: 30, minHeight: 24)
-                                    .background(mapTransitColor(departure.colorHex), in: RoundedRectangle(cornerRadius: 7))
-                                Text(departure.destination).font(.caption.weight(.medium)).lineLimit(1)
+                            HStack(spacing: 10) {
+                                AstraLineBadge(line: departure.line, color: mapTransitColor(departure.colorHex))
+                                Text(departure.destination).font(.subheadline.weight(.medium)).lineLimit(1)
                                 Spacer(minLength: 3)
                                 Text(transitETA(departure.estimatedDeparture, now: context.date))
-                                    .font(.caption.weight(.semibold).monospacedDigit())
+                                    .font(.subheadline.weight(.bold).monospacedDigit())
                                     .foregroundStyle(transitDelayColor(departure.delaySeconds))
                             }
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .frame(maxWidth: .infinity, minHeight: AstraGlass.target, alignment: .leading)
                             .contentShape(Rectangle())
                         }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.astraPress)
                 }
             }
-            .padding(13)
-            .background(Color.accentColor.opacity(0.055), in: RoundedRectangle(cornerRadius: 17))
+            .astraCard(padding: 14)
         }
     }
 
@@ -192,128 +187,67 @@ extension ContentView {
     }
 
     func quickDestinationShelf(_ shortcuts: [PlaceShortcut]) -> some View {
-        ScrollViewReader { proxy in
-            HStack(spacing: 0) {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 8) {
-                        ForEach(shortcuts) { shortcut in
-                            Button {
-                                withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
-                                    selectDestination(shortcut.destination)
-                                }
-                            } label: {
-                                HStack(spacing: 9) {
-                                    Image(systemName: shortcut.symbol)
-                                        .font(.system(size: 15, weight: .semibold))
-                                        .foregroundStyle(Color.accentColor)
-                                        .frame(width: 20)
-
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(shortcut.title)
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(Color.naviTextPrimary)
-                                            .lineLimit(1)
-                                        if let estimatedMinutes = shortcut.estimatedMinutes {
-                                            let routeDistance = shortcut.estimatedDistanceMeters.map(distance)
-                                            Text(routeDistance.map { "\(estimatedMinutes) min · \($0)" } ?? "\(estimatedMinutes) min")
-                                                .font(.caption.weight(.medium).monospacedDigit())
-                                                .foregroundStyle(Color.naviTextSecondary)
-                                        } else {
-                                            Text(quickETAInFlight ? "Obliczanie trasy…" : "Trasa niedostępna")
-                                                .font(.caption.weight(.medium))
-                                                .foregroundStyle(Color.naviTextSecondary)
-                                        }
-                                    }
-                                }
-                                .padding(.horizontal, 13)
-                                .frame(minWidth: 112, minHeight: 54, alignment: .leading)
-                                .background(Color.primary.opacity(0.045), in: Capsule())
-                                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.045)))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Pokaż miejsce \(shortcut.title)")
-                            .accessibilityHint(shortcut.isRecent ? "Ostatnio wybrane miejsce" : "Zapisane miejsce")
-                            .id(shortcut.id)
-                        }
-                    }
-                    .padding(.leading, 7)
-                    .padding(.trailing, shortcuts.count > 2 ? 10 : 7)
-                }
-                .scrollIndicators(.hidden)
-                .mask(LinearGradient(
-                    stops: [
-                        .init(color: .black, location: 0),
-                        .init(color: .black, location: 0.82),
-                        .init(color: .clear, location: 1)
-                    ],
-                    startPoint: .leading,
-                    endPoint: .trailing))
-
-                if shortcuts.count > 2, let lastShortcut = shortcuts.last {
+        ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(shortcuts) { shortcut in
                     Button {
-                        withAnimation(.easeInOut(duration: 0.28)) {
-                            proxy.scrollTo(lastShortcut.id, anchor: .trailing)
-                        }
+                        withAnimation(AstraGlass.spring) { selectDestination(shortcut.destination) }
                     } label: {
-                        Image(systemName: "arrow.right")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Color.naviTextSecondary)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
+                        VStack(alignment: .leading, spacing: 12) {
+                            AstraIconTile(symbol: shortcut.symbol, size: 40, filled: true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(shortcut.title)
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(Color.naviTextPrimary)
+                                    .lineLimit(1)
+                                Text(quickDestinationCaption(shortcut))
+                                    .font(.caption.weight(.medium).monospacedDigit())
+                                    .foregroundStyle(Color.naviTextSecondary)
+                                    .contentTransition(.numericText())
+                                    .lineLimit(2, reservesSpace: true)
+                                    .multilineTextAlignment(.leading)
+                            }
+                        }
+                        .padding(14)
+                        .frame(width: 138, alignment: .leading)
+                        .astraPlate(radius: AstraGlass.Radius.card)
+                        .contentShape(RoundedRectangle(cornerRadius: AstraGlass.Radius.card, style: .continuous))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Pokaż kolejne miejsca")
+                    .buttonStyle(.astraPress)
+                    .accessibilityLabel("Pokaż miejsce \(shortcut.title)")
+                    .accessibilityValue(quickDestinationCaption(shortcut))
+                    .accessibilityHint(shortcut.isRecent ? "Ostatnio wybrane miejsce" : "Zapisane miejsce")
                 }
             }
-            .padding(.vertical, 4)
         }
-        .transition(.move(edge: .bottom).combined(with: .opacity))
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+    }
+
+    private func quickDestinationCaption(_ shortcut: PlaceShortcut) -> String {
+        guard let minutes = shortcut.estimatedMinutes else {
+            return quickETAInFlight ? "Obliczanie trasy…" : "Trasa niedostępna"
+        }
+        return shortcut.estimatedDistanceMeters.map { "\(minutes) min\n\(distance($0))" } ?? "\(minutes) min"
     }
 
     private func recentPlaceRow(_ shortcut: RecentPlaceShortcut) -> some View {
         Button {
-            withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
-                selectDestination(shortcut.destination)
-            }
+            withAnimation(AstraGlass.spring) { selectDestination(shortcut.destination) }
         } label: {
-            HStack(spacing: 11) {
-                Image(systemName: "clock.arrow.circlepath")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 34, height: 34)
-                    .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 11))
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(shortcut.destination.name)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.naviTextPrimary)
-                        .lineLimit(1)
-                    Text(shortcut.destination.address ?? "Ostatnio wybrane miejsce")
-                        .font(.caption)
-                        .foregroundStyle(Color.naviTextSecondary)
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 4)
-
+            AstraRow(shortcut.destination.name,
+                     subtitle: shortcut.destination.address ?? "Ostatnio wybrane miejsce",
+                     symbol: "clock.arrow.circlepath", tint: .naviTextSecondary) {
                 TimelineView(.periodic(from: .now, by: 30)) { context in
                     Text(recentPlaceTime(shortcut.usedAt, relativeTo: context.date))
-                        .font(.caption2.weight(.medium).monospacedDigit())
+                        .font(.caption.weight(.medium).monospacedDigit())
                         .foregroundStyle(Color.naviTextSecondary)
                         .lineLimit(1)
                 }
-
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
             }
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
-            .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .padding(.vertical, 10)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.astraPress)
         .accessibilityLabel("Otwórz ostatnie miejsce: \(shortcut.destination.name)")
         .accessibilityHint(shortcut.destination.address ?? "Ostatnio wybrane miejsce")
     }

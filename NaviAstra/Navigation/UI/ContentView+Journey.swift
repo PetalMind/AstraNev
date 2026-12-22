@@ -4,28 +4,6 @@ import AVFoundation
 import UIKit
 #endif
 
-private enum JourneySummaryMetricEmphasis {
-    case primary
-    case secondary
-    case tertiary
-
-    var valueSize: CGFloat {
-        switch self {
-        case .primary: 24
-        case .secondary: 20
-        case .tertiary: 18
-        }
-    }
-
-    var valueWeight: Font.Weight {
-        switch self {
-        case .primary: .bold
-        case .secondary: .semibold
-        case .tertiary: .medium
-        }
-    }
-}
-
 extension ContentView {
     var journeyPanel: some View {
 #if os(iOS)
@@ -45,11 +23,11 @@ extension ContentView {
                         currentStepGuidanceCard
 
                         if navigationStore.state.gpsQuality == .noSignal {
-                            Text("Ustalanie bieżącej pozycji…")
-                                .font(.caption)
-                                .foregroundStyle(Color.naviTextSecondary)
+                            Label("Ustalanie bieżącej pozycji…", systemImage: "location.slash")
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(Color.astraWarning)
                                 .padding(.horizontal, 18)
-                                .padding(.bottom, 6)
+                                .padding(.bottom, 10)
                         }
 
                         if showsCurrentStepLaneGuidance {
@@ -57,14 +35,14 @@ extension ContentView {
                         }
 
                         if showsNextStepGuidancePreview {
-                            journeyGuidanceDivider
+                            AstraRowDivider(inset: 18).padding(.trailing, 18)
                             journeyNextStepPreview
                                 .transition(.opacity.combined(with: .move(edge: .top)))
                         }
                     }
-                    .padding(.vertical, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .modifier(NavigationGlassSurface(radius: 26))
+                    .clipShape(RoundedRectangle(cornerRadius: AstraGlass.Radius.sheet, style: .continuous))
+                    .astraPanel(radius: AstraGlass.Radius.sheet, density: 0.6)
                 }
             }
             .frame(maxWidth: 560, alignment: .leading)
@@ -75,14 +53,6 @@ extension ContentView {
 #else
         EmptyView()
 #endif
-    }
-
-    private var journeyGuidanceDivider: some View {
-        Rectangle()
-            .fill(Color.primary.opacity(0.16))
-            .frame(height: 1)
-            .padding(.leading, 78)
-            .padding(.trailing, 14)
     }
 
     var isCurrentStepGuidanceExpanded: Bool {
@@ -143,13 +113,13 @@ extension ContentView {
         Group {
             if isCurrentStepGuidanceExpanded {
                 maneuverCard
-                    .contentShape(RoundedRectangle(cornerRadius: 21, style: .continuous))
+                    .contentShape(Rectangle())
                     .onTapGesture {
 #if os(iOS)
                         guard currentStepGuidancePhase < .lanes,
                               navigationStore.state.status != .rerouting else { return }
 #endif
-                        withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) {
+                        withAnimation(reduceMotion ? nil : AstraGlass.spring) {
                             currentStepExpandedOverride = false
                         }
                     }
@@ -161,13 +131,13 @@ extension ContentView {
                     .accessibilityAddTraits(.isButton)
                     .accessibilityHint("Stuknij, aby zwinąć informacje o kroku")
 #endif
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(.opacity)
             } else {
                 compactCurrentStepGuidance
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(.opacity)
             }
         }
-        .animation(.spring(response: 0.34, dampingFraction: 0.88), value: isCurrentStepGuidanceExpanded)
+        .animation(reduceMotion ? nil : AstraGlass.spring, value: isCurrentStepGuidanceExpanded)
     }
 
     private var currentStepGuidanceDistance: Double {
@@ -186,52 +156,43 @@ extension ContentView {
 
     private var compactCurrentStepGuidance: some View {
         let maneuver = navigationStore.state.progress?.nextManeuver
-        let fallbackSymbol = "arrow.up"
-        let instruction = maneuver?.displayInstruction
-            ?? "Kontynuuj do celu"
+        let instruction = maneuver?.displayInstruction ?? "Kontynuuj do celu"
 
         return Button {
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.88)) {
+            withAnimation(reduceMotion ? nil : AstraGlass.spring) {
                 currentStepExpandedOverride = true
             }
         } label: {
-            HStack(spacing: 10) {
-                ManeuverIcon(type: maneuver?.type, fallbackSymbol: maneuver?.iconName ?? fallbackSymbol, size: 25, roundabout: maneuver?.roundabout)
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            HStack(spacing: 13) {
+                ManeuverLens(maneuver: maneuver, size: 48)
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 1) {
 #if os(iOS)
                     Text(currentStepGuidanceDistanceText)
-                        .font(.system(size: 18, weight: .bold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(Color.naviTextPrimary)
+                        .font(.system(.title3, design: .rounded, weight: .bold))
+                        .monospacedDigit()
                         .contentTransition(.numericText())
 #endif
                     Text(instruction)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Color.naviTextPrimary)
+                        .font(.subheadline.weight(.semibold))
                         .lineLimit(2)
                         .minimumScaleFactor(0.85)
-
                     if let streetLine = maneuver?.streetLine {
                         Text(streetLine)
-                            .font(.caption.weight(.medium))
+                            .font(.footnote)
                             .foregroundStyle(Color.naviTextSecondary)
                             .lineLimit(1)
                     }
                 }
+                .foregroundStyle(Color.naviTextPrimary)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(Color.naviTextSecondary)
-                    .frame(width: 18, height: 18)
+                AstraChevron(symbol: "chevron.down")
             }
-            .padding(.horizontal, 7)
-            .padding(.vertical, 7)
+            .padding(12)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.astraPress)
 #if os(iOS)
         .accessibilityLabel("\(currentStepGuidanceDistanceText), \(instruction)")
 #else
@@ -246,10 +207,10 @@ extension ContentView {
         if navigationStore.state.transportMode == .car {
             drivingNavigationPanel(maxHeight: maxHeight, bottomInset: bottomInset)
         } else {
-            standardJourneyNavigationPanel(maxHeight: maxHeight)
+            standardJourneyNavigationPanel(maxHeight: maxHeight, bottomInset: bottomInset)
         }
 #else
-        standardJourneyNavigationPanel(maxHeight: maxHeight)
+        standardJourneyNavigationPanel(maxHeight: maxHeight, bottomInset: 0)
 #endif
     }
 
@@ -262,63 +223,46 @@ extension ContentView {
                               isTrackingFinger: $isNavigationPanelTrackingFinger,
                               mediumHeightFraction: 0.52,
                               minimumMediumHeight: 350,
-                              dragHandleHeight: 44,
-                              hidesExpandedChevron: true,
                               fitsPeekToHeader: true,
-                              bottomContentInset: bottomInset,
+                              bottomContentInset: max(0, bottomInset - 8),
+                              floatsAboveEdges: true,
                               pinnedHeader: { _, _ in
             drivingNavigationSummary(compact: maxHeight < 300)
         }) { detent, progress in
-            // Keep the same layout through every detent. The growing viewport
-            // reveals details below the pinned summary during the drag itself.
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 8) {
+            // Ten sam układ we wszystkich wysokościach: przeciąganie tylko odsłania
+            // kolejne szczegóły pod przypiętym podsumowaniem.
+            VStack(alignment: .leading, spacing: AstraGlass.Space.section) {
+                VStack(alignment: .leading, spacing: 10) {
                     drivingNavigationDestination
                     routeTrafficDelaySummary
-                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 drivingNavigationPrimaryActions
 
-                VStack(alignment: .leading, spacing: 8) {
-                    drivingNavigationSectionTitle("Trasa i mapa")
+                VStack(alignment: .leading, spacing: AstraGlass.Space.medium) {
+                    AstraSectionHeader("Trasa i mapa")
                     drivingNavigationRouteOptions
                 }
 
                 if let confidence = navigationStore.state.etaConfidence, confidence.level == .blocked {
-                    Label {
-                        Text(confidence.explanation)
-                            .fixedSize(horizontal: false, vertical: true)
-                    } icon: {
-                        Image(systemName: "info.circle")
-                    }
-                    .font(.footnote)
-                    .foregroundStyle(Color.naviTextSecondary)
+                    AstraNotice(confidence.explanation, symbol: "info.circle")
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 18)
             .padding(.top, 16)
             .padding(.bottom, 20)
-            // A drag must never turn into an accidental action on newly exposed
-            // controls. Clipped details also stay out of the compact VO order.
+            // Przeciąganie nie może uruchomić akcji na odsłanianych kontrolkach,
+            // a ukryte szczegóły nie trafiają do kolejności VoiceOver.
             .allowsHitTesting(detent != .peek && !isMapBottomSheetDragging)
             .accessibilityHidden(detent == .peek || isMapBottomSheetDragging || progress <= 0)
         } footer: { _, _ in
-            VStack(spacing: 0) {
-                Divider()
-                Button(role: .destructive) { navigationStore.stop() } label: {
-                    Label("Zakończ nawigację", systemImage: "stop.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .foregroundStyle(Color(naviHex: NaviAstraColorPalette.danger))
-                        .background(Color(naviHex: NaviAstraColorPalette.danger).opacity(0.1),
-                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .disabled(isMapBottomSheetDragging)
-                .accessibilityHint("Kończy bieżącą podróż i prowadzenie do celu")
-                .padding(.horizontal, 20)
-                .padding(.vertical, 8)
+            AstraActionButton("Zakończ nawigację", symbol: "stop.fill", kind: .destructive) {
+                navigationStore.stop()
             }
+            .disabled(isMapBottomSheetDragging)
+            .accessibilityHint("Kończy bieżącą podróż i prowadzenie do celu")
+            .padding(.horizontal, 18)
+            .padding(.top, 8)
+            .padding(.bottom, 10)
         }
     }
 
@@ -333,135 +277,114 @@ extension ContentView {
         let remaining = remainingDistance.map(distance) ?? "—"
 
         return Button {
-            withAnimation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.86)) {
+            withAnimation(reduceMotion ? nil : AstraGlass.spring) {
                 navigationPanelDetent = navigationPanelDetent == .expanded ? .peek
                     : (navigationPanelDetent == .peek ? .medium : .expanded)
             }
         } label: {
-            HStack(alignment: .center, spacing: compact ? 8 : 12) {
-                DrivingNavigationMetric(value: arrival, caption: "Przyjazd", prominent: true, compact: compact)
-                Divider().frame(height: compact ? 24 : 36).accessibilityHidden(true)
-                DrivingNavigationMetric(value: duration, caption: "Pozostało", compact: compact)
-                DrivingNavigationMetric(value: remaining, caption: "Do celu", compact: compact)
+            HStack(alignment: .lastTextBaseline, spacing: compact ? 10 : 16) {
+                AstraMetric(value: arrival, caption: "Przyjazd", tint: .accentColor,
+                            emphasis: compact ? .regular : .hero)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .layoutPriority(1)
+                AstraMetric(value: duration, caption: "Pozostało", emphasis: compact ? .compact : .regular)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                AstraMetric(value: remaining, caption: "Do celu", emphasis: compact ? .compact : .regular)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, minHeight: compact ? 44 : 60)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Przyjazd o \(arrival), pozostało \(duration), do celu \(remaining)")
         .accessibilityHint(navigationPanelDetent == .expanded
             ? "Zwiń opcje podróży" : "Rozwiń opcje podróży")
-        .padding(.horizontal, 20)
-        .padding(.bottom, compact ? 4 : 14)
-        .overlay(alignment: .bottom) {
-            Divider().padding(.horizontal, 20)
-        }
+        .padding(.horizontal, 22)
+        .padding(.bottom, compact ? 4 : 12)
     }
 
     private var drivingNavigationDestination: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "flag.checkered")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 36, height: 36)
-                .background(Color.accentColor.opacity(0.1),
-                            in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                .accessibilityHidden(true)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(currentJourneyLeg?.following == nil ? "Cel podróży" : "Najbliższy przystanek")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(Color.naviTextSecondary)
-                Text(currentJourneyLeg?.current.name ?? navigationStore.state.destination?.name ?? "Cel")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.naviTextPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let following = currentJourneyLeg?.following {
-                    Text("Następnie: \(following.name)")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.naviTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .accessibilityElement(children: .combine)
+        let following = currentJourneyLeg?.following
+        return AstraRow(currentJourneyLeg?.current.name ?? navigationStore.state.destination?.name ?? "Cel",
+                        subtitle: following.map { "Następnie: \($0.name)" } ?? "Cel podróży",
+                        symbol: following == nil ? "flag.checkered" : "mappin.and.ellipse",
+                        filledIcon: true) { EmptyView() }
+            .astraCard(padding: 14)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(following == nil ? "Cel podróży" : "Najbliższy przystanek")
+            .accessibilityValue([currentJourneyLeg?.current.name ?? navigationStore.state.destination?.name,
+                                 following.map { "następnie \($0.name)" }].compactMap { $0 }.joined(separator: ", "))
     }
 
     private var drivingNavigationPrimaryActions: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                Menu {
-                    ForEach(activeJourneyNearbyCategories) { category in
-                        Button(category.title, systemImage: category.symbol) {
-                            presentNearbyAfterMenuDismissal(category)
-                        }
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+            Menu {
+                ForEach(activeJourneyNearbyCategories) { category in
+                    Button(category.title, systemImage: category.symbol) {
+                        presentNearbyAfterMenuDismissal(category)
                     }
-                } label: {
-                    DrivingNavigationActionLabel(title: "Po trasie", symbol: "magnifyingglass", prominent: true)
                 }
-                Button {
-                    addingWaypoint = true
-                    appRouter.present(.search)
-                } label: {
-                    DrivingNavigationActionLabel(title: "Dodaj przystanek", symbol: "plus.circle")
-                }
-                .disabled(navigationStore.state.waypoints.count >= 8)
-                .accessibilityHint(navigationStore.state.waypoints.count >= 8
-                    ? "Osiągnięto limit ośmiu przystanków" : "Wyszukaj miejsce i dodaj je do trasy")
+            } label: {
+                AstraTileLabel(title: "Po trasie", symbol: "magnifyingglass", prominent: true)
             }
-            .buttonStyle(.plain)
+            Button {
+                addingWaypoint = true
+                appRouter.present(.search)
+            } label: {
+                AstraTileLabel(title: "Dodaj przystanek", symbol: "plus.circle.fill")
+            }
+            .disabled(navigationStore.state.waypoints.count >= 8)
+            .accessibilityHint(navigationStore.state.waypoints.count >= 8
+                ? "Osiągnięto limit ośmiu przystanków" : "Wyszukaj miejsce i dodaj je do trasy")
         }
+        .buttonStyle(.astraPress)
     }
 
     private var drivingNavigationRouteOptions: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 10) {
             if upcomingRoadManeuvers.count > 1 {
                 Button {
-                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                    withAnimation(reduceMotion ? nil : AstraGlass.spring) {
                         journeyGuidanceExpanded.toggle()
                         if journeyGuidanceExpanded { navigationPanelDetent = .expanded }
                     }
                 } label: {
-                    DrivingNavigationOptionLabel(title: "Kolejne manewry", symbol: "list.bullet",
-                                                 expanded: journeyGuidanceExpanded)
+                    AstraRow("Kolejne manewry", symbol: "arrow.triangle.turn.up.right.diamond.fill",
+                             tint: .astraRoute) {
+                        AstraChevron(symbol: journeyGuidanceExpanded ? "chevron.up" : "chevron.down")
+                    }
                 }
                 .accessibilityHint(journeyGuidanceExpanded
                     ? "Ukryj listę kolejnych manewrów" : "Pokaż listę kolejnych manewrów")
                 if journeyGuidanceExpanded {
                     journeyRoadManeuverTimeline
-                        .padding(.vertical, 8)
                 }
-                Divider().padding(.leading, 42)
+                AstraRowDivider()
             }
 
             Button { presentNearby(.parking, nearDestination: true) } label: {
-                DrivingNavigationOptionLabel(title: "Parking przy celu", symbol: "parkingsign.circle")
+                AstraRow("Parking przy celu", symbol: "parkingsign", tint: .astraInfo)
             }
-            Divider().padding(.leading, 42)
+            AstraRowDivider()
             Button { appRouter.present(.trafficDetails) } label: {
-                DrivingNavigationOptionLabel(title: "Ruch na żywo", symbol: "car.side")
+                AstraRow("Ruch na żywo", symbol: "car.2.fill", tint: .astraWarning)
             }
-            Divider().padding(.leading, 42)
+            AstraRowDivider()
             Menu {
                 mapLayerMenuActions
             } label: {
-                DrivingNavigationOptionLabel(title: "Wygląd i warstwy", symbol: "square.3.layers.3d")
+                AstraRow("Wygląd i warstwy", symbol: "square.3.layers.3d", tint: .astraSuccess) {
+                    AstraChevron(symbol: "chevron.up.chevron.down")
+                }
             }
             .accessibilityLabel("Wygląd i warstwy mapy")
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.astraPress)
+        .astraCard(padding: 14)
     }
 
-    private func drivingNavigationSectionTitle(_ title: String) -> some View {
-        Text(title)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Color.naviTextSecondary)
-            .accessibilityAddTraits(.isHeader)
-    }
 #endif
 
-    private func standardJourneyNavigationPanel(maxHeight: CGFloat) -> some View {
+    private func standardJourneyNavigationPanel(maxHeight: CGFloat, bottomInset: CGFloat) -> some View {
         NavigationBottomSheet(detent: $navigationPanelDetent,
                               maximumHeight: maxHeight,
                               accessibilityLabel: "Panel prowadzenia",
@@ -470,164 +393,125 @@ extension ContentView {
                               minimumPeekHeight: navigationStore.state.transportMode == .transit ? 156 : nil,
                               minimumMediumHeight: navigationStore.state.transportMode == .transit ? nil : 280,
                               resizesFromContent: false,
+                              floatsAboveEdges: true,
                               onClose: navigationStore.state.transportMode == .transit
                                 ? { navigationStore.stop() } : nil,
                               closeAccessibilityLabel: "Zakończ nawigację") { detent, _ in
-            VStack(spacing: 0) {
+            Group {
                 if navigationStore.state.transportMode == .transit {
-                    if let transitLeg = activeTransitLeg {
-                        if detent != .peek {
-                            transitNavigationStepPanel(transitLeg, expanded: detent == .expanded)
-                                .padding(.horizontal, 20)
-                                .padding(.top, 8)
-
-                            if detent == .expanded {
-                                if let journey = navigationStore.state.route?.journey {
-                                    HStack(alignment: .top) {
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text("Cel podróży").font(.caption)
-                                                .foregroundStyle(Color.naviTextSecondary)
-                                            Text(navigationStore.state.destination?.name ?? journey.legs.last?.to ?? "Cel")
-                                                .font(.subheadline.weight(.semibold))
-                                                .fixedSize(horizontal: false, vertical: true)
-                                        }
-                                        Spacer(minLength: 12)
-                                        VStack(alignment: .trailing, spacing: 4) {
-                                            Text("Przyjazd wg trasy").font(.caption)
-                                                .foregroundStyle(Color.naviTextSecondary)
-                                            Text(journey.arrival.formatted(date: .omitted, time: .shortened))
-                                                .font(.subheadline.weight(.semibold).monospacedDigit())
-                                        }
-                                    }
-                                    .padding(14)
-                                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
-                                    .padding(.horizontal, 20)
-                                    .padding(.top, 16)
-                                }
-                                Button {
-                                    withAnimation(.easeInOut(duration: 0.2)) {
-                                        showsFullTransitItinerary.toggle()
-                                    }
-                                } label: {
-                                    Label(showsFullTransitItinerary
-                                          ? "Ukryj pełny przebieg" : "Pokaż pełny przebieg",
-                                          systemImage: showsFullTransitItinerary ? "chevron.up" : "chevron.down")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(Color.accentColor)
-                                        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .padding(.horizontal, 20)
-                                .padding(.top, 4)
-
-                                if showsFullTransitItinerary {
-                                    transitJourneyTimeline
-                                        .padding(.horizontal, 18)
-                                        .padding(.top, 4)
-                                }
-
-                            }
-
-                            journeyNavigationQuickActions
-                                .padding(.horizontal, 18)
-                                .padding(.top, 8)
-                        } else {
-                            transitCompactNavigationSummary(transitLeg)
-                                .padding(.horizontal, 18)
-                                .padding(.top, detent == .peek ? 0 : 4)
-                        }
-                    } else {
-                        ContentUnavailableView(
-                            "Brak aktywnego etapu",
-                            systemImage: "tram.fill",
-                            description: Text("Nie ma teraz szczegółów kolejnego odcinka podróży."))
-                            .padding(.horizontal, 18)
-                    }
+                    transitJourneyPanelContent(detent: detent)
                 } else {
-                    if detent == .expanded && isOnRoadDrivingLeg {
-                        navigationRoadAlertsPanel
-                            .padding(.horizontal, 18)
-                            .padding(.bottom, 12)
-                    }
-                    journeyNavigationSummaryRow(detent: detent)
-                        .padding(.horizontal, 18)
-                        .padding(.top, detent == .peek ? 0 : 4)
-#if os(iOS)
-                    routeTrafficDelaySummary
-                        .padding(.horizontal, 18)
-                        .padding(.top, 4)
-#endif
-                    if detent == .expanded, navigationStore.state.transportMode == .car,
-                       let confidence = navigationStore.state.etaConfidence, confidence.level == .blocked {
-                        Text(confidence.explanation).font(.caption).foregroundStyle(.secondary)
-                            .padding(.horizontal, 18).padding(.bottom, 6)
-                    }
-
-                    if detent == .expanded {
-                        journeyDestinationRow
-                            .padding(.horizontal, 18)
-                            .padding(.top, 14)
-                    }
-
-                    if detent != .peek {
-#if os(iOS)
-                        if showsRoadManeuverTimeline, upcomingRoadManeuvers.count > 1 {
-                            VStack(alignment: .leading, spacing: 0) {
-                                Button {
-                                    withAnimation(.easeInOut(duration: 0.2)) {
-                                        journeyGuidanceExpanded.toggle()
-                                    }
-                                } label: {
-                                    Label(journeyGuidanceExpanded ? "Ukryj kroki" : "Pokaż wszystkie kroki",
-                                          systemImage: journeyGuidanceExpanded ? "chevron.up" : "chevron.down")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Color.accentColor)
-                                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .padding(.horizontal, 18)
-
-                                if journeyGuidanceExpanded {
-                                    journeyRoadManeuverTimeline
-                                }
-                            }
-                            .padding(.top, 8)
-                        }
-#endif
-                        journeyNavigationQuickActions
-                            .padding(.horizontal, 18)
-                            .padding(.top, 14)
-                    }
+                    roadJourneyPanelContent(detent: detent)
                 }
             }
-            .padding(.bottom, detent == .peek ? 2 : 10)
+            .padding(.horizontal, 18)
+            .padding(.bottom, detent == .peek ? 2 : 14)
         } footer: { detent, _ in
             if detent == .expanded {
-                VStack(spacing: 0) {
+                VStack(spacing: 10) {
                     journeyNavigationPrimaryActions
-                        .padding(.horizontal, 18)
-                        .padding(.top, 10)
-
-                    Rectangle()
-                        .fill(Color.primary.opacity(0.12))
-                        .frame(height: 1)
-
-                    Button(role: .destructive) {
+                    AstraActionButton("Zakończ nawigację", symbol: "stop.fill", kind: .destructive) {
                         navigationStore.stop()
-                    } label: {
-                        Label("Zakończ nawigację", systemImage: "stop.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity, minHeight: 48)
-                            .foregroundStyle(Color(naviHex: NaviAstraColorPalette.danger))
-                            .background(Color(naviHex: NaviAstraColorPalette.danger).opacity(0.12), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
                     }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, 18)
-                    .padding(.top, 10)
-                    .padding(.bottom, 18)
                 }
+                .padding(.horizontal, 18)
+                .padding(.top, 10)
+                .padding(.bottom, max(18, bottomInset))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func transitJourneyPanelContent(detent: NavigationBottomSheetDetent) -> some View {
+        if let transitLeg = activeTransitLeg {
+            if detent == .peek {
+                transitCompactNavigationSummary(transitLeg)
+            } else {
+                VStack(alignment: .leading, spacing: 18) {
+                    transitNavigationStepPanel(transitLeg, expanded: detent == .expanded)
+
+                    if detent == .expanded {
+                        if let journey = navigationStore.state.route?.journey {
+                            AstraRow(navigationStore.state.destination?.name ?? journey.legs.last?.to ?? "Cel",
+                                     subtitle: "Cel podróży", symbol: "flag.checkered", filledIcon: true) {
+                                AstraMetric(value: PolishRegionalFormat.time(journey.arrival),
+                                            caption: "Przyjazd", emphasis: .compact, alignment: .trailing)
+                            }
+                            .astraCard(padding: 14)
+                        }
+
+                        VStack(alignment: .leading, spacing: 14) {
+                            Button {
+                                withAnimation(reduceMotion ? nil : AstraGlass.spring) {
+                                    showsFullTransitItinerary.toggle()
+                                }
+                            } label: {
+                                AstraRow(showsFullTransitItinerary ? "Ukryj pełny przebieg" : "Pokaż pełny przebieg",
+                                         symbol: "point.topleft.down.to.point.bottomright.curvepath") {
+                                    AstraChevron(symbol: showsFullTransitItinerary ? "chevron.up" : "chevron.down")
+                                }
+                            }
+                            .buttonStyle(.astraPress)
+
+                            if showsFullTransitItinerary {
+                                transitJourneyTimeline
+                            }
+                        }
+                        .astraCard(padding: 14)
+                    }
+
+                    journeyNavigationQuickActions
+                }
+            }
+        } else {
+            AstraEmptyState("Brak aktywnego etapu",
+                            message: "Nie ma teraz szczegółów kolejnego odcinka podróży.",
+                            symbol: "tram.fill")
+        }
+    }
+
+    private func roadJourneyPanelContent(detent: NavigationBottomSheetDetent) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if detent == .expanded && isOnRoadDrivingLeg {
+                navigationRoadAlertsPanel
+            }
+            journeyNavigationSummaryRow(detent: detent)
+#if os(iOS)
+            routeTrafficDelaySummary
+#endif
+            if detent == .expanded, navigationStore.state.transportMode == .car,
+               let confidence = navigationStore.state.etaConfidence, confidence.level == .blocked {
+                AstraNotice(confidence.explanation, symbol: "info.circle")
+            }
+
+            if detent == .expanded {
+                journeyDestinationRow
+            }
+
+            if detent != .peek {
+#if os(iOS)
+                if showsRoadManeuverTimeline, upcomingRoadManeuvers.count > 1 {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Button {
+                            withAnimation(reduceMotion ? nil : AstraGlass.spring) {
+                                journeyGuidanceExpanded.toggle()
+                            }
+                        } label: {
+                            AstraRow(journeyGuidanceExpanded ? "Ukryj kroki" : "Pokaż wszystkie kroki",
+                                     symbol: "arrow.triangle.turn.up.right.diamond.fill", tint: .astraRoute) {
+                                AstraChevron(symbol: journeyGuidanceExpanded ? "chevron.up" : "chevron.down")
+                            }
+                        }
+                        .buttonStyle(.astraPress)
+
+                        if journeyGuidanceExpanded {
+                            journeyRoadManeuverTimeline
+                        }
+                    }
+                    .astraCard(padding: 14)
+                }
+#endif
+                journeyNavigationQuickActions
             }
         }
     }
@@ -653,19 +537,19 @@ extension ContentView {
             let walkingTime = transitWalkingRemainingTime(for: leg, at: context.date)
             let remainingTime = max(0, arrival.timeIntervalSince(context.date))
 
-            HStack(spacing: 12) {
+            HStack(spacing: 13) {
                 transitNavigationLineBadge(for: leg)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(transitNavigationInstruction(for: leg))
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.headline)
                         .foregroundStyle(Color.naviTextPrimary)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(leg.mode.uppercased() == "WALK"
                          ? (walkingTime.map { "Pieszo · około \(compactRouteTime($0))" } ?? "Dojście: trasa niedostępna")
-                         : boarding ? "Odjazd \(departure.formatted(date: .omitted, time: .shortened))"
+                         : boarding ? "Odjazd \(PolishRegionalFormat.time(departure))"
                          : "\(remainingStops.map { transitStopCountText($0) + " · " } ?? "")\(compactRouteTime(remainingTime))")
-                        .font(.caption.weight(.medium))
+                        .font(.subheadline)
                         .foregroundStyle(Color.naviTextSecondary)
                         .lineLimit(1)
                 }
@@ -686,89 +570,62 @@ extension ContentView {
                 ?? orderedStops.first?.departure ?? leg.departure
             let arrival = activeTransitArrival(for: leg)
             let nextStop = upcomingTransitStops(for: leg, at: context.date, tracking: tracking).first
-            let remainingStops = tracking?.stopsUntilAlighting
-            let walkingTime = transitWalkingRemainingTime(for: leg, at: context.date)
 
             VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .top, spacing: 13) {
                     transitNavigationLineBadge(for: leg)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(walking ? "DOJŚCIE PIESZO" : boarding ? "WSIĄDŹ NA PRZYSTANKU" : "WYSIĄDŹ NA PRZYSTANKU")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.naviTextSecondary)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(walking ? "Dojście pieszo" : boarding ? "Wsiądź na przystanku" : "Wysiądź na przystanku")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
                         Text(boarding ? leg.from : leg.to)
                             .font(.title2.weight(.bold))
                             .foregroundStyle(Color.naviTextPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
                         if !walking {
                             Text("Kierunek: \(leg.direction ?? leg.to)")
                                 .font(.subheadline)
                                 .foregroundStyle(Color.naviTextSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
 
                 if walking {
-                    Label(walkingTime.map { "Około \(compactRouteTime($0)) pieszo" } ?? "Dojście: trasa niedostępna", systemImage: "figure.walk")
-                        .font(.subheadline.weight(.semibold))
-                    if let legs = navigationStore.state.route?.journey?.legs,
-                       let index = legs.firstIndex(where: { $0.id == leg.id }),
-                       let nextRide = legs.dropFirst(index + 1).first(where: { $0.mode.uppercased() != "WALK" }) {
-                        HStack(spacing: 10) {
-                            transitNavigationLineBadge(for: nextRide)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("Następnie: \(nextRide.direction ?? nextRide.to)")
-                                    .font(.subheadline.weight(.semibold))
-                                Text("Odjazd \(nextRide.departure.formatted(date: .omitted, time: .shortened))")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(Color.naviTextSecondary)
-                            }
-                        }
-                    }
+                    transitWalkingStepDetails(leg, at: context.date)
                 } else {
                     HStack(alignment: .top, spacing: 16) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(boarding ? "Odjazd" : "Do wysiadki")
-                                .font(.caption).foregroundStyle(Color.naviTextSecondary)
-                            Text(boarding ? departure.formatted(date: .omitted, time: .shortened)
-                                 : compactRouteTime(max(0, arrival.timeIntervalSince(context.date))))
-                                .font(.title3.weight(.bold).monospacedDigit())
-                        }
+                        AstraMetric(value: boarding ? PolishRegionalFormat.time(departure)
+                                        : compactRouteTime(max(0, arrival.timeIntervalSince(context.date))),
+                                    caption: boarding ? "Odjazd" : "Do wysiadki", emphasis: .hero)
                         Spacer(minLength: 0)
-                        VStack(alignment: .trailing, spacing: 4) {
+                        VStack(alignment: .trailing, spacing: 6) {
                             if boarding {
-                                Text(departure > context.date ? "Za \(transitETA(departure, now: context.date))" : "Sprawdź odjazd na przystanku")
-                                    .font(.subheadline.weight(.semibold))
-                            } else if let remainingStops {
-                                Text(transitStopCountText(remainingStops))
-                                    .font(.subheadline.weight(.semibold))
+                                Text(departure > context.date
+                                     ? "Za \(transitETA(departure, now: context.date))" : "Sprawdź odjazd na przystanku")
+                                    .font(.headline)
+                            } else if let remainingStops = tracking?.stopsUntilAlighting {
+                                Text(transitStopCountText(remainingStops)).font(.headline)
                             }
                             if let journey = navigationStore.state.route?.journey {
                                 Text(transitTimeSourceLabel(for: leg, in: journey))
-                                    .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                                    .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                             }
                         }
+                        .multilineTextAlignment(.trailing)
                     }
-                    .padding(14)
-                    .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
+                    .astraCard(tint: .accentColor)
+
                     if let delay = displayedTransitDelay(for: leg), abs(delay) >= 30 {
-                        Label(delayLabel(TimeInterval(delay)), systemImage: "clock.badge.exclamationmark")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(transitDelayColor(delay))
+                        AstraBadge(title: delayLabel(TimeInterval(delay)), symbol: "clock.badge.exclamationmark",
+                                   tint: transitDelayColor(delay))
                     }
                     if !boarding, let nextStop {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Następny przystanek")
-                                .font(.caption).foregroundStyle(Color.naviTextSecondary)
-                            Text(nextStop.name).font(.subheadline.weight(.semibold))
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
+                        AstraRow(nextStop.name, subtitle: "Następny przystanek",
+                                 symbol: "smallcircle.filled.circle") { EmptyView() }
                     }
                 }
 
                 if expanded {
-                    Divider()
                     transitNavigationStopTimeline(
                         origin: leg.from, originTime: departure,
                         destination: leg.to, destinationTime: arrival,
@@ -780,54 +637,77 @@ extension ContentView {
         }
     }
 
+    @ViewBuilder
+    private func transitWalkingStepDetails(_ leg: JourneyLeg, at date: Date) -> some View {
+        AstraBadge(title: transitWalkingRemainingTime(for: leg, at: date)
+                       .map { "Około \(compactRouteTime($0)) pieszo" } ?? "Dojście: trasa niedostępna",
+                   symbol: "figure.walk")
+        if let legs = navigationStore.state.route?.journey?.legs,
+           let index = legs.firstIndex(where: { $0.id == leg.id }),
+           let nextRide = legs.dropFirst(index + 1).first(where: { $0.mode.uppercased() != "WALK" }) {
+            HStack(spacing: 13) {
+                transitNavigationLineBadge(for: nextRide)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Następnie: \(nextRide.direction ?? nextRide.to)")
+                        .font(.subheadline.weight(.semibold))
+                    Text("Odjazd \(PolishRegionalFormat.time(nextRide.departure))")
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(Color.naviTextSecondary)
+                }
+            }
+            .astraCard(padding: 14)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
     private func transitNavigationStopTimeline(origin: String,
                                                originTime: Date,
                                                destination: String,
                                                destinationTime: Date,
                                                rideDescription: String) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(rideDescription, systemImage: "point.topleft.down.to.point.bottomright.curvepath")
-                .font(.caption.weight(.medium)).foregroundStyle(Color.naviTextSecondary)
-            ForEach(0..<2, id: \.self) { index in
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: index == 0 ? "circle" : "largecircle.fill.circle")
-                        .foregroundStyle(Color.accentColor)
-                        .frame(width: 20)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(index == 0 ? "Początek etapu" : "Koniec etapu")
-                            .font(.caption).foregroundStyle(Color.naviTextSecondary)
-                        Text(index == 0 ? origin : destination)
-                            .font(.subheadline.weight(.semibold))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 8)
-                    Text((index == 0 ? originTime : destinationTime).formatted(date: .omitted, time: .shortened))
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(Color.naviTextSecondary)
-                }
-                .accessibilityElement(children: .combine)
+        HStack(alignment: .top, spacing: 14) {
+            VStack(spacing: 4) {
+                Circle().strokeBorder(Color.accentColor, lineWidth: 3).frame(width: 14, height: 14)
+                Capsule().fill(Color.accentColor.gradient).frame(width: 4).frame(minHeight: 44)
+                Circle().fill(Color.accentColor).frame(width: 14, height: 14)
+            }
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 8) {
+                transitNavigationStopRow(origin, time: originTime, label: "Początek etapu")
+                Text(rideDescription)
+                    .font(.footnote)
+                    .foregroundStyle(Color.naviTextSecondary)
+                transitNavigationStopRow(destination, time: destinationTime, label: "Koniec etapu")
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
+        .astraCard()
+    }
+
+    private func transitNavigationStopRow(_ name: String, time: Date, label: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(name).font(.subheadline.weight(.semibold))
+            Spacer(minLength: 8)
+            Text(PolishRegionalFormat.time(time))
+                .font(.subheadline.weight(.semibold).monospacedDigit())
+                .foregroundStyle(Color.naviTextSecondary)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue("\(name), \(PolishRegionalFormat.time(time))")
     }
 
     @ViewBuilder
     private func transitNavigationLineBadge(for leg: JourneyLeg) -> some View {
-        Group {
-            if let line = leg.line, !line.isEmpty {
-                Text(line)
-                    .font(.system(size: 17, weight: .bold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(Color.black.opacity(0.68))
-            } else {
-                Image(systemName: transitLegSymbol(for: leg))
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Color.black.opacity(0.62))
-            }
+        if let line = leg.line, !line.isEmpty {
+            AstraLineBadge(line: line,
+                           color: mapTransitColor(leg.lineColorHex ?? NaviAstraColorPalette.transitFallback),
+                           symbol: transitLegSymbol(for: leg), large: true)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Linia \(line)")
+        } else {
+            AstraIconTile(symbol: transitLegSymbol(for: leg), size: 44, filled: true)
         }
-        .frame(minWidth: 46, minHeight: 42)
-        .padding(.horizontal, 3)
-        .background(Color.white.opacity(0.9), in: Capsule())
-        .overlay(Capsule().stroke(mapTransitColor(leg.lineColorHex ?? NaviAstraColorPalette.transitFallback), lineWidth: 3))
-        .accessibilityLabel(leg.line.map { "Linia \($0)" } ?? leg.mode)
     }
 
     private func transitNavigationInstruction(for leg: JourneyLeg) -> String {
@@ -850,59 +730,49 @@ extension ContentView {
         return Button {
             navigationPanelDetent = detent == .expanded ? .medium : .expanded
         } label: {
-            HStack(spacing: 4) {
-                journeySummaryMetric(value: remainingTime.map(arrivalTime) ?? "—", caption: "Przyjazd",
-                                     emphasis: .primary)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                journeySummaryMetric(value: remainingTime.map(time) ?? "—", caption: "Pozostało",
-                                     emphasis: .secondary)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                journeySummaryMetric(value: remainingDistance.map(distance) ?? "—", caption: "Do celu",
-                                     emphasis: .tertiary)
-                    .frame(maxWidth: .infinity, alignment: .center)
+            HStack(alignment: .lastTextBaseline, spacing: 16) {
+                AstraMetric(value: remainingTime.map(arrivalTime) ?? "—", caption: "Przyjazd",
+                            tint: .accentColor, emphasis: .hero)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .layoutPriority(1)
+                AstraMetric(value: remainingTime.map(time) ?? "—", caption: "Pozostało")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                AstraMetric(value: remainingDistance.map(distance) ?? "—", caption: "Do celu")
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, minHeight: 52, alignment: .center)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(journeyETAAccessibilityLabel(time: remainingTime, distance: remainingDistance))
         .accessibilityHint(detent == .expanded ? "Zwiń panel prowadzenia" : "Rozwiń panel prowadzenia")
-        .foregroundStyle(Color.naviTextPrimary)
     }
 
     private var journeyNavigationQuickActions: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Pozostałe opcje")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color.naviTextPrimary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 10)], spacing: 10) {
+            Menu {
+                mapLayerMenuActions
+            } label: {
+                AstraTileLabel(title: "Wygląd i warstwy", symbol: "square.3.layers.3d", tint: .astraSuccess)
+            }
+            .accessibilityLabel("Wygląd i warstwy mapy")
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 8)], spacing: 8) {
-                Menu {
-                    mapLayerMenuActions
-                } label: {
-                    journeyNavigationActionLabel("Wygląd i warstwy", symbol: "square.3.layers.3d")
-                }
-                .accessibilityLabel("Wygląd i warstwy mapy")
-
-                if supportsActiveTripTrafficDetails {
-                    Button { appRouter.present(.trafficDetails) } label: {
-                        journeyNavigationActionLabel("Ruch na żywo", symbol: "car.side")
-                    }
-                }
-
-                if supportsActiveTripDestinationParking {
-                    Button { presentNearby(.parking, nearDestination: true) } label: {
-                        journeyNavigationActionLabel("Parking przy celu", symbol: "parkingsign.circle")
-                    }
+            if supportsActiveTripTrafficDetails {
+                Button { appRouter.present(.trafficDetails) } label: {
+                    AstraTileLabel(title: "Ruch na żywo", symbol: "car.2.fill", tint: .astraWarning)
                 }
             }
-            .buttonStyle(.plain)
+
+            if supportsActiveTripDestinationParking {
+                Button { presentNearby(.parking, nearDestination: true) } label: {
+                    AstraTileLabel(title: "Parking przy celu", symbol: "parkingsign", tint: .astraInfo)
+                }
+            }
         }
+        .buttonStyle(.astraPress)
     }
 
     private var journeyNavigationPrimaryActions: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             Menu {
                 ForEach(activeJourneyNearbyCategories) { category in
                     Button(category.title, systemImage: category.symbol) {
@@ -910,51 +780,36 @@ extension ContentView {
                     }
                 }
             } label: {
-                journeyNavigationActionLabel("Po trasie", symbol: "magnifyingglass")
+                AstraActionLabel(title: "Po trasie", symbol: "magnifyingglass")
             }
-            .frame(maxWidth: .infinity)
 
             if supportsActiveTripWaypoints {
                 Button {
                     addingWaypoint = true
                     appRouter.present(.search)
                 } label: {
-                    journeyNavigationActionLabel("Dodaj przystanek", symbol: "plus.circle")
+                    AstraActionLabel(title: "Dodaj przystanek", symbol: "plus", kind: .secondary)
                 }
-                .buttonStyle(.plain)
                 .disabled(navigationStore.state.waypoints.count >= 8)
-                .frame(maxWidth: .infinity)
             }
         }
-        .buttonStyle(.plain)
-    }
-
-    private func journeyNavigationActionLabel(_ title: String, symbol: String) -> some View {
-        Label(title, systemImage: symbol)
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(Color.naviTextPrimary)
-            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-            .padding(.horizontal, 12)
-            .background(Color.primary.opacity(0.075), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .buttonStyle(.astraPress)
     }
 
     @ViewBuilder
     private var journeyNextStepPreview: some View {
         if showsRoadManeuverTimeline, let next = nextRoadManeuverAfterCurrent {
-            HStack(spacing: 11) {
-                ManeuverIcon(type: next.maneuver.type, fallbackSymbol: next.maneuver.iconName, size: 24, roundabout: next.maneuver.roundabout)
-                    .foregroundStyle(Color.naviTextPrimary)
-                    .frame(width: 32, height: 32)
-                    .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+            HStack(spacing: 12) {
+                ManeuverLens(maneuver: next.maneuver, size: 36, filled: false)
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 1) {
                     Text("Następnie: \(next.maneuver.displayInstruction)")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Color.naviTextPrimary)
                         .lineLimit(2)
                     if let streetLine = next.maneuver.streetLine {
                         Text(streetLine)
-                            .font(.system(size: 10, weight: .medium))
+                            .font(.caption)
                             .foregroundStyle(Color.naviTextSecondary)
                             .lineLimit(1)
                     }
@@ -963,14 +818,14 @@ extension ContentView {
 
                 if let stepDistance = next.distance, stepDistance > 0 {
                     Text("potem za \(distance(stepDistance))")
-                        .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
+                        .font(.footnote.weight(.semibold).monospacedDigit())
                         .foregroundStyle(Color.naviTextSecondary)
                         .lineLimit(1)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Następnie: \(next.maneuver.displayInstruction)\(next.distance.map { ", po bieżącym manewrze za \(distance($0))" } ?? "")")
         }
@@ -996,28 +851,6 @@ extension ContentView {
             return max(0, arrival.timeIntervalSinceNow)
         }
         return navigationStore.state.progress?.remainingTime
-    }
-
-    private var journeyMediumDestinationSummary: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "flag.checkered")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 30, height: 30)
-                .background(Color.accentColor.opacity(0.13), in: RoundedRectangle(cornerRadius: 10))
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Cel podróży")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(Color.naviTextSecondary)
-                Text(navigationStore.state.destination?.name ?? "")
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color.naviTextPrimary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 
     private var showsRoadManeuverTimeline: Bool {
@@ -1047,97 +880,62 @@ extension ContentView {
     @ViewBuilder
     private var journeyRoadManeuverTimeline: some View {
         if let route = navigationStore.state.route {
-            RouteInformationView(route: route).id(route.id)
-                .padding(.horizontal, 14)
-            if route.maneuvers.isEmpty {
-                Label("Instrukcje manewrów niedostępne", systemImage: "info.circle")
-                    .font(.caption)
-                    .foregroundStyle(Color.naviTextSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 14)
-                    .padding(.top, 4)
-            } else {
-                let upcoming = upcomingRoadManeuvers
-                let maneuvers = Array(upcoming.dropFirst())
-                if !maneuvers.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Pozostałe manewry")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color.naviTextPrimary)
-
-                        ScrollView(.vertical) {
-                            LazyVStack(alignment: .leading, spacing: 0) {
-                                ForEach(Array(maneuvers.enumerated()), id: \.element.id) { index, maneuver in
-                                    let previousShapeIndex = index == 0
-                                        ? (upcoming.first?.shapeIndex ?? journeyRoadManeuverStartShapeIndex)
-                                        : maneuvers[index - 1].shapeIndex
-                                    journeyRoadManeuverRow(
-                                        maneuver,
-                                        distanceToStep: routeDistance(
-                                            from: previousShapeIndex,
-                                            through: maneuver.shapeIndex,
-                                            on: route.coordinates),
-                                        isCurrent: false)
-
-                                    if index < maneuvers.count - 1 {
-                                        Rectangle()
-                                            .fill(Color.primary.opacity(0.15))
-                                            .frame(width: 2, height: 12)
-                                            .padding(.leading, 15)
-                                    }
-                                }
+            let upcoming = upcomingRoadManeuvers
+            let maneuvers = Array(upcoming.dropFirst())
+            VStack(alignment: .leading, spacing: 14) {
+                if route.maneuvers.isEmpty {
+                    AstraNotice("Instrukcje manewrów niedostępne", symbol: "info.circle")
+                } else if !maneuvers.isEmpty {
+                    ScrollView(.vertical) {
+                        LazyVStack(alignment: .leading, spacing: 14) {
+                            ForEach(Array(maneuvers.enumerated()), id: \.element.id) { index, maneuver in
+                                let previousShapeIndex = index == 0
+                                    ? (upcoming.first?.shapeIndex ?? journeyRoadManeuverStartShapeIndex)
+                                    : maneuvers[index - 1].shapeIndex
+                                journeyRoadManeuverRow(
+                                    maneuver,
+                                    distanceToStep: routeDistance(
+                                        from: previousShapeIndex,
+                                        through: maneuver.shapeIndex,
+                                        on: route.coordinates))
                             }
                         }
-                        .scrollIndicators(.hidden)
-                        .scrollBounceBehavior(.basedOnSize)
-                        .frame(maxHeight: 220)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
+                    .scrollIndicators(.hidden)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight: 260)
                 }
+                RouteInformationView(route: route).id(route.id)
             }
         }
     }
 
-    private func journeyRoadManeuverRow(_ maneuver: Maneuver,
-                                       distanceToStep: Double?,
-                                       isCurrent: Bool) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            ManeuverIcon(type: maneuver.type, fallbackSymbol: maneuver.iconName, size: 24, roundabout: maneuver.roundabout)
-                .foregroundStyle(isCurrent ? Color.accentColor : Color.naviTextSecondary)
-                .frame(width: 32, height: 32)
-                .background(isCurrent ? Color.accentColor.opacity(0.13) : Color.primary.opacity(0.055),
-                            in: RoundedRectangle(cornerRadius: 10))
+    private func journeyRoadManeuverRow(_ maneuver: Maneuver, distanceToStep: Double?) -> some View {
+        HStack(alignment: .top, spacing: 13) {
+            ManeuverLens(maneuver: maneuver, size: 38, filled: false)
 
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(maneuver.displayInstruction)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Color.naviTextPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 4)
-                    if isCurrent {
-                        Text("Teraz")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Color.accentColor)
-                    } else if let distanceToStep, distanceToStep > 0 {
-                        Text(distance(distanceToStep))
-                            .font(.system(size: 11, weight: .medium, design: .rounded).monospacedDigit())
-                            .foregroundStyle(Color.naviTextSecondary)
-                            .lineLimit(1)
-                    }
-                }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(maneuver.displayInstruction)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.naviTextPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let streetLine = maneuver.streetLine {
                     Text(streetLine)
-                        .font(.caption)
+                        .font(.footnote)
                         .foregroundStyle(Color.naviTextSecondary)
                         .lineLimit(1)
                 }
                 ManeuverInformationView(maneuver: maneuver)
             }
-            .padding(.top, 2)
+            Spacer(minLength: 4)
+            if let distanceToStep, distanceToStep > 0 {
+                Text(distance(distanceToStep))
+                    .font(.footnote.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(Color.naviTextSecondary)
+                    .lineLimit(1)
+            }
         }
-        .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: AstraGlass.target, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 
@@ -1166,53 +964,11 @@ extension ContentView {
     }
 
     var journeyDestinationRow: some View {
-        let currentLeg = currentJourneyLeg
-        return HStack(spacing: 12) {
-            Image(systemName: "flag.checkered")
-                .font(.system(size: 19, weight: .semibold))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 32, height: 32)
-                .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(activeJourneyTargetText)
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
-                    .lineLimit(1)
-                if let following = currentLeg?.following {
-                    Text("Po dotarciu: \(following.name)")
-                        .font(.caption)
-                        .foregroundStyle(Color.naviTextSecondary)
-                        .lineLimit(1)
-                }
-            }
-
-            Spacer(minLength: 0)
-        }
-        .foregroundStyle(Color.naviTextPrimary)
-        .padding(.horizontal, 13)
-        .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-        .modifier(NavigationGlassSurface(radius: 18))
-        .accessibilityElement(children: .combine)
-    }
-
-    private func journeySummaryMetric(value: String, caption: String,
-                                      emphasis: JourneySummaryMetricEmphasis) -> some View {
-        VStack(alignment: .center, spacing: 2) {
-            Text(value)
-                .font(.system(size: emphasis.valueSize,
-                              weight: emphasis.valueWeight,
-                              design: .rounded).monospacedDigit())
-                .foregroundStyle(Color.naviTextPrimary)
-                .multilineTextAlignment(.center)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            Text(caption)
-                .font(.system(size: 12, weight: .medium, design: .rounded))
-                .foregroundStyle(Color.naviTextSecondary)
-                .multilineTextAlignment(.center)
-                .lineLimit(1)
-        }
-        .fixedSize(horizontal: false, vertical: true)
+        AstraRow(activeJourneyTargetText,
+                 subtitle: currentJourneyLeg?.following.map { "Po dotarciu: \($0.name)" },
+                 symbol: "flag.checkered", filledIcon: true) { EmptyView() }
+            .astraCard(padding: 14)
+            .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
@@ -1477,15 +1233,12 @@ extension ContentView {
 
     func transitFreshnessIndicator(for journey: Journey) -> some View {
         let presentation = switch journey.realtimeFreshness {
-        case .live: ("dot.radiowaves.left.and.right", Color(naviHex: NaviAstraColorPalette.success))
-        case .degraded: ("clock.badge.exclamationmark", Color(naviHex: NaviAstraColorPalette.warning))
+        case .live: ("dot.radiowaves.left.and.right", Color.astraSuccess)
+        case .degraded: ("clock.badge.exclamationmark", Color.astraWarning)
         case .stale: ("clock", Color.naviTextInactive)
-        case .unavailable: ("minus.circle", Color(naviHex: NaviAstraColorPalette.info))
+        case .unavailable: ("minus.circle", Color.astraInfo)
         }
-        return Label(transitRealtimeStatus(for: journey), systemImage: presentation.0)
-            .font(.caption2.weight(.medium))
-            .foregroundStyle(presentation.1)
-            .lineLimit(2)
+        return AstraBadge(title: transitRealtimeStatus(for: journey), symbol: presentation.0, tint: presentation.1)
             .accessibilityElement(children: .combine)
     }
 
@@ -1556,7 +1309,7 @@ extension ContentView {
                     }
                     Spacer(minLength: 0)
                     if let nextRide {
-                        Text(nextRide.departure.formatted(date: .omitted, time: .shortened))
+                        Text(PolishRegionalFormat.time(nextRide.departure))
                             .font(.caption.monospacedDigit()).foregroundStyle(Color.naviTextSecondary)
                     }
                 }
@@ -1618,7 +1371,7 @@ extension ContentView {
                             .font(.subheadline.weight(.medium)).lineLimit(1)
                         Spacer(minLength: 0)
                         Text(minutesUntilDeparture > 0
-                             ? leg.departure.formatted(date: .omitted, time: .shortened)
+                             ? PolishRegionalFormat.time(leg.departure)
                              : transitETA(nextStop.arrival, now: context.date))
                             .font(.caption.monospacedDigit()).foregroundStyle(Color.naviTextSecondary)
                     }
@@ -1672,7 +1425,7 @@ extension ContentView {
                         .font(.caption).foregroundStyle(Color.naviTextSecondary)
                 }
                 if let delay = displayedDelay, abs(delay) >= 30 {
-                    Text("Rozkład \(leg.departure.formatted(date: .omitted, time: .shortened)) · \(delayLabel(TimeInterval(delay)))")
+                    Text("Rozkład \(PolishRegionalFormat.time(leg.departure)) · \(delayLabel(TimeInterval(delay)))")
                         .font(.caption).foregroundStyle(transitDelayColor(delay))
                 } else if liveDetails?.nextStops.first?.hasRealtime == true {
                     Label("Aktualizacja na żywo", systemImage: "dot.radiowaves.left.and.right")
@@ -1718,174 +1471,164 @@ extension ContentView {
 
     func transitUpcomingStopsTimeline(_ leg: JourneyLeg, stops: [TransitJourneyStop],
                                      activeStopID: String?) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             if let journey = navigationStore.state.route?.journey {
                 transitFreshnessIndicator(for: journey)
                 if let headway = journey.frequencyEstimateHeadwaySeconds {
                     Label("Odjazdy orientacyjne co \(max(1, Int((Double(headway) / 60).rounded()))) min",
                           systemImage: "clock.badge.questionmark")
-                        .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                        .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                 }
             }
 
             if stops.isEmpty {
                 Text("Lista przystanków niedostępna")
-                    .font(.caption)
+                    .font(.footnote)
                     .foregroundStyle(Color.naviTextSecondary)
-                    .padding(.vertical, 4)
             } else {
-                ForEach(Array(stops.enumerated()), id: \.element.id) { index, stop in
-                    let isNextStop = stop.stopID == activeStopID
-                    let liveStop = liveTransitStop(stop.stopID, for: leg)
-                    let arrival = liveStop?.arrival ?? stop.arrival
-                    HStack(alignment: .top, spacing: 10) {
-                        VStack(spacing: 0) {
-                            Circle()
-                                .fill(isNextStop ? Color.accentColor : Color.secondary.opacity(0.55))
-                                .frame(width: isNextStop ? 9 : 7, height: isNextStop ? 9 : 7)
-                                .padding(.top, 5)
-                            if index < stops.count - 1 {
-                                Rectangle()
-                                    .fill(Color.secondary.opacity(0.2))
-                                    .frame(width: 1, height: 29)
-                                    .padding(.vertical, 3)
-                            }
-                        }
-                        .frame(width: 9)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(stop.name)
-                                .font(.caption.weight(isNextStop ? .semibold : .medium))
-                                .foregroundStyle(isNextStop ? Color.naviTextPrimary : Color.naviTextSecondary)
-                                .lineLimit(1)
-                            HStack(spacing: 5) {
-                                if isNextStop {
-                                    Text("Następny przystanek")
-                                }
-                                Text(arrival.formatted(date: .omitted, time: .shortened))
-                                    .monospacedDigit()
-                                if let liveStop, liveStop.hasRealtime,
-                                   let journey = navigationStore.state.route?.journey {
-                                    Text("·")
-                                    Text(transitTimeSourceLabel(for: leg, in: journey))
-                                }
-                                if let delay = liveStop?.delaySeconds, abs(delay) >= 30 {
-                                    Text("·")
-                                    Text(delayLabel(TimeInterval(delay)))
-                                        .foregroundStyle(transitDelayColor(delay))
-                                }
-                            }
-                            .font(.caption2)
-                            .foregroundStyle(Color.naviTextSecondary)
-                            .lineLimit(1)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(stops.enumerated()), id: \.element.id) { index, stop in
+                        transitUpcomingStopRow(stop, leg: leg, isNext: stop.stopID == activeStopID,
+                                               isLast: index == stops.count - 1)
                     }
                 }
             }
         }
-        .padding(.leading, 3)
-        .padding(.top, 2)
         .accessibilityElement(children: .contain)
+    }
+
+    private func transitUpcomingStopRow(_ stop: TransitJourneyStop, leg: JourneyLeg,
+                                        isNext: Bool, isLast: Bool) -> some View {
+        let liveStop = liveTransitStop(stop.stopID, for: leg)
+        let color = mapTransitColor(leg.lineColorHex ?? NaviAstraColorPalette.transitFallback)
+        return HStack(alignment: .top, spacing: 12) {
+            VStack(spacing: 2) {
+                Circle()
+                    .fill(isNext ? AnyShapeStyle(color) : AnyShapeStyle(color.opacity(0.35)))
+                    .frame(width: isNext ? 13 : 9, height: isNext ? 13 : 9)
+                    .frame(width: 13, height: 18)
+                if !isLast {
+                    Capsule().fill(color.opacity(0.35)).frame(width: 3).frame(minHeight: 18, maxHeight: .infinity)
+                }
+            }
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(stop.name)
+                        .font(.subheadline.weight(isNext ? .bold : .medium))
+                        .foregroundStyle(isNext ? Color.naviTextPrimary : Color.naviTextSecondary)
+                        .lineLimit(2)
+                    Spacer(minLength: 8)
+                    Text(PolishRegionalFormat.time(liveStop?.arrival ?? stop.arrival))
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(isNext ? Color.naviTextPrimary : Color.naviTextSecondary)
+                }
+                HStack(spacing: 6) {
+                    if isNext { Text("Następny przystanek") }
+                    if let liveStop, liveStop.hasRealtime, let journey = navigationStore.state.route?.journey {
+                        Text(transitTimeSourceLabel(for: leg, in: journey))
+                    }
+                    if let delay = liveStop?.delaySeconds, abs(delay) >= 30 {
+                        Text(delayLabel(TimeInterval(delay))).foregroundStyle(transitDelayColor(delay))
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(Color.naviTextSecondary)
+                .lineLimit(1)
+            }
+            .padding(.bottom, isLast ? 0 : 12)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
     }
 
     var transitJourneyTimeline: some View {
         Group {
             if let journey = navigationStore.state.route?.journey {
-                VStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 16) {
                     transitFreshnessIndicator(for: journey)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    ForEach(Array(journey.legs.enumerated()), id: \.element.id) { index, leg in
-                        let tracking = transitProgress(for: leg)
-                        let nextStopID = tracking?.nextStop?.stopID
-                            ?? liveTransitDetails(for: leg)?.nextStops.first?.stopID
-                        let upcomingStops = upcomingTransitStops(for: leg, at: Date(), tracking: tracking)
-                        let stopsRemaining = tracking?.stopsUntilAlighting ?? upcomingStops.count
-                        let isStopsExpanded = expandedTransitTimelineLegID == leg.id
-                        HStack(alignment: .top, spacing: 11) {
-                            Image(systemName: transitLegSymbol(for: leg))
-                                .font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.accentColor)
-                                .frame(width: 30, height: 30)
-                                .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 9))
-                            VStack(alignment: .leading, spacing: 3) {
-                                if leg.mode == "WALK" {
-                                    Text("Idź do \(leg.to)")
-                                        .font(.subheadline.weight(.semibold))
-                                } else {
-                                    HStack(spacing: 7) {
-                                        Text(leg.line ?? "Komunikacja")
-                                            .font(.caption.weight(.bold).monospacedDigit())
-                                            .foregroundStyle(.white)
-                                            .padding(.horizontal, 7).padding(.vertical, 4)
-                                            .background(mapTransitColor(leg.lineColorHex ?? NaviAstraColorPalette.transitFallback),
-                                                        in: RoundedRectangle(cornerRadius: 7))
-                                        Text(leg.direction ?? leg.to)
-                                            .font(.subheadline.weight(.semibold))
-                                            .lineLimit(1)
-                                    }
-                                    if let operatorName = leg.operatorName, !operatorName.isEmpty {
-                                        Text(operatorName).font(.caption2).foregroundStyle(Color.naviTextSecondary)
-                                    }
-                                }
-                                Text("\(transitLegTimeDescription(leg)) · \(leg.from) → \(leg.to)")
-                                    .font(.caption).foregroundStyle(Color.naviTextSecondary)
-                                if leg.mode != "WALK", !leg.transitStops.isEmpty {
-                                    Button {
-                                        withAnimation(.easeInOut(duration: 0.2)) {
-                                            expandedTransitTimelineLegID = isStopsExpanded ? nil : leg.id
-                                        }
-                                    } label: {
-                                        HStack(spacing: 6) {
-                                            Text(transitStopCountText(stopsRemaining))
-                                            Image(systemName: isStopsExpanded ? "chevron.up" : "chevron.down")
-                                                .font(.caption2.weight(.semibold))
-                                        }
-                                        .font(.caption.weight(.medium))
-                                        .foregroundStyle(Color.accentColor)
-                                        .contentShape(Rectangle())
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.vertical, 2)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityLabel(isStopsExpanded
-                                                        ? "Zwiń listę przystanków linii \(leg.line ?? "")"
-                                                        : "Pokaż przystanki linii \(leg.line ?? "")")
-
-                                    if isStopsExpanded {
-                                        transitUpcomingStopsTimeline(
-                                            leg,
-                                            stops: upcomingStops,
-                                            activeStopID: nextStopID ?? upcomingStops.first?.stopID)
-                                            .transition(.opacity.combined(with: .move(edge: .top)))
-                                    }
-                                }
-                                if let delay = displayedTransitDelay(for: leg), abs(delay) >= 30 {
-                                    Text(delayLabel(TimeInterval(delay))).font(.caption.weight(.semibold))
-                                        .foregroundStyle(transitDelayColor(delay))
-                                } else if hasLiveTransitUpdate(for: leg) {
-                                    Label("Na żywo", systemImage: "dot.radiowaves.left.and.right")
-                                        .font(.caption2).foregroundStyle(Color.naviTextSecondary)
-                                }
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        if index < journey.legs.count - 1 {
-                            Rectangle().fill(Color.secondary.opacity(0.18)).frame(width: 2, height: 9)
-                                .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 14)
-                        }
+                    ForEach(journey.legs) { leg in
+                        transitTimelineLeg(leg)
                     }
                     ForEach(Array(journey.alerts.enumerated()), id: \.offset) { _, alert in
-                        Label(alert, systemImage: "exclamationmark.triangle.fill")
-                            .font(.caption).foregroundStyle(Color(naviHex: NaviAstraColorPalette.warning))
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        AstraNotice(alert, symbol: "exclamationmark.triangle.fill", tint: .astraWarning)
                     }
                 }
             }
         }
     }
 
+    private func transitTimelineLeg(_ leg: JourneyLeg) -> some View {
+        let tracking = transitProgress(for: leg)
+        let nextStopID = tracking?.nextStop?.stopID
+            ?? liveTransitDetails(for: leg)?.nextStops.first?.stopID
+        let upcomingStops = upcomingTransitStops(for: leg, at: Date(), tracking: tracking)
+        let stopsRemaining = tracking?.stopsUntilAlighting ?? upcomingStops.count
+        let isStopsExpanded = expandedTransitTimelineLegID == leg.id
+        let color = leg.mode == "WALK" ? Color.accentColor
+            : mapTransitColor(leg.lineColorHex ?? NaviAstraColorPalette.transitFallback)
+
+        return HStack(alignment: .top, spacing: 13) {
+            AstraIconTile(symbol: transitLegSymbol(for: leg), tint: color, filled: leg.mode != "WALK")
+            VStack(alignment: .leading, spacing: 5) {
+                if leg.mode == "WALK" {
+                    Text("Idź do \(leg.to)")
+                        .font(.subheadline.weight(.semibold))
+                } else {
+                    HStack(spacing: 8) {
+                        AstraLineBadge(line: leg.line ?? "Komunikacja", color: color)
+                        Text(leg.direction ?? leg.to)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(2)
+                    }
+                    if let operatorName = leg.operatorName, !operatorName.isEmpty {
+                        Text(operatorName).font(.caption).foregroundStyle(Color.naviTextSecondary)
+                    }
+                }
+                Text("\(transitLegTimeDescription(leg)) · \(leg.from) → \(leg.to)")
+                    .font(.footnote).foregroundStyle(Color.naviTextSecondary)
+                if leg.mode != "WALK", !leg.transitStops.isEmpty {
+                    Button {
+                        withAnimation(reduceMotion ? nil : AstraGlass.spring) {
+                            expandedTransitTimelineLegID = isStopsExpanded ? nil : leg.id
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(transitStopCountText(stopsRemaining))
+                            Image(systemName: isStopsExpanded ? "chevron.up" : "chevron.down").imageScale(.small)
+                        }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.astraPress)
+                    .accessibilityLabel(isStopsExpanded
+                                        ? "Zwiń listę przystanków linii \(leg.line ?? "")"
+                                        : "Pokaż przystanki linii \(leg.line ?? "")")
+
+                    if isStopsExpanded {
+                        transitUpcomingStopsTimeline(
+                            leg,
+                            stops: upcomingStops,
+                            activeStopID: nextStopID ?? upcomingStops.first?.stopID)
+                            .transition(.opacity)
+                    }
+                }
+                if let delay = displayedTransitDelay(for: leg), abs(delay) >= 30 {
+                    AstraBadge(title: delayLabel(TimeInterval(delay)), symbol: "clock.badge.exclamationmark",
+                               tint: transitDelayColor(delay))
+                } else if hasLiveTransitUpdate(for: leg) {
+                    AstraBadge(title: "Na żywo", symbol: "dot.radiowaves.left.and.right", tint: .astraSuccess)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
     func transitLegTimeDescription(_ leg: JourneyLeg) -> String {
-        func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+        func time(_ date: Date) -> String { PolishRegionalFormat.time(date) }
         let departure: String
         if let planned = leg.scheduledDeparture,
            abs(leg.departure.timeIntervalSince(planned)) >= 30 {
@@ -1992,138 +1735,115 @@ extension ContentView {
 
 #if os(iOS)
     func arrivalSuccessPanel(summary: some View, bottomInset: CGFloat) -> some View {
-        let shape = UnevenRoundedRectangle(
-            cornerRadii: RectangleCornerRadii(topLeading: 32, bottomLeading: 0,
-                                              bottomTrailing: 0, topTrailing: 32),
-            style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 40, style: .continuous)
 
         return VStack(spacing: 0) {
             summary
                 .scrollBounceBehavior(.basedOnSize)
 
-            Divider()
-            Button {
+            AstraActionButton("Zakończ trasę", symbol: "checkmark") {
                 navigationStore.stop()
-            } label: {
-                arrivalActionLabel(symbol: "checkmark", title: "Zakończ trasę", primary: true)
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(ArrivalActionButtonStyle())
-            .accessibilityLabel("Zakończ trasę")
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 18)
             .padding(.top, 10)
-            .padding(.bottom, max(12, bottomInset))
+            .padding(.bottom, max(18, bottomInset))
             .fixedSize(horizontal: false, vertical: true)
         }
         .clipShape(shape)
-        .modifier(NavigationGlassPanelSurface(shape: shape))
+        .modifier(AstraPanelSurface(shape: shape, density: 0.55))
+        .padding(.horizontal, 8)
+        .padding(.bottom, 8)
     }
 
     private var arrivalSummaryContent: some View {
-        VStack(spacing: 0) {
-            Capsule()
-                .fill(Color.primary.opacity(0.18))
-                .frame(width: 38, height: 4)
-                .padding(.top, 8)
-
+        VStack(spacing: 18) {
             ArrivalCelebration()
-                .frame(height: 108)
-                .padding(.top, 4)
+                .frame(height: 112)
+                .padding(.top, 14)
 
-            VStack(spacing: 5) {
+            VStack(spacing: 4) {
                 Text(arrivalTitle)
-                    .font(.system(.title2, design: .rounded, weight: .bold))
+                    .font(.system(.title, design: .rounded, weight: .bold))
                     .accessibilityAddTraits(.isHeader)
                     .foregroundStyle(Color.naviTextPrimary)
                 Text(navigationStore.state.lastTrip?.destination.name ?? navigationStore.state.destination?.name ?? "Podróż zakończona")
-                    .font(.subheadline)
+                    .font(.body)
                     .foregroundStyle(Color.naviTextSecondary)
                     .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, 24)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
             .modifier(ArrivalSectionEntrance(delay: 0.12))
 
-            HStack(spacing: 0) {
-                arrivalMetric(symbol: navigationStore.state.transportMode.symbol,
-                              value: navigationStore.state.lastTrip.map { distance($0.distanceMeters) } ?? "—",
-                              caption: arrivalDistanceCaption)
+            HStack(alignment: .top, spacing: 8) {
+                AstraMetric(value: navigationStore.state.lastTrip.map { distance($0.distanceMeters) } ?? "—",
+                            caption: arrivalDistanceCaption,
+                            symbol: navigationStore.state.transportMode.symbol, alignment: .center)
                     .frame(maxWidth: .infinity)
-                Rectangle()
-                    .fill(Color.primary.opacity(0.10))
-                    .frame(width: 1, height: 34)
-                arrivalMetric(symbol: "clock",
-                              value: navigationStore.state.lastTrip.map { time($0.duration) } ?? "—",
-                              caption: "czas")
+                AstraMetric(value: navigationStore.state.lastTrip.map { time($0.duration) } ?? "—",
+                            caption: "czas", symbol: "clock", alignment: .center)
                     .frame(maxWidth: .infinity)
-                Rectangle()
-                    .fill(Color.primary.opacity(0.10))
-                    .frame(width: 1, height: 34)
-                arrivalMetric(symbol: arrivalSummaryMetric.symbol,
-                              value: arrivalSummaryMetric.value,
-                              caption: arrivalSummaryMetric.caption)
+                AstraMetric(value: arrivalSummaryMetric.value, caption: arrivalSummaryMetric.caption,
+                            symbol: arrivalSummaryMetric.symbol, alignment: .center)
                     .frame(maxWidth: .infinity)
             }
-            .padding(.vertical, 14)
-            .modifier(NavigationGlassSurface(radius: 19))
-            .padding(.horizontal, 16)
-            .padding(.top, 16)
+            .astraCard()
             .modifier(ArrivalSectionEntrance(delay: 0.22))
 
             arrivalDrivingScoreSummary
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
                 .modifier(ArrivalSectionEntrance(delay: 0.30))
 
             arrivalParkedCarPrompt
-                .padding(.horizontal, 16)
-                .padding(.top, 10)
                 .modifier(ArrivalSectionEntrance(delay: 0.34))
 
-            VStack(spacing: 10) {
-                if let trip = navigationStore.state.lastTrip,
-                   DrivingLearningEngine.shared.isRemembered(trip.id) {
-                    Label("Trasa zapamiętana", systemImage: "heart.fill")
-                        .font(.subheadline).foregroundStyle(Color.accentColor)
-                }
-                if let trip = navigationStore.state.lastTrip,
-                   DrivingLearningEngine.shared.canRemember(trip.id),
-                   let endpoint = URL(string: serverAddress) {
-                    if DrivingLearningEngine.shared.shouldSuggest(trip.id) {
-                        Text("Wybrałeś inny wariant drogi. Zapamiętać go?")
-                            .font(.subheadline).foregroundStyle(Color.naviTextSecondary)
-                        Button("Nie teraz") { DrivingLearningEngine.shared.dismissSuggestion(trip.id) }
-                            .font(.caption)
-                    }
-                    Button {
-                        DrivingLearningEngine.shared.remember(trip.id, endpoint: endpoint)
-                    } label: {
-                        arrivalActionLabel(symbol: "heart", title: "Zapamiętaj tę trasę")
-                    }
-                    .buttonStyle(ArrivalActionButtonStyle())
-                }
-                HStack(spacing: 10) {
-                    Button {
-                        if !isDestinationFavorite, let destination = navigationStore.state.destination {
-                            addFavoriteWithFeedback(destination, failureToast: false)
-                        }
-                    } label: {
-                        arrivalActionLabel(symbol: isDestinationFavorite ? "checkmark" : "star",
-                                           title: isDestinationFavorite ? "Zapisano" : "Zapisz miejsce")
-                    }
-                    .buttonStyle(ArrivalActionButtonStyle())
-                    .accessibilityLabel(isDestinationFavorite ? "Miejsce zapisane w ulubionych" : "Zapisz miejsce")
+            arrivalMemoryAndActions
+                .modifier(ArrivalSectionEntrance(delay: 0.40))
+        }
+        .padding(.horizontal, 18)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity, alignment: .top)
+    }
 
-                    arrivalShareAction
+    private var arrivalMemoryAndActions: some View {
+        VStack(spacing: 12) {
+            if let trip = navigationStore.state.lastTrip,
+               DrivingLearningEngine.shared.isRemembered(trip.id) {
+                AstraBadge(title: "Trasa zapamiętana", symbol: "heart.fill")
+            }
+            if let trip = navigationStore.state.lastTrip,
+               DrivingLearningEngine.shared.canRemember(trip.id),
+               let endpoint = URL(string: serverAddress) {
+                let suggests = DrivingLearningEngine.shared.shouldSuggest(trip.id)
+                AstraNotice(suggests ? "Wybrałeś inny wariant drogi. Zapamiętać go?" : "Możesz zachować tę trasę",
+                            symbol: "heart", tint: .accentColor) {
+                    HStack(spacing: 10) {
+                        AstraActionButton("Zapamiętaj tę trasę", kind: .secondary) {
+                            DrivingLearningEngine.shared.remember(trip.id, endpoint: endpoint)
+                        }
+                        if suggests {
+                            Button("Nie teraz") { DrivingLearningEngine.shared.dismissSuggestion(trip.id) }
+                                .font(.subheadline.weight(.semibold))
+                                .frame(minHeight: AstraGlass.target)
+                        }
+                    }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 16)
-            .padding(.bottom, 18)
-            .modifier(ArrivalSectionEntrance(delay: 0.40))
+            HStack(alignment: .top, spacing: 10) {
+                Button {
+                    if !isDestinationFavorite, let destination = navigationStore.state.destination {
+                        addFavoriteWithFeedback(destination, failureToast: false)
+                    }
+                } label: {
+                    AstraTileLabel(title: isDestinationFavorite ? "Zapisano" : "Zapisz miejsce",
+                                   symbol: isDestinationFavorite ? "checkmark.circle.fill" : "star.fill",
+                                   tint: isDestinationFavorite ? .astraSuccess : .accentColor)
+                }
+                .buttonStyle(.astraPress)
+                .accessibilityLabel(isDestinationFavorite ? "Miejsce zapisane w ulubionych" : "Zapisz miejsce")
+
+                arrivalShareAction
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .top)
     }
 #endif
 
@@ -2136,62 +1856,16 @@ extension ContentView {
     }
 
     var arrivalShareAction: some View {
-        Group {
+        let label = AstraTileLabel(title: "Udostępnij trasę", symbol: "square.and.arrow.up")
+        return Group {
             if let url = arrivalShareURL {
-                ShareLink(item: url) {
-                    arrivalActionLabel(symbol: "square.and.arrow.up", title: "Udostępnij trasę")
-                }
+                ShareLink(item: url) { label }
             } else {
-                arrivalActionLabel(symbol: "square.and.arrow.up", title: "Udostępnij trasę")
-                    .opacity(0.55)
+                label.opacity(0.45)
             }
         }
-        .buttonStyle(ArrivalActionButtonStyle())
+        .buttonStyle(.astraPress)
         .accessibilityLabel("Udostępnij trasę")
     }
 
-    func arrivalMetric(symbol: String, value: String, caption: String) -> some View {
-        VStack(spacing: 5) {
-            Image(systemName: symbol)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Color.naviTextSecondary)
-                .frame(height: 19)
-            Text(value)
-                .font(.system(size: 19, weight: .bold, design: .rounded).monospacedDigit())
-                .foregroundStyle(Color.naviTextPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.78)
-            Text(caption)
-                .font(.system(size: 12, weight: .medium, design: .rounded))
-                .foregroundStyle(Color.naviTextSecondary)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
-    }
-
-    func arrivalActionLabel(symbol: String, title: String, primary: Bool = false) -> some View {
-        HStack(spacing: 7) {
-            Image(systemName: symbol)
-                .font(.system(size: 16, weight: .semibold))
-                .frame(width: 22)
-            Text(title)
-                .font(.system(size: 14, weight: .semibold, design: .rounded))
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
-        }
-        .foregroundStyle(primary ? Color.white : Color.naviTextPrimary)
-        .padding(.horizontal, 8)
-        .frame(maxWidth: .infinity, minHeight: 50)
-        .background {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(primary ? Color.accentColor : Color.primary.opacity(0.025))
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Color.primary.opacity(primary ? 0.12 : 0.08), lineWidth: 1)
-        }
-        .shadow(color: primary ? Color.accentColor.opacity(0.18) : .clear, radius: 10, y: 4)
-    }
 }

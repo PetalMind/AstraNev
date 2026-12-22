@@ -292,8 +292,8 @@ extension ContentView {
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(.visible)
             .frame(height: min(drivingRoadAlertsHeight, maximumAlertsHeight))
-            .padding(drivingRoadAlertsHeight > 0 ? 10 : 0)
-            .modifier(NavigationStableSurface(radius: 16))
+            .padding(drivingRoadAlertsHeight > 0 ? 8 : 0)
+            .astraPanel(density: 0.6)
             .opacity(drivingRoadAlertsHeight > 0 ? 1 : 0)
             .accessibilityHidden(drivingRoadAlertsHeight <= 0)
             if !isMapBottomSheetExpanded {
@@ -432,8 +432,10 @@ extension ContentView {
     }
 
     private var mapTopGradient: some View {
-        LinearGradient(colors: [Color.black.opacity(0.10), .clear], startPoint: .top, endPoint: .bottom)
-            .frame(height: 150)
+        // Delikatne przygaszenie mapy pod paskiem stanu i szklanym nagłówkiem.
+        LinearGradient(colors: [Color.black.opacity(colorScheme == .dark ? 0.3 : 0.12), .clear],
+                       startPoint: .top, endPoint: .bottom)
+            .frame(height: 130)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .ignoresSafeArea()
             .allowsHitTesting(false)
@@ -511,7 +513,7 @@ extension ContentView {
     }
 
     private func dismissSelectedMapPlaces() {
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+        withAnimation(AstraGlass.spring) {
             placeStore.selectedMapPlaces = []
         }
     }
@@ -524,6 +526,7 @@ extension ContentView {
                               isDragging: $isMapBottomSheetDragging,
                               mediumHeightFraction: 0.58,
                               minimumMediumHeight: 400,
+                              floatsAboveEdges: true,
                               onClose: dismissSelectedMapPlaces,
                               closeAccessibilityLabel: "Zamknij szczegóły miejsca") { detent, _ in
             Group {
@@ -536,7 +539,7 @@ extension ContentView {
                                                 embeddedInBottomSheet: true,
                                                 showsPrimaryAction: false,
                                                 onExpandDetails: {
-                            withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+                            withAnimation(AstraGlass.spring) {
                                 selectedMapPlaceDetent = .expanded
                             }
                         })
@@ -556,26 +559,19 @@ extension ContentView {
                 }
             }
             .padding(.horizontal, 18)
-            .padding(.top, detent == .peek ? 4 : 10)
-            .padding(.bottom, detent == .peek ? 4 : 18)
+            .padding(.top, 2)
+            .padding(.bottom, detent == .peek ? 14 : 18)
         } footer: { detent, _ in
             if detent != .peek,
                placeStore.selectedMapPlaces.count == 1,
                let result = placeStore.selectedMapPlaces.first {
-                Button {
+                AstraActionButton(isNavigating ? "Dodaj przystanek" : "Wyznacz trasę",
+                                  symbol: isNavigating ? "plus" : "arrow.triangle.turn.up.right.diamond.fill") {
                     planRoute(from: result)
-                } label: {
-                    Label(isNavigating ? "Dodaj przystanek" : "Wyznacz trasę",
-                          systemImage: isNavigating ? "plus" : "arrow.triangle.turn.up.right.diamond")
-                        .font(.headline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 54)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
-                .padding(.bottom, max(12, min(22, bottomInset * 0.55)))
-                .background(.ultraThinMaterial)
+                .padding(.bottom, max(14, min(24, bottomInset * 0.6)))
             } else {
                 EmptyView()
             }
@@ -639,7 +635,13 @@ extension ContentView {
                                      location: navigationStore.state.location,
                                      onClose: { isARNavigationPresented = false })
                 } else {
-                    ContentUnavailableView("Brak aktywnej trasy", systemImage: "location.slash")
+                    AstraEmptyState("Brak aktywnej trasy",
+                                    message: "Uruchom prowadzenie piesze, aby skorzystać z widoku AR.",
+                                    symbol: "location.slash.fill") {
+                        AstraActionButton("Wróć do mapy", symbol: "map.fill") { isARNavigationPresented = false }
+                    }
+                    .frame(maxHeight: .infinity)
+                    .background { AstraBackdrop() }
                 }
             }
             .onChange(of: isNavigating) { _, active in

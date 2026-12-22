@@ -23,56 +23,25 @@ extension ContentView {
         return nil
     }
 
+    @ViewBuilder
     var arrivalParkedCarPrompt: some View {
-        Group {
-            if navigationStore.state.status == .arrived,
-               navigationStore.state.transportMode == .car,
-               !arrivalCarPromptDismissed {
-                HStack(spacing: 11) {
-                    Image(systemName: "car.side.fill")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(Color(naviHex: NaviAstraColorPalette.warning))
-                        .frame(width: 38, height: 38)
-                        .background(Color(naviHex: NaviAstraColorPalette.warning).opacity(0.15), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Zaparkowałeś tutaj?")
-                            .font(.system(size: 13, weight: .semibold, design: .rounded))
-                            .foregroundStyle(Color.naviTextPrimary)
-                        Text(currentParkedCarLocation == nil
-                             ? "Czekam na aktualną pozycję GPS."
-                             : "Zapisz pozycję auta, żeby łatwo do niego wrócić.")
-                            .font(.system(size: 11, weight: .medium, design: .rounded))
-                            .foregroundStyle(Color.naviTextSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
+        if navigationStore.state.status == .arrived,
+           navigationStore.state.transportMode == .car,
+           !arrivalCarPromptDismissed {
+            AstraNotice("Zaparkowałeś tutaj?",
+                        message: currentParkedCarLocation == nil
+                            ? "Czekam na aktualną pozycję GPS."
+                            : "Zapisz pozycję auta, żeby łatwo do niego wrócić.",
+                        symbol: "car.side.fill", tint: .accentColor) {
+                HStack(spacing: 10) {
+                    Button { arrivalCarPromptDismissed = true } label: {
+                        AstraActionLabel(title: "Nie teraz", kind: .secondary, tint: .naviTextSecondary)
                     }
-                    Spacer(minLength: 2)
-                    VStack(spacing: 4) {
-                        Button(action: saveCurrentParkedCar) {
-                            Text("Zapisz")
-                                .font(.system(size: 12, weight: .bold, design: .rounded))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 13)
-                                .frame(minHeight: 34)
-                                .background(Color.accentColor, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
+                    .buttonStyle(.astraPress)
+                    AstraActionButton("Zapisz", symbol: "parkingsign", action: saveCurrentParkedCar)
                         .disabled(currentParkedCarLocation == nil)
-                        .opacity(currentParkedCarLocation == nil ? 0.55 : 1)
                         .accessibilityLabel("Zapisz miejsce samochodu")
-
-                        Button("Nie teraz") { arrivalCarPromptDismissed = true }
-                            .font(.system(size: 10, weight: .medium, design: .rounded))
-                            .foregroundStyle(Color.naviTextSecondary)
-                            .buttonStyle(.plain)
-                    }
                 }
-                .padding(12)
-                .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 19, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 19, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
-                }
-                .modifier(NavigationGlassSurface(radius: 19))
             }
         }
     }
@@ -86,10 +55,10 @@ extension ContentView {
                         Button(action: saveCurrentParkedCar) {
                             Label("Tu zaparkowałem", systemImage: "car.side.fill")
 #if os(iOS)
-                                .font(.subheadline.weight(.semibold))
-                                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                                .padding(.horizontal, 12)
-                                .iosCardSurface(radius: 16)
+                                .font(.headline)
+                                .foregroundStyle(Color.accentColor)
+                                .frame(maxWidth: .infinity, minHeight: 52)
+                                .astraPlate(in: Capsule(), tint: .accentColor)
 #else
                                 .font(.system(size: 13, weight: .semibold, design: .rounded))
                                 .foregroundStyle(.white)
@@ -109,44 +78,27 @@ extension ContentView {
         }
     }
 
+    @ViewBuilder
     var parkedCarToastView: some View {
-        Group {
-            if let parkedCarToast {
-                HStack(spacing: 11) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 23, weight: .semibold))
-                        .foregroundStyle(Color(naviHex: NaviAstraColorPalette.success))
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Samochód zapisany")
-                            .font(.system(size: 14, weight: .bold, design: .rounded))
-                            .foregroundStyle(Color.naviTextPrimary)
-                        Text(parkedCarToast.gpsAccuracy.map { "Dokładność GPS ±\($0.formatted(.number.precision(.fractionLength(0)).locale(PolishRegionalFormat.locale))) m" }
-                             ?? "Punkt wybrany na mapie")
-                            .font(.system(size: 11, weight: .medium, design: .rounded))
-                            .foregroundStyle(Color.naviTextSecondary)
+        if let parkedCarToast {
+            VStack(alignment: .leading, spacing: 12) {
+                AstraRow("Samochód zapisany",
+                         subtitle: parkedCarToast.gpsAccuracy.map { "Dokładność GPS ±\($0.formatted(.number.precision(.fractionLength(0)).locale(PolishRegionalFormat.locale))) m" }
+                            ?? "Punkt wybrany na mapie",
+                         symbol: "checkmark", tint: .astraSuccess, filledIcon: true) { EmptyView() }
+                HStack(spacing: 8) {
+                    Button { undoParkedCarSave() } label: { AstraChip(title: "Cofnij", symbol: "arrow.uturn.backward") }
+                    Button { openParkedCarDetails(startEditing: true) } label: {
+                        AstraChip(title: "Dodaj szczegóły", symbol: "square.and.pencil")
                     }
-                    Spacer(minLength: 4)
-                    Button("Dodaj szczegóły") {
-                        openParkedCarDetails(startEditing: true)
-                    }
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .buttonStyle(.plain)
-                    Button("Cofnij") { undoParkedCarSave() }
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Color.naviTextSecondary)
-                        .buttonStyle(.plain)
+                    Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 15)
-                .padding(.vertical, 12)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 19, style: .continuous)
-                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1)
-                }
-                .shadow(color: .black.opacity(0.12), radius: 18, y: 7)
-                .padding(.horizontal, 16)
-                .transition(.move(edge: .top).combined(with: .opacity))
+                .buttonStyle(.astraPress)
             }
+            .padding(16)
+            .astraPanel()
+            .padding(.horizontal, 14)
+            .transition(.move(edge: .top).combined(with: .opacity))
         }
     }
 

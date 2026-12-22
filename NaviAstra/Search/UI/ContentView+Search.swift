@@ -80,38 +80,4 @@ extension ContentView {
         Task { await transitStore.open(departure) }
     }
 
-    private func destinationRow(_ destination: Destination, subtitle: String?, symbol: String) -> some View {
-        Button {
-            selectDestination(destination)
-        } label: {
-            HStack(spacing: 13) {
-                Image(systemName: symbol)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 38, height: 38)
-                    .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(destination.name)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Color.naviTextPrimary)
-                        .lineLimit(1)
-                    if let subtitle {
-                        Text(subtitle)
-                            .font(.caption)
-                            .foregroundStyle(Color.naviTextSecondary)
-                    }
-                }
-
-                Spacer()
-                Image(systemName: "arrow.up.left")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .padding(.vertical, 5)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
 }

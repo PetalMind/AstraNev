@@ -12,9 +12,10 @@ struct VoiceAssistantButton: View {
 
     var body: some View {
         Button { assistant.isPresented ? assistant.close() : assistant.open() } label: {
-            Image(systemName: assistant.isCapturingSpeech ? "mic.fill" : "mic")
-                .font(.system(size: 17, weight: .medium))
+            Image(systemName: assistant.isCapturingSpeech ? "waveform" : "mic.fill")
+                .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(assistant.isPresented ? Color.accentColor : Color.naviTextPrimary)
+                .contentTransition(.symbolEffect(.replace))
                 .frame(minWidth: max(44, controlSize), minHeight: max(44, controlSize))
                 .contentShape(Rectangle())
         }
@@ -58,81 +59,72 @@ struct VoiceAssistantPanel: View {
     }
 
     var body: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 8) {
-                Button {
-                    if assistant.isCapturingSpeech { assistant.finishUtterance() }
-                    else { assistant.listen() }
-                } label: {
-                    VoiceActivityIndicator(
-                        level: assistant.speechInput.inputLevel,
-                        listening: assistant.isCapturingSpeech,
-                        speaking: assistant.phase == .speaking,
-                        processing: microphoneUnavailable)
-                        .frame(width: 48, height: 48)
-                        .background(Color.accentColor.opacity(0.12), in: Circle())
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(microphoneUnavailable)
-                .accessibilityLabel(microphoneLabel)
-                .accessibilityValue(assistant.statusTitle)
-                .accessibilityHint(assistant.isCapturingSpeech
-                    ? "Kończy nagrywanie i czeka na pełne rozpoznanie wypowiedzi."
-                    : "Możesz zapytać o trasę lub wydać polecenie.")
-                .accessibilityIdentifier("voice-conversation-microphone")
-
+        VStack(spacing: 14) {
+            HStack(alignment: .top, spacing: 10) {
                 Button {
                     assistant.setConversationDetailsPresented(true)
                     showsConversation = true
                 } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 5) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 6) {
                             Text(assistant.statusTitle)
-                                .font(.caption.weight(.semibold))
-                            Image(systemName: "chevron.up")
-                                .font(.caption2.weight(.semibold))
+                                .font(.footnote.weight(.semibold))
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.caption2.weight(.bold))
                                 .accessibilityHidden(true)
                         }
-                        .foregroundStyle(Color.naviTextSecondary)
+                        .foregroundStyle(Color.accentColor)
                         Text(preview)
-                            .font(.subheadline.weight(.medium))
+                            .font(.title3.weight(.semibold))
                             .foregroundStyle(Color.naviTextPrimary)
-                            .lineLimit(2)
+                            .lineLimit(3)
                             .multilineTextAlignment(.leading)
+                            .contentTransition(.opacity)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.astraPress)
                 .accessibilityLabel("Pokaż pełną treść rozmowy")
                 .accessibilityValue(preview)
                 .accessibilityIdentifier("voice-conversation-details")
 
-                Button { assistant.close() } label: {
-                    Image(systemName: "xmark")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.naviTextSecondary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Zamknij rozmowę")
+                AstraIconButton("Zamknij rozmowę", symbol: "xmark", size: 34) { assistant.close() }
             }
+
+            Button {
+                if assistant.isCapturingSpeech { assistant.finishUtterance() }
+                else { assistant.listen() }
+            } label: {
+                VoiceActivityIndicator(
+                    level: assistant.speechInput.inputLevel,
+                    listening: assistant.isCapturingSpeech,
+                    speaking: assistant.phase == .speaking,
+                    processing: microphoneUnavailable)
+                    .frame(maxWidth: .infinity, minHeight: 58)
+                    .astraPlate(in: Capsule(), tint: .accentColor, selected: assistant.isCapturingSpeech)
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.astraPress)
+            .disabled(microphoneUnavailable)
+            .accessibilityLabel(microphoneLabel)
+            .accessibilityValue(assistant.statusTitle)
+            .accessibilityHint(assistant.isCapturingSpeech
+                ? "Kończy nagrywanie i czeka na pełne rozpoznanie wypowiedzi."
+                : "Możesz zapytać o trasę lub wydać polecenie.")
+            .accessibilityIdentifier("voice-conversation-microphone")
 
             if assistant.canConfirm || assistant.canChooseNext {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { confirmationControls }
-                        .fixedSize(horizontal: true, vertical: false)
-                    VStack(spacing: 6) { confirmationControls }
+                    HStack(spacing: 10) { confirmationControls }
+                    VStack(spacing: 8) { confirmationControls }
                 }
-                .controlSize(.large)
             }
         }
-        .padding(8)
-        .frame(maxWidth: 480)
-        .modifier(NavigationGlassSurface(radius: 28))
+        .padding(18)
+        .frame(maxWidth: 520)
+        .astraPanel(radius: AstraGlass.Radius.sheet)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("voice-conversation-bar")
@@ -149,16 +141,16 @@ struct VoiceAssistantPanel: View {
 
     @ViewBuilder private var confirmationControls: some View {
         if assistant.canConfirm {
-            Button(assistant.confirmationLabel, systemImage: "checkmark") { assistant.submit("tak") }
-                .buttonStyle(.borderedProminent)
-                .foregroundStyle(.white)
-            Button("Anuluj") { assistant.submit("anuluj") }
-                .buttonStyle(.bordered)
+            Button { assistant.submit("anuluj") } label: {
+                AstraActionLabel(title: "Anuluj", kind: .secondary, tint: .naviTextSecondary)
+            }
+            .buttonStyle(.astraPress)
+            AstraActionButton(assistant.confirmationLabel, symbol: "checkmark") { assistant.submit("tak") }
         }
         if assistant.canChooseNext {
-            Button("Następna propozycja", systemImage: "chevron.right") { assistant.submit("następna") }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.bordered)
+            AstraActionButton("Następna propozycja", symbol: "arrow.right", kind: .secondary) {
+                assistant.submit("następna")
+            }
         }
     }
 }
@@ -168,20 +160,20 @@ struct VoiceAssistantSettings: View {
     let assistant: VoiceAssistant
 
     var body: some View {
-        Section("Astra — polecenia głosowe") {
-            Text(assistant.speechInput.commandRecognitionAvailabilityLabel)
-                .font(.footnote).foregroundStyle(.secondary)
+        AstraFormSection("Astra — polecenia głosowe", symbol: "waveform") {
+            Label(assistant.speechInput.commandRecognitionAvailabilityLabel, systemImage: "waveform")
+                .font(.subheadline.weight(.medium))
             Text("Dotknij mikrofonu i powiedz na przykład „Astra, gdzie mogę zaparkować?” lub „Astra, głośniej”. Podczas odpowiedzi dotknij mikrofonu, aby ją przerwać i mówić. Astra nie nasłuchuje w tle na swoje imię.")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(Color.naviTextSecondary)
             Toggle("Dyktowanie w wyszukiwarce tylko na urządzeniu", isOn: $offlineOnly)
             Text(assistant.speechInput.recognitionAvailabilityLabel)
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(Color.naviTextSecondary)
             Text("Polecenie „prowadź do” od razu uruchamia prowadzenie do zapisanego miejsca, jednoznacznego adresu kontaktu lub konkretnego miejsca. Nazwa sieci, np. „Poczta Polska”, wybiera najbliższą pasującą placówkę. Przy kilku adresach powiedz np. „wybierz drugi”, aby od razu rozpocząć prowadzenie. „Następna” tylko odczytuje kolejną propozycję. Postoje i pozostałe propozycje zmian potwierdzasz słowem „tak”.")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(Color.naviTextSecondary)
             Text("Adresy kontaktów są dostępne po udzieleniu NaviAstra dostępu do kontaktów w ustawieniach iOS. Wyszukiwanie najbliższej placówki wymaga aktualnej lokalizacji.")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(Color.naviTextSecondary)
             Text("Rozmowa kończy się po przejściu aplikacji w tło lub zablokowaniu ekranu. Komunikaty aktywnej nawigacji nadal mogą być odtwarzane. Wyszukiwanie miejsc i nowe trasy mogą wymagać internetu także przy lokalnym rozpoznawaniu mowy.")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(Color.naviTextSecondary)
         }
     }
 }

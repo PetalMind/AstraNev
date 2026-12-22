@@ -19,9 +19,10 @@ struct ValhallaToolsView: View {
 
     var body: some View {
         Form {
-            Section("Punkt na mapie") {
+            AstraFormSection("Punkt na mapie", symbol: "mappin.and.ellipse") {
                 ValhallaPointMap(origin: point) { selectedPoint = $0; height = nil; heightLoaded = false }
-                    .frame(height: 240)
+                    .frame(height: 280)
+                    .listRowInsets(EdgeInsets())
                 if let point {
 #if !os(iOS)
                     Text("\(point.latitude.formatted(.number.precision(.fractionLength(5)).locale(PolishRegionalFormat.locale))), \(point.longitude.formatted(.number.precision(.fractionLength(5)).locale(PolishRegionalFormat.locale)))")
@@ -29,9 +30,13 @@ struct ValhallaToolsView: View {
 #endif
                     Button("Pobierz wysokość punktu", systemImage: "mountain.2") { loadHeight(point) }
                         .disabled(busy)
-                } else { Text("Wskaż punkt na mapie lub poczekaj na lokalizację GPS.").font(.caption) }
+                } else { AstraFootnote("Wskaż punkt na mapie lub poczekaj na lokalizację GPS.") }
                 if heightLoaded {
-                    Text(height.map { "Wysokość terenu: \(Int($0.rounded())) m n.p.m." } ?? "Brak danych wysokości dla tego punktu.")
+                    if let height {
+                        AstraMetric(value: "\(Int(height.rounded())) m n.p.m.", caption: "Wysokość terenu", symbol: "mountain.2.fill")
+                    } else {
+                        AstraFootnote("Brak danych wysokości dla tego punktu.")
+                    }
                 }
             }
 #if !os(iOS)
@@ -42,17 +47,27 @@ struct ValhallaToolsView: View {
             }
 #endif
             if let endpoint {
-                Section("Analiza i planowanie") {
-                    NavigationLink("Zasięg czasu lub odległości") {
+                AstraFormSection("Analiza i planowanie", symbol: "point.topleft.down.to.point.bottomright.curvepath") {
+                    NavigationLink {
                         ValhallaReachabilityView(endpoint: endpoint, origin: point, navigation: navigation)
+                    } label: {
+                        AstraRow("Zasięg czasu lub odległości", symbol: "circle.dashed") { EmptyView() }
                     }
-                    NavigationLink("Obszary omijane") {
+                    NavigationLink {
                         ValhallaAvoidAreasView(navigation: navigation, origin: point)
+                    } label: {
+                        AstraRow("Obszary omijane", symbol: "nosign", tint: .astraDanger) { EmptyView() }
                     }
-                    NavigationLink("Dopasuj ślad GPS lub GPX do dróg") {
+                    NavigationLink {
                         ValhallaTraceView(endpoint: endpoint, preferences: navigation.state.routingPreferences, trips: trips)
+                    } label: {
+                        AstraRow("Dopasuj ślad GPS lub GPX do dróg", symbol: "waveform.path", tint: .astraInfo) { EmptyView() }
                     }
-                    NavigationLink("Profile i preferencje tras") { ValhallaPreferencesView(navigation: navigation) }
+                    NavigationLink {
+                        ValhallaPreferencesView(navigation: navigation)
+                    } label: {
+                        AstraRow("Profile i preferencje tras", symbol: "slider.horizontal.3") { EmptyView() }
+                    }
                 }
             }
 #if !os(iOS)
@@ -74,11 +89,12 @@ struct ValhallaToolsView: View {
                 }
             }
 #endif
-            if busy { ProgressView("Pobieranie danych…") }
-            if let error { Section { Text(error).foregroundStyle(.orange) } }
+            if busy { AstraFormSection { AstraLoadingRow(title: "Pobieranie danych…") } }
+            if let error { AstraFormSection { AstraFootnote(error, tint: .astraWarning) } }
         }
         .navigationTitle("Narzędzia tras")
         .formStyle(.grouped)
+        .astraScreen()
         .environment(\.locale, PolishRegionalFormat.locale)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -181,7 +197,8 @@ struct ValhallaReachabilityView: View {
 
     var body: some View {
         Form {
-            Section("Zasięg od wybranego punktu") {
+            AstraFormSection("Zasięg od wybranego punktu", symbol: "circle.dashed",
+                             footer: "Obszar uwzględnia profil i preferencje trasy oraz zapisane obszary omijane. Zasięg czasu jest szacowany dla wyjazdu teraz.") {
                 Picker("Transport", selection: $mode) {
                     Text("Pieszo").tag(TransportMode.walking)
                     Text("Rower").tag(TransportMode.bicycle)
@@ -189,15 +206,13 @@ struct ValhallaReachabilityView: View {
                 }
                 Picker("Rodzaj zasięgu", selection: $distance) { Text("Czas").tag(false); Text("Odległość").tag(true) }
                 Stepper("Zasięg: \(limit) \(distance ? "km" : "min")", value: $limit, in: 1...120)
-                Button("Pokaż zasięg", systemImage: "map") { calculate() }.disabled(origin == nil || busy)
-                if origin == nil { Text("Wróć i wskaż punkt na mapie.").font(.caption) }
-                Text("Obszar uwzględnia profil i preferencje trasy oraz zapisane obszary omijane. Zasięg czasu jest szacowany dla wyjazdu teraz.")
-                    .font(.caption).foregroundStyle(.secondary)
+                AstraActionButton("Pokaż zasięg", symbol: "map", busy: busy) { calculate() }
+                    .disabled(origin == nil || busy)
+                if origin == nil { AstraFootnote("Wróć i wskaż punkt na mapie.", tint: .astraWarning) }
             }.disabled(busy)
-            if busy { ProgressView("Obliczanie zasięgu…") }
-            if let error { Text(error).foregroundStyle(.orange) }
+            if let error { AstraFormSection { AstraFootnote(error, tint: .astraWarning) } }
             if !contours.isEmpty {
-                Section("Obszar dostępności") {
+                AstraFormSection("Obszar dostępności", symbol: "map") {
                     Map {
                         ForEach(contours) { contour in
                             MapPolygon(contour.polygon).foregroundStyle(Color.accentColor.opacity(0.25))
@@ -206,12 +221,14 @@ struct ValhallaReachabilityView: View {
                         if let origin { Marker("Start", coordinate: origin.cl) }
                     }
                     .mapControls { MapCompass(); MapScaleView() }
-                    .frame(height: 400)
+                    .frame(height: 420)
+                    .listRowInsets(EdgeInsets())
                 }
             }
         }
         .navigationTitle("Zasięg podróży")
         .formStyle(.grouped)
+        .astraScreen()
         .environment(\.locale, PolishRegionalFormat.locale)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -253,19 +270,18 @@ struct ValhallaAvoidAreasView: View {
 
     var body: some View {
         Form {
-            Section("Zaznacz obszar do pominięcia") {
-                Text("Dotknij kolejnych narożników na mapie. Zapisz wielokąt z 3–32 punktami; jego boki nie mogą się przecinać.")
-                    .font(.caption).foregroundStyle(.secondary)
+            AstraFormSection("Zaznacz obszar do pominięcia", symbol: "nosign",
+                             footer: "Dotknij kolejnych narożników na mapie. Zapisz wielokąt z 3–32 punktami; jego boki nie mogą się przecinać.") {
                 MapReader { proxy in
                     Map(position: $position) {
                         ForEach(areas) { area in
-                            MapPolygon(coordinates: area.vertices.map(\.cl)).foregroundStyle(.red.opacity(0.15)).stroke(.red, lineWidth: 1)
+                            MapPolygon(coordinates: area.vertices.map(\.cl)).foregroundStyle(Color.astraDanger.opacity(0.18)).stroke(Color.astraDanger, lineWidth: 1.5)
                         }
                         if vertices.count > 2 {
-                            MapPolygon(coordinates: vertices.map(\.cl)).foregroundStyle(.orange.opacity(0.25)).stroke(.orange, lineWidth: 2)
-                        } else if vertices.count > 1 { MapPolyline(coordinates: vertices.map(\.cl)).stroke(.orange, lineWidth: 2) }
+                            MapPolygon(coordinates: vertices.map(\.cl)).foregroundStyle(Color.astraWarning.opacity(0.25)).stroke(Color.astraWarning, lineWidth: 2.5)
+                        } else if vertices.count > 1 { MapPolyline(coordinates: vertices.map(\.cl)).stroke(Color.astraWarning, lineWidth: 2.5) }
                         ForEach(vertices.indices, id: \.self) { index in
-                            Marker("\(index + 1)", coordinate: vertices[index].cl).tint(.orange)
+                            Marker("\(index + 1)", coordinate: vertices[index].cl).tint(Color.astraWarning)
                         }
                     }
                     .onTapGesture { location in
@@ -273,35 +289,42 @@ struct ValhallaAvoidAreasView: View {
                         vertices.append(Coordinate(latitude: point.latitude, longitude: point.longitude)); error = nil
                     }
                 }
-                .frame(height: 350)
-                TextField("Nazwa obszaru", text: $name)
-                HStack {
-                    Button("Cofnij punkt") { if !vertices.isEmpty { vertices.removeLast() } }.disabled(vertices.isEmpty)
-                    Button("Wyczyść") { vertices = []; error = nil }.disabled(vertices.isEmpty)
+                .frame(height: 360)
+                .listRowInsets(EdgeInsets())
+                HStack(spacing: 10) {
+                    AstraActionButton("Cofnij punkt", symbol: "arrow.uturn.backward", kind: .secondary) {
+                        if !vertices.isEmpty { vertices.removeLast() }
+                    }
+                    AstraActionButton("Wyczyść", symbol: "xmark", kind: .secondary) { vertices = []; error = nil }
                 }
-                Button("Zapisz obszar (\(vertices.count) punktów)") { save() }
+                .disabled(vertices.isEmpty)
+                TextField("Nazwa obszaru", text: $name)
+                AstraActionButton("Zapisz obszar (punkty: \(vertices.count))", symbol: "checkmark") { save() }
                     .disabled(vertices.count < 3 || areas.count >= 8)
-                if let error { Text(error).foregroundStyle(.orange) }
+                if let error { AstraFootnote(error, tint: .astraWarning) }
             }.disabled(saving)
-            Section("Zapisane obszary (\(areas.count)/8)") {
+            AstraFormSection("Zapisane obszary (\(areas.count) z 8)", symbol: "square.stack.3d.up",
+                             footer: "Obszary obowiązują przy wyznaczaniu i przeliczaniu tras. Jeśli obejmą start, cel lub jedyny przejazd, serwer może nie znaleźć trasy.") {
+                if areas.isEmpty { AstraFootnote("Nie zapisano jeszcze żadnego obszaru.") }
                 ForEach(areas) { area in
-                    HStack {
-                        Text(area.name)
-                        Spacer()
-                        Button("Usuń", role: .destructive) {
+                    AstraRow(area.name, symbol: "nosign", tint: .astraDanger) {
+                        Button("Usuń", systemImage: "trash", role: .destructive) {
                             var preferences = navigation.state.routingPreferences
                             preferences.advanced.avoidAreas.removeAll { $0.id == area.id }
                             saving = true
                             Task { await navigation.updateRoutingPreferences(preferences); saving = false }
                         }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .frame(minWidth: AstraGlass.target, minHeight: AstraGlass.target)
+                        .accessibilityLabel("Usuń obszar \(area.name)")
                     }
                 }
-                Text("Obszary obowiązują przy wyznaczaniu i przeliczaniu tras. Jeśli obejmą start, cel lub jedyny przejazd, serwer może nie znaleźć trasy.")
-                    .font(.caption).foregroundStyle(.secondary)
             }.disabled(saving)
         }
         .navigationTitle("Obszary omijane")
         .formStyle(.grouped)
+        .astraScreen()
         .environment(\.locale, PolishRegionalFormat.locale)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

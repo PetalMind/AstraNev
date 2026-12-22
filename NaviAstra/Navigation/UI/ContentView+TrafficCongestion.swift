@@ -121,76 +121,83 @@ extension ContentView {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             if let summary = congestionSummary(at: context.date) {
                 if summary.hasClosure {
-                    Label("Zamknięcie na trasie — czas wymaga przeliczenia", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(Color(naviHex: NaviAstraColorPalette.danger))
+                    AstraNotice("Zamknięcie na trasie — czas wymaga przeliczenia",
+                                symbol: "exclamationmark.triangle.fill", tint: .astraDanger)
                 } else if let delay = summary.routeDelay, delay > 0 {
-                    Button { appRouter.present(.trafficDetails) } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Label("Ruch wydłuża trasę o około \(congestionDuration(delay))", systemImage: "car.side.fill")
-                                .foregroundStyle(Color(naviHex: NaviAstraColorPalette.warning))
-                                .fixedSize(horizontal: false, vertical: true)
-                            if summary.partiallyMeasured {
-                                Text("Na odcinkach z dostępnymi danymi")
-                                    .font(.caption2).foregroundStyle(Color.naviTextSecondary)
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Otwiera szczegóły opóźnień na trasie")
+                    trafficSummaryButton("Ruch wydłuża trasę o około \(congestionDuration(delay))",
+                                         message: summary.partiallyMeasured ? "Na odcinkach z dostępnymi danymi" : nil,
+                                         tint: .astraWarning)
                 } else if !summary.congestion.isEmpty {
-                    Button { appRouter.present(.trafficDetails) } label: {
-                        Label("Spowolniony ruch na trasie · zobacz szczegóły", systemImage: "car.side.fill")
-                            .foregroundStyle(Color.naviTextSecondary)
-                    }
-                    .buttonStyle(.plain)
+                    trafficSummaryButton("Spowolniony ruch na trasie", message: "Zobacz szczegóły", tint: .astraInfo)
                 }
             }
         }
-        .font(.caption.weight(.semibold))
+    }
+
+    private func trafficSummaryButton(_ title: String, message: String?, tint: Color) -> some View {
+        Button { appRouter.present(.trafficDetails) } label: {
+            AstraRow(title, subtitle: message, symbol: "car.2.fill", tint: tint, filledIcon: true)
+                .padding(12)
+                .astraPlate(tint: tint)
+        }
+        .buttonStyle(.astraPress)
+        .accessibilityHint("Otwiera szczegóły opóźnień na trasie")
     }
 
     var routeCongestionDetailsCard: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             if let summary = congestionSummary(at: context.date) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Ruch na Twojej trasie").font(.headline)
-                    if summary.hasClosure {
-                        Text("Zamknięcie na trasie. Czas dojazdu wymaga przeliczenia.")
-                    } else if let delay = summary.routeDelay {
-                        Text(delay > 0 ? "Wydłużenie trasy: około \(congestionDuration(delay))"
-                             : "Pomiary nie wskazują dodatkowego opóźnienia względem czasu bazowego.")
-                        Text("Porównanie z bazowym czasem trasy na odcinkach z danymi o ruchu.")
-                            .foregroundStyle(Color.naviTextSecondary)
-                        if isNavigating {
-                            Text("Wpływ ruchu jest już uwzględniony w przewidywanym czasie dojazdu.")
-                                .foregroundStyle(Color.naviTextSecondary)
-                        }
-                    } else {
-                        Text("Brak wiarygodnego pomiaru wydłużenia trasy.")
-                            .foregroundStyle(Color.naviTextSecondary)
-                    }
-                    if summary.partiallyMeasured {
-                        Text("Dane obejmują część trasy. Opóźnienia na pozostałych odcinkach są nieznane.")
-                            .foregroundStyle(Color.naviTextSecondary)
-                    }
+                VStack(alignment: .leading, spacing: 14) {
+                    AstraSectionHeader("Ruch na Twojej trasie", symbol: "car.2.fill")
+                    congestionOverview(summary)
                     ForEach(summary.congestion) { congestion in
-                        Divider()
-                        Label(congestion.title, systemImage: "car.side.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color(naviHex: congestion.colorHex))
-                        ForEach(congestionDetails(congestion), id: \.self) { detail in
-                            Text(detail)
+                        AstraRowDivider(inset: 0)
+                        HStack(alignment: .top, spacing: 13) {
+                            AstraIconTile(symbol: "car.side.fill", tint: Color(naviHex: congestion.colorHex), filled: true)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(congestion.title).font(.headline)
+                                ForEach(congestionDetails(congestion), id: \.self) { detail in
+                                    Text(detail).font(.subheadline).foregroundStyle(Color.naviTextSecondary)
+                                }
+                            }
                         }
+                        .accessibilityElement(children: .combine)
                     }
                     Text("Czasy są szacunkowe i zmieniają się wraz z ruchem. Czas rozładowania korka jest nieznany.")
-                        .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                        .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                 }
-                .font(.subheadline)
-                .padding(17)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .modifier(NavigationGlassSurface(radius: 22))
+                .astraCard()
             }
         }
+    }
+
+    @ViewBuilder
+    private func congestionOverview(_ summary: RouteCongestionSummary) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if summary.hasClosure {
+                Label("Zamknięcie na trasie. Czas dojazdu wymaga przeliczenia.", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(Color.astraDanger)
+            } else if let delay = summary.routeDelay {
+                Text(delay > 0 ? "Wydłużenie trasy: około \(congestionDuration(delay))"
+                     : "Pomiary nie wskazują dodatkowego opóźnienia względem czasu bazowego.")
+                    .fontWeight(.semibold)
+                Text("Porównanie z bazowym czasem trasy na odcinkach z danymi o ruchu.")
+                    .foregroundStyle(Color.naviTextSecondary)
+                if isNavigating {
+                    Text("Wpływ ruchu jest już uwzględniony w przewidywanym czasie dojazdu.")
+                        .foregroundStyle(Color.naviTextSecondary)
+                }
+            } else {
+                Text("Brak wiarygodnego pomiaru wydłużenia trasy.")
+                    .foregroundStyle(Color.naviTextSecondary)
+            }
+            if summary.partiallyMeasured {
+                Text("Dane obejmują część trasy. Opóźnienia na pozostałych odcinkach są nieznane.")
+                    .foregroundStyle(Color.naviTextSecondary)
+            }
+        }
+        .font(.subheadline)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 #endif

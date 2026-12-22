@@ -16,6 +16,15 @@ private final class OfflineAreaNativeMap: MLNMapView {
     }
 }
 
+/// Jedna ramka wyboru dla mapy, kamery i maski. Górny margines mieści pływające skróty.
+enum OfflineAreaFrame {
+    static let insets = UIEdgeInsets(top: 78, left: 28, bottom: 34, right: 28)
+    static let minimumSize = CGSize(width: 80, height: 150)
+    static func contains(_ size: CGSize) -> Bool {
+        size.width > minimumSize.width && size.height > minimumSize.height
+    }
+}
+
 /// A north-up map ensures the highlighted screen rectangle matches the downloaded bounds.
 struct OfflineAreaMap: UIViewRepresentable {
     let cameraRequest: OfflineAreaCameraRequest
@@ -64,19 +73,21 @@ struct OfflineAreaMap: UIViewRepresentable {
         init(_ parent: OfflineAreaMap) { self.parent = parent }
 
         func applyCamera(on map: MLNMapView) {
-            guard map.bounds.width > 80, map.bounds.height > 100,
+            guard OfflineAreaFrame.contains(map.bounds.size),
                   appliedRequest != parent.cameraRequest.id, parent.cameraRequest.bounds.isValid else { return }
             appliedRequest = parent.cameraRequest.id
             lastSelection = nil
             map.setVisibleCoordinateBounds(parent.cameraRequest.bounds.mapLibreBounds,
-                edgePadding: UIEdgeInsets(top: 52, left: 40, bottom: 52, right: 40), animated: false,
+                edgePadding: UIEdgeInsets(top: OfflineAreaFrame.insets.top + 12, left: OfflineAreaFrame.insets.left + 12,
+                                          bottom: OfflineAreaFrame.insets.bottom + 12, right: OfflineAreaFrame.insets.right + 12),
+                animated: false,
                 completionHandler: nil)
             publishSelection(on: map)
         }
 
         func publishSelection(on map: MLNMapView) {
-            guard appliedRequest != nil, map.bounds.width > 80, map.bounds.height > 100 else { return }
-            let rect = map.bounds.insetBy(dx: 28, dy: 40)
+            guard appliedRequest != nil, OfflineAreaFrame.contains(map.bounds.size) else { return }
+            let rect = map.bounds.inset(by: OfflineAreaFrame.insets)
             let sw = map.convert(CGPoint(x: rect.minX, y: rect.maxY), toCoordinateFrom: map)
             let ne = map.convert(CGPoint(x: rect.maxX, y: rect.minY), toCoordinateFrom: map)
             let bounds = OfflineMapBounds(south: sw.latitude, west: sw.longitude, north: ne.latitude, east: ne.longitude)
@@ -127,13 +138,15 @@ struct OfflineAreaMap: UIViewRepresentable {
 struct OfflineAreaSelectionMask: View {
     var body: some View {
         GeometryReader { geometry in
-            let rectangle = CGRect(origin: .zero, size: geometry.size).insetBy(dx: 28, dy: 40)
+            let rectangle = CGRect(origin: .zero, size: geometry.size).inset(by: OfflineAreaFrame.insets)
+            let frame = Path(roundedRect: rectangle, cornerRadius: 8)
             Path { path in
                 path.addRect(CGRect(origin: .zero, size: geometry.size))
-                path.addRect(rectangle)
+                path.addPath(frame)
             }
-            .fill(.black.opacity(0.38), style: FillStyle(eoFill: true))
-            Rectangle().stroke(.white, lineWidth: 3).padding(.horizontal, 28).padding(.vertical, 40)
+            .fill(.black.opacity(0.42), style: FillStyle(eoFill: true))
+            frame.stroke(.white, lineWidth: 5)
+            frame.stroke(Color.accentColor, lineWidth: 2.5)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)

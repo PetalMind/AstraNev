@@ -13,8 +13,7 @@ struct TransitPreferencesFields: View {
         Toggle("Dojścia dostępne dla wózka", isOn: Binding(
             get: { preferences.pedestrianProfile == .wheelchair },
             set: { preferences.pedestrianProfile = $0 ? .wheelchair : .foot }))
-        Text("Profil wózka dotyczy dojść i przejść między przystankami. Dostępność pojazdu i przystanku zależy od danych przewoźnika.")
-            .font(.caption).foregroundStyle(.secondary)
+        AstraFootnote("Profil wózka dotyczy dojść i przejść między przystankami. Dostępność pojazdu i przystanku zależy od danych przewoźnika.")
     }
 }
 #endif

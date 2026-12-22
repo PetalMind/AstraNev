@@ -19,11 +19,11 @@ enum EnergyNumber {
 struct EnergyCostLabel: View {
     let estimate: EnergyEstimate
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            EnergyUsageLabel(estimate: estimate)
-            Label("Szacowany koszt: \(EnergyNumber.money(estimate.cost))", systemImage: "fuelpump")
-                .font(.system(.subheadline, design: .rounded).weight(.semibold))
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Szacowany koszt: \(EnergyNumber.money(estimate.cost))", systemImage: "creditcard.fill")
+                .font(.system(.headline, design: .rounded))
                 .foregroundStyle(Color.naviTextPrimary)
+            EnergyUsageLabel(estimate: estimate)
         }
         .font(.subheadline)
         .accessibilityElement(children: .combine)
@@ -44,9 +44,9 @@ struct EnergyUsageLabel: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if !compact {
                     Text("Średnie \(component.kind == .electricity ? "zużycie" : "spalanie"): \(EnergyNumber.text(component.consumptionPer100Km)) \(component.kind.unit)/100 km")
-                        .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                        .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                     Text(component.measurementDescription)
-                        .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                        .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                 }
             }
         }
@@ -62,7 +62,7 @@ struct EnergyConsumptionSummary: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(vehicle.name).font(.subheadline.weight(.semibold))
+            Text(vehicle.name).font(.headline)
             ForEach(vehicle.kinds) { kind in
                 let periods = store.periods(for: vehicle, kind: kind, trips: trips)
                 let valid = periods.filter { $0.consumption != nil }
@@ -71,12 +71,12 @@ struct EnergyConsumptionSummary: View {
                           systemImage: kind.symbol)
                         .font(.subheadline).monospacedDigit()
                     Text("\(EnergyNumber.text(valid.reduce(0) { $0 + ($1.kilometers ?? 0) })) km · \(EnergyNumber.text(valid.reduce(0) { $0 + $1.quantity })) \(kind.unit) · \(valid.count) zamkniętych okresów")
-                        .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                        .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                     Text(EnergyCalculator.measurementDescription(valid))
-                        .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                        .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                 } else {
                     Text("\(kind.title): \(store.consumptionUnavailableReason(for: vehicle, kind: kind, trips: trips))")
-                        .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                        .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                 }
             }
         }
@@ -111,28 +111,32 @@ struct EnergyDashboard: View {
 
     var body: some View {
         EnergyCanvas {
-            if let error = store.errorMessage { EnergySection { Text(error).foregroundStyle(Color(naviHex: NaviAstraColorPalette.danger)) } }
-            if let error = places.errorMessage { EnergySection { Text(error).foregroundStyle(Color(naviHex: NaviAstraColorPalette.danger)) } }
+            if let error = store.errorMessage {
+                AstraNotice(error, symbol: "exclamationmark.triangle.fill", tint: .astraDanger)
+            }
+            if let error = places.errorMessage {
+                AstraNotice(error, symbol: "exclamationmark.triangle.fill", tint: .astraDanger)
+            }
             EnergySection("Moje pojazdy") {
                 if store.vehicles.isEmpty {
-                    ContentUnavailableView("Dodaj pojazd", systemImage: "car.side",
-                        description: Text("Zapisuj tankowania lub ładowania i porównuj je z przebiegiem samochodu."))
+                    AstraEmptyState("Dodaj pojazd",
+                                    message: "Zapisuj tankowania lub ładowania i porównuj je z przebiegiem samochodu.",
+                                    symbol: "car.side.fill")
                 } else {
                     Picker("Pojazd do kolejnych przejazdów", selection: Binding(
                         get: { store.selectedVehicle?.id }, set: { _ = store.select($0) })) {
                         ForEach(store.vehicles) { item in Text(item.name).tag(Optional(item.id)) }
                     }
                     if let vehicle {
-                        LabeledContent("Napęd", value: vehicle.powertrain.title)
+                        AstraValueRow("Napęd", vehicle.powertrain.title)
                         if let odometer = vehicleEntries.first(where: { $0.odometer != nil })?.odometer {
-                            LabeledContent("Ostatni wpis licznika", value: "\(EnergyNumber.text(odometer)) km")
+                            AstraValueRow("Ostatni wpis licznika", "\(EnergyNumber.text(odometer)) km")
                         }
-                        Button("Edytuj pojazd", systemImage: "pencil") { editingVehicle = vehicle }
-                            .buttonStyle(.bordered)
+                        AstraActionButton("Edytuj pojazd", symbol: "pencil", kind: .secondary) { editingVehicle = vehicle }
                     }
                 }
-                Button("Dodaj pojazd", systemImage: "plus") { addingVehicle = true }
-                    .buttonStyle(.bordered)
+                AstraActionButton("Dodaj pojazd", symbol: "plus",
+                                  kind: store.vehicles.isEmpty ? .primary : .secondary) { addingVehicle = true }
             }
             if let vehicle {
                 overview(vehicle)
@@ -142,7 +146,7 @@ struct EnergyDashboard: View {
                 EnergySection {
                     Text("Przebieg licznika ma pierwszeństwo. Dystans NaviAstra obejmuje tylko ukończone, przypisane przejazdy samochodem. Przejazd przecinający datę wpisu jest dzielony według dostępnego śladu GPS; luki i odcinki bez śladu są pomijane. Kwoty w PLN.")
                         .font(.footnote).foregroundStyle(Color.naviTextSecondary)
-                    Button("Usuń pojazd", role: .destructive) { removingVehicle = vehicle }
+                    AstraActionButton("Usuń pojazd", symbol: "trash", kind: .destructive) { removingVehicle = vehicle }
                 }
             }
         }
@@ -189,35 +193,41 @@ struct EnergyDashboard: View {
                     EnergyMetricHero(title: kind == .electricity ? "Średnie zużycie" : "Średnie spalanie", value: EnergyNumber.text(average), unit: "\(kind.unit)/100 km", symbol: kind.symbol)
                     Text(kind == .electricity ? "Energia ładowania obejmuje straty"
                          : EnergyCalculator.measurementDescription(periods))
-                        .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                        .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                 } else {
                     Text(store.consumptionUnavailableReason(for: vehicle, kind: kind, trips: places.trips))
                         .foregroundStyle(Color.naviTextSecondary)
                 }
                 if let last = vehicleEntries.first(where: { $0.kind == kind }) {
-                    LabeledContent("Ostatni wpis", value: "\(EnergyNumber.text(last.quantity)) \(kind.unit) · \(EnergyNumber.money(last.totalPrice))")
+                    AstraValueRow("Ostatni wpis", "\(EnergyNumber.text(last.quantity)) \(kind.unit) · \(EnergyNumber.money(last.totalPrice))")
                     let since = vehicleTrips.filter { EnergyCalculator.recordedKilometers($0, from: last.date, to: Date()) != nil }
-                    LabeledContent("Zapisany dystans od wpisu", value: "\(EnergyNumber.text(since.reduce(0) { $0 + (EnergyCalculator.recordedKilometers($1, from: last.date, to: Date()) ?? 0) })) km")
-                    LabeledContent("Przejazdy od wpisu", value: "\(since.count)")
+                    AstraValueRow("Zapisany dystans od wpisu", "\(EnergyNumber.text(since.reduce(0) { $0 + (EnergyCalculator.recordedKilometers($1, from: last.date, to: Date()) ?? 0) })) km")
+                    AstraValueRow("Przejazdy od wpisu", "\(since.count)")
                     let wholeTrips = since.filter { $0.startedAt >= last.date }
                     let moving = wholeTrips.reduce(0) { $0 + $1.movingSeconds }
-                    LabeledContent("Czas całych przejazdów", value: "\(Int(moving / 3600)) h \(Int(moving / 60) % 60) min")
+                    AstraValueRow("Czas całych przejazdów", "\(Int(moving / 3600)) h \(Int(moving / 60) % 60) min")
                     if moving > 0 {
-                        LabeledContent("Średnia całych przejazdów", value: "\(EnergyNumber.text(wholeTrips.reduce(0) { $0 + $1.distanceMeters } / moving * 3.6, digits: 1)) km/h")
+                        AstraValueRow("Średnia całych przejazdów", "\(EnergyNumber.text(wholeTrips.reduce(0) { $0 + $1.distanceMeters } / moving * 3.6, digits: 1)) km/h")
                     }
                 }
                 let valid = periods.filter { $0.consumption != nil }
                 if !valid.isEmpty {
                     Chart(valid) { period in
+                        AreaMark(x: .value("Data", period.end.date), y: .value("Zużycie", period.consumption!),
+                                 stacking: .unstacked)
+                            .interpolationMethod(.monotone)
+                            .foregroundStyle(LinearGradient(colors: [Color.accentColor.opacity(0.35), .clear],
+                                                            startPoint: .top, endPoint: .bottom))
                         LineMark(x: .value("Data", period.end.date), y: .value("Zużycie", period.consumption!))
+                            .interpolationMethod(.monotone)
+                            .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
                             .foregroundStyle(Color.accentColor)
                         PointMark(x: .value("Data", period.end.date), y: .value("Zużycie", period.consumption!))
                             .foregroundStyle(Color.accentColor)
                     }
                     .chartYAxisLabel("\(kind.unit)/100 km")
-                    .chartPlotStyle { $0.background(Color.accentColor.opacity(0.035)) }
                     .tint(Color.accentColor)
-                    .frame(height: 160)
+                    .frame(height: 180)
                     .accessibilityLabel("Zużycie w zamkniętych okresach pomiarowych: \(kind.title)")
                 }
             }
@@ -226,7 +236,7 @@ struct EnergyDashboard: View {
             if let estimate = store.estimate(vehicleID: vehicle.id, kilometers: 1, trips: places.trips) {
                 EnergyMetricHero(title: "Szacowany koszt kilometra", value: EnergyNumber.money(estimate.cost), unit: "/ km", symbol: "creditcard")
                 Text("Średnie zużycie i ostatnia cena każdego rodzaju energii. Dla PHEV wynik wymaga danych benzyny i prądu.")
-                    .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                    .font(.footnote).foregroundStyle(Color.naviTextSecondary)
             } else {
                 Text("Koszt pojawi się po zamknięciu pomiaru zużycia dla każdego rodzaju energii pojazdu.")
                     .foregroundStyle(Color.naviTextSecondary)
@@ -242,10 +252,8 @@ struct EnergyDashboard: View {
         let entries = vehicleEntries.filter { $0.date >= start && $0.date <= now }
         let trips = vehicleTrips.filter { EnergyCalculator.recordedKilometers($0, from: start, to: now) != nil }
         return EnergySection("Statystyki") {
-            Picker("Okres", selection: $interval) {
-                Text("Ostatnie 30 dni").tag(30)
-                Text("Bieżący rok").tag(365)
-            }.pickerStyle(.segmented)
+            AstraSegmentedPicker(title: "Okres", items: [.init(value: 30, title: "Ostatnie 30 dni"),
+                                                         .init(value: 365, title: "Bieżący rok")], selection: $interval)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: metricMinimumWidth), alignment: .leading)], alignment: .leading, spacing: 18) {
                 EnergyMetric(title: "Zarejestrowano", value: "\(EnergyNumber.text(trips.reduce(0) { $0 + (EnergyCalculator.recordedKilometers($1, from: start, to: now) ?? 0) })) km", symbol: "road.lanes")
                 EnergyMetric(title: "Wydatki", value: EnergyNumber.money(entries.reduce(0) { $0 + $1.totalPrice }), symbol: "creditcard")
@@ -253,22 +261,22 @@ struct EnergyDashboard: View {
             }
             Divider()
             let month = calendar.dateInterval(of: .month, for: now)!.start
-            LabeledContent("Wydatki w tym miesiącu", value: EnergyNumber.money(vehicleEntries.filter { $0.date >= month && $0.date <= now }.reduce(0) { $0 + $1.totalPrice }))
+            AstraValueRow("Wydatki w tym miesiącu", EnergyNumber.money(vehicleEntries.filter { $0.date >= month && $0.date <= now }.reduce(0) { $0 + $1.totalPrice }))
             ForEach(vehicle.kinds) { kind in
                 let matching = entries.filter { $0.kind == kind }
                 let quantity = matching.reduce(0) { $0 + $1.quantity }
-                LabeledContent("Kupiono · \(kind.title)", value: "\(EnergyNumber.text(quantity)) \(kind.unit)")
+                AstraValueRow("Kupiono · \(kind.title)", "\(EnergyNumber.text(quantity)) \(kind.unit)")
                 if quantity > 0 {
-                    LabeledContent("Średnia cena · \(kind.title)", value: "\(EnergyNumber.money(matching.reduce(0) { $0 + $1.totalPrice } / quantity))/\(kind.unit)")
+                    AstraValueRow("Średnia cena · \(kind.title)", "\(EnergyNumber.money(matching.reduce(0) { $0 + $1.totalPrice } / quantity))/\(kind.unit)")
                 }
                 let periods = store.periods(for: vehicle, kind: kind, trips: places.trips)
                     .filter { $0.start.date >= start && $0.end.date <= now }
                 if let average = EnergyCalculator.average(periods) {
-                    LabeledContent("Zużycie · \(kind.title)", value: "\(EnergyNumber.text(average)) \(kind.unit)/100 km")
+                    AstraValueRow("Zużycie · \(kind.title)", "\(EnergyNumber.text(average)) \(kind.unit)/100 km")
                 }
             }
             Text("Zakupy energii nie oznaczają zużycia w tym samym okresie. Średnie zużycie obejmuje tylko całe zamknięte okresy.")
-                .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                .font(.footnote).foregroundStyle(Color.naviTextSecondary)
         }
     }
 
@@ -279,54 +287,52 @@ struct EnergyDashboard: View {
             if vehicleEntries.isEmpty { Text("Brak wpisów").foregroundStyle(Color.naviTextSecondary) }
             ForEach(vehicleEntries) { entry in
                 let period = store.periods(for: vehicle, kind: entry.kind, trips: places.trips).first { $0.end.id == entry.id }
-                DisclosureGroup {
-                    LabeledContent("Cena", value: "\(EnergyNumber.money(entry.unitPrice))/\(entry.kind.unit)")
-                    LabeledContent("Pełny zbiornik / bateria", value: entry.full ? "Tak" : "Nie")
+                EnergyExpandable {
+                    AstraValueRow("Cena", "\(EnergyNumber.money(entry.unitPrice))/\(entry.kind.unit)")
+                    AstraValueRow("Pełny zbiornik / bateria", entry.full ? "Tak" : "Nie")
                     if entry.kind != .electricity {
-                        LabeledContent("Przed tankowaniem", value: (entry.fuelLevelBefore ?? .unspecified).title)
+                        AstraValueRow("Przed tankowaniem", (entry.fuelLevelBefore ?? .unspecified).title)
                     }
-                    if let odometer = entry.odometer { LabeledContent("Licznik", value: "\(EnergyNumber.text(odometer)) km") }
+                    if let odometer = entry.odometer { AstraValueRow("Licznik", "\(EnergyNumber.text(odometer)) km") }
                     if let period {
-                        LabeledContent("Metoda", value: period.measurement.title)
-                        LabeledContent("Początek okresu", value: TripHistoryFormat.date(period.start.date))
-                        LabeledContent("Energia w okresie", value: "\(EnergyNumber.text(period.quantity)) \(entry.kind.unit)")
-                        LabeledContent("Dystans", value: period.kilometers.map { "\(EnergyNumber.text($0)) km" } ?? "Brak danych")
-                        LabeledContent("Dystans GPS", value: "\(EnergyNumber.text(period.recordedKilometers)) km")
-                        LabeledContent("Przejazdy", value: "\(period.trips.count)")
-                        if let consumption = period.consumption { LabeledContent("Zużycie", value: "\(EnergyNumber.text(consumption)) \(entry.kind.unit)/100 km") }
-                        if let cost = period.costPerKm { LabeledContent("Koszt okresu/km", value: EnergyNumber.money(cost)) }
-                        Text(period.quality).font(.caption).foregroundStyle(Color.naviTextSecondary)
+                        AstraValueRow("Metoda", period.measurement.title)
+                        AstraValueRow("Początek okresu", TripHistoryFormat.date(period.start.date))
+                        AstraValueRow("Energia w okresie", "\(EnergyNumber.text(period.quantity)) \(entry.kind.unit)")
+                        AstraValueRow("Dystans", period.kilometers.map { "\(EnergyNumber.text($0)) km" } ?? "Brak danych")
+                        AstraValueRow("Dystans GPS", "\(EnergyNumber.text(period.recordedKilometers)) km")
+                        AstraValueRow("Przejazdy", "\(period.trips.count)")
+                        if let consumption = period.consumption { AstraValueRow("Zużycie", "\(EnergyNumber.text(consumption)) \(entry.kind.unit)/100 km") }
+                        if let cost = period.costPerKm { AstraValueRow("Koszt okresu/km", EnergyNumber.money(cost)) }
+                        Text(period.quality).font(.footnote).foregroundStyle(Color.naviTextSecondary)
                         if period.measurement == .reserveToReserve {
                             Text("Uwzględniono paliwo od tankowania rozpoczynającego okres. Paliwo z tego wpisu rozpoczyna kolejny pomiar.")
-                                .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                                .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                         }
                     } else {
                         Text("Ten wpis nie zamyka osobnego pomiaru. Może rozpoczynać okres lub być uwzględniony w dłuższym pomiarze. Pełne zbiorniki mają pierwszeństwo przed nakładającymi się szacunkami z rezerwy.")
-                            .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                            .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                     }
                     HStack(spacing: 12) {
-                        Button("Edytuj", systemImage: "pencil") { editingEntry = entry }
-                            .buttonStyle(.bordered)
-                        Button("Usuń wpis", systemImage: "trash", role: .destructive) { removingEntry = entry }
-                            .buttonStyle(.bordered)
+                        AstraActionButton("Edytuj", symbol: "pencil", kind: .secondary) { editingEntry = entry }
+                        AstraActionButton("Usuń wpis", symbol: "trash", kind: .destructive) { removingEntry = entry }
                     }
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Label(entry.station.isEmpty ? entry.kind.title : entry.station, systemImage: entry.kind.symbol)
                             .font(.headline).foregroundStyle(Color.naviTextPrimary)
-                        Text(TripHistoryFormat.date(entry.date)).font(.caption).foregroundStyle(Color.naviTextSecondary)
+                        Text(TripHistoryFormat.date(entry.date)).font(.footnote).foregroundStyle(Color.naviTextSecondary)
                         Text("\(entry.kind.title) · \(EnergyNumber.text(entry.quantity)) \(entry.kind.unit) · \(EnergyNumber.money(entry.totalPrice))")
                             .font(.subheadline)
                         if entry.startsAtReserve {
                             Label("Przed tankowaniem: rezerwa", systemImage: "fuelpump")
-                                .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                                .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                         }
                         if let consumption = period?.consumption {
                             Text("\(entry.kind == .electricity ? "Zużycie" : "Spalanie") w okresie: \(EnergyNumber.text(consumption)) \(entry.kind.unit)/100 km")
-                                .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                                .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                             if let period {
                                 Text(period.measurement.title)
-                                    .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                                    .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                             }
                         }
                     }
@@ -340,7 +346,7 @@ struct EnergyDashboard: View {
             let carTrips = places.trips.filter { $0.transportMode == .car && $0.arrived }.sorted { $0.startedAt > $1.startedAt }
             if carTrips.isEmpty { Text("Brak ukończonych przejazdów samochodem").foregroundStyle(Color.naviTextSecondary) }
             ForEach(carTrips) { trip in
-                DisclosureGroup {
+                EnergyExpandable {
                     Picker("Pojazd tego przejazdu", selection: Binding(
                         get: { places.trips.first(where: { $0.id == trip.id })?.vehicleID },
                         set: { _ = places.assignVehicle($0, to: trip.id) })) {
@@ -350,16 +356,16 @@ struct EnergyDashboard: View {
                     if let estimate = store.estimate(for: trip, trips: places.trips) {
                         EnergyCostLabel(estimate: estimate)
                         Text("Szacunek według aktualnej średniej pojazdu i ostatnich zapisanych cen, także z późniejszych tankowań.")
-                            .font(.caption).foregroundStyle(Color.naviTextSecondary)
-                    } else { Text("Przypisz pojazd i zapisz dystans oraz zamknięty pomiar: między rezerwami lub pełnymi zbiornikami; dla prądu między ładowaniami do 100%.").font(.caption).foregroundStyle(Color.naviTextSecondary) }
+                            .font(.footnote).foregroundStyle(Color.naviTextSecondary)
+                    } else { Text("Przypisz pojazd i zapisz dystans oraz zamknięty pomiar: między rezerwami lub pełnymi zbiornikami; dla prądu między ładowaniami do 100%.").font(.footnote).foregroundStyle(Color.naviTextSecondary) }
                 } label: {
                     VStack(alignment: .leading, spacing: 3) {
                         Label(trip.destination.name, systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                             .font(.subheadline.weight(.semibold))
                         Text("\(TripHistoryFormat.date(trip.startedAt)) · \(EnergyNumber.text(trip.distanceMeters / 1000)) km")
-                            .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                            .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                         Text(store.vehicles.first(where: { $0.id == trip.vehicleID })?.name ?? "Nieprzypisany pojazd")
-                            .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                            .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                         if let estimate = store.estimate(for: trip, trips: places.trips) {
                             EnergyUsageLabel(estimate: estimate, compact: true)
                         }
@@ -384,23 +390,27 @@ struct EnergyVehicleEditor: View {
         NavigationStack {
             EnergyCanvas {
                 EnergySection("Pojazd", symbol: "car.side.fill") {
-                    TextField("Nazwa pojazdu", text: $name)
+                    AstraField("Nazwa pojazdu", text: $name)
                     Picker("Napęd", selection: $powertrain) { ForEach(VehiclePowertrain.allCases) { Text($0.title).tag($0) } }
                     if powertrain != .electric {
                         Picker("Paliwo", selection: $fuel) { ForEach(EnergyKind.allCases.filter { $0 != .electricity }) { Text($0.title).tag($0) } }
-                        TextField("Pojemność zbiornika (L, opcjonalnie)", text: $tank)
+                        AstraField("Pojemność zbiornika (opcjonalnie)", text: $tank, unit: "L", numeric: true)
                     }
-                    if powertrain != .combustion { TextField("Pojemność baterii (kWh, opcjonalnie)", text: $battery) }
+                    if powertrain != .combustion {
+                        AstraField("Pojemność baterii (opcjonalnie)", text: $battery, unit: "kWh", numeric: true)
+                    }
                 }
-                if let error { EnergySection("Nie udało się zapisać", symbol: "exclamationmark.triangle") { Text(error).foregroundStyle(Color(naviHex: NaviAstraColorPalette.danger)) } }
+                if let error {
+                    AstraNotice("Nie udało się zapisać", message: error, symbol: "exclamationmark.triangle.fill", tint: .astraDanger)
+                }
             }
             .navigationTitle(original == nil ? "Dodaj pojazd" : "Edytuj pojazd")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Anuluj") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Zapisz") { save() }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
+                ToolbarItem(placement: .cancellationAction) { Button("Anuluj", systemImage: "xmark") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Zapisz", systemImage: "checkmark") { save() }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
             }
             .onAppear {
                 if let original {
@@ -483,13 +493,13 @@ struct EnergyEntryEditor: View {
                 EnergySection(vehicle.name, symbol: kind.symbol) {
                     DatePicker("Data", selection: $date, in: ...Date())
                     Picker("Rodzaj energii", selection: $kind) { ForEach(vehicle.kinds) { Text($0.title).tag($0) } }
-                    TextField("Ilość (\(kind.unit))", text: Binding(get: { quantity }, set: {
+                    AstraField("Ilość", text: Binding(get: { quantity }, set: {
                         quantityFromTotal = false; quantity = $0; recalculate()
-                    }))
-                    TextField("Cena za \(kind.unit) (zł)", text: Binding(get: { price }, set: {
+                    }), unit: kind.unit, numeric: true)
+                    AstraField("Cena za \(kind.unit)", text: Binding(get: { price }, set: {
                         appliedSuggestedPrice = nil; price = $0; recalculate()
-                    }))
-                    TextField("Kwota (zł)", text: Binding(get: { total }, set: {
+                    }), unit: "zł", numeric: true)
+                    AstraField("Kwota", text: Binding(get: { total }, set: {
                         total = $0
                         if price.isEmpty, let quantity = parsedQuantity, quantity > 0, let total = parsedTotal, total > 0 {
                             appliedSuggestedPrice = nil
@@ -497,9 +507,9 @@ struct EnergyEntryEditor: View {
                         }
                         quantityFromTotal = true
                         recalculate()
-                    }))
+                    }), unit: "zł", numeric: true)
                     Text("Kwota i cena wyliczają ilość. Ręcznie wpisana ilość i cena przeliczają kwotę.")
-                        .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                        .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                 }
                 if suggestedStation != nil { stationPriceSuggestion }
                 EnergySection(kind == .electricity ? "Pomiar zużycia" : "Pomiar spalania", symbol: "gauge.with.dots.needle.50percent") {
@@ -509,25 +519,25 @@ struct EnergyEntryEditor: View {
                         }
                         .pickerStyle(.menu)
                         Text("Tankujesz za określoną kwotę? Wybierz „Na rezerwie”, jeśli tankujesz przy podobnym poziomie rezerwy. Nie musisz tankować do pełna.")
-                            .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                            .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                     }
                     Toggle(kind == .electricity ? "Naładowano do 100%" : "Zatankowano do pełna", isOn: $full)
-                    TextField("Przebieg licznika (km, opcjonalnie)", text: $odometer)
+                    AstraField("Przebieg licznika (opcjonalnie)", text: $odometer, unit: "km", numeric: true)
                     Text("Licznik daje pełny dystans. Bez niego uwzględnimy tylko zapisane przejazdy przypisane do tego pojazdu.")
-                        .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                        .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                     measurementFeedback
                 }
                 EnergySection("Stacja") {
-                    TextField("Nazwa stacji (opcjonalnie)", text: $station)
+                    AstraField("Nazwa stacji (opcjonalnie)", text: $station)
                     if let suggestedStation {
                         Label("Lokalizacja: \(suggestedStation.identity.name)", systemImage: "mappin.and.ellipse")
-                            .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                            .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                     } else if coordinate != nil && original == nil {
                         Toggle("Zapisz bieżącą lokalizację", isOn: $attachLocation)
                     }
-                    if original?.coordinate != nil { Text("Wpis ma zapisaną lokalizację stacji").font(.caption).foregroundStyle(Color.naviTextSecondary) }
+                    if original?.coordinate != nil { Text("Wpis ma zapisaną lokalizację stacji").font(.footnote).foregroundStyle(Color.naviTextSecondary) }
                 }
-                if let error { EnergySection { Text(error).foregroundStyle(Color(naviHex: NaviAstraColorPalette.danger)) } }
+                if let error { AstraNotice(error, symbol: "exclamationmark.triangle.fill", tint: .astraDanger) }
             }
             .navigationTitle(kind == .electricity
                              ? (original == nil ? "Dodaj ładowanie" : "Edytuj ładowanie")
@@ -536,8 +546,8 @@ struct EnergyEntryEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Anuluj") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Zapisz") { save() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Anuluj", systemImage: "xmark") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Zapisz", systemImage: "checkmark") { save() } }
             }
             .onAppear {
                 kind = original?.kind ?? vehicle.kinds[0]
@@ -569,38 +579,38 @@ struct EnergyEntryEditor: View {
                   systemImage: "checkmark.circle")
                 .font(.subheadline.weight(.semibold))
             Text("Od \(TripHistoryFormat.date(period.start.date))")
-                .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                .font(.footnote).foregroundStyle(Color.naviTextSecondary)
             if let consumption = period.consumption, let kilometers = period.kilometers {
                 Text("Po zapisaniu: \(EnergyNumber.text(consumption)) \(kind.unit)/100 km · \(EnergyNumber.text(kilometers)) km")
                     .font(.subheadline.weight(.semibold)).monospacedDigit()
             } else if period.usesOdometer {
                 Text("Przebieg na końcu okresu musi być większy niż na początku. Sprawdź licznik w obu wpisach.")
-                    .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                    .font(.footnote).foregroundStyle(Color.naviTextSecondary)
             } else {
                 Text("Do obliczenia wyniku brakuje dystansu. Uzupełnij licznik w obu wpisach lub przypisz zapisane przejazdy.")
-                    .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                    .font(.footnote).foregroundStyle(Color.naviTextSecondary)
             }
-            Text(period.quality).font(.caption).foregroundStyle(Color.naviTextSecondary)
+            Text(period.quality).font(.footnote).foregroundStyle(Color.naviTextSecondary)
         } else if kind == .electricity {
             Text("Dwa ładowania do 100% zamykają pomiar. Wpisuj energię z ładowarki; wynik obejmuje straty ładowania.")
-                .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                .font(.footnote).foregroundStyle(Color.naviTextSecondary)
         } else if fuelLevelBefore == .reserve {
             Label("Pomiar od rezerwy do rezerwy", systemImage: "fuelpump")
                 .font(.subheadline.weight(.semibold))
             Text("Paliwo dolane teraz uwzględnimy do kolejnego tankowania oznaczonego „Na rezerwie”. Zapisuj wszystkie tankowania po drodze. Różny poziom rezerwy wpływa na dokładność szacunku.")
-                .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                .font(.footnote).foregroundStyle(Color.naviTextSecondary)
         } else if full {
             Text("Pełny zbiornik ustala początek pomiaru. Kolejne tankowanie do pełna zamknie okres; doliczymy wszystkie tankowania po drodze.")
-                .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                .font(.footnote).foregroundStyle(Color.naviTextSecondary)
         } else {
             Text("Tankowanie częściowe doliczymy do pomiaru między rezerwami lub pełnymi zbiornikami. Początek i koniec pomiaru oznaczysz w odpowiednich wpisach, także przez edycję historii.")
-                .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                .font(.footnote).foregroundStyle(Color.naviTextSecondary)
         }
     }
     @ViewBuilder private var stationPriceSuggestion: some View {
         EnergySection("Cena na stacji", symbol: "tag") {
             if priceLoading {
-                ProgressView("Pobieranie ceny…")
+                AstraLoadingRow(title: "Pobieranie ceny…")
             } else if priceFailure {
                 Text("Nie udało się pobrać ceny. Wpisz ją ręcznie lub spróbuj ponownie.")
                     .foregroundStyle(Color.naviTextSecondary)
@@ -608,16 +618,16 @@ struct EnergyEntryEditor: View {
                 Text("Źródło oznacza tę stację jako zamkniętą. Potwierdź stację i wpisz rzeczywistą cenę.")
                     .foregroundStyle(Color.naviTextSecondary)
             } else if let fuel = kind.stationFuel, let suggestion = quote?.prices.first(where: { $0.fuel == fuel }) {
-                LabeledContent(suggestion.fuel.title, value: "\(suggestion.amount.formatted(.number.precision(.fractionLength(2)).locale(PolishRegionalFormat.locale))) zł/L")
+                AstraValueRow(suggestion.fuel.title, "\(suggestion.amount.formatted(.number.precision(.fractionLength(2)).locale(PolishRegionalFormat.locale))) zł/L")
                 Text(suggestion.reportedAt.map { "Zgłoszono: \(TripHistoryFormat.date($0))" } ?? "Cena bez daty zgłoszenia")
-                    .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                    .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                 if suggestion.isReportedToday(), appliedSuggestedPrice != nil {
                     Text("Wstawiono cenę zgłoszoną dzisiaj. Potwierdź cenę na dystrybutorze.")
-                        .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                        .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                 } else {
-                    Button("Użyj tej ceny") { applyPrice(suggestion) }.buttonStyle(.bordered)
+                    AstraActionButton("Użyj tej ceny", symbol: "checkmark", kind: .secondary) { applyPrice(suggestion) }
                     Text("To cena społecznościowa. Potwierdź aktualną cenę na stacji.")
-                        .font(.caption).foregroundStyle(Color.naviTextSecondary)
+                        .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                 }
             } else {
                 Text(kind == .electricity ? "Brak cen ładowania w tym źródle. Wpisz cenę ręcznie." : "Brak ceny wybranego paliwa. Wpisz ją ręcznie.")
@@ -626,8 +636,8 @@ struct EnergyEntryEditor: View {
             HStack {
                 Link("PaliwoMapa.pl", destination: quote?.sourceURL ?? URL(string: "https://paliwomapa.pl")!)
                 Spacer()
-                Button("Odśwież", systemImage: "arrow.clockwise") { priceRetry += 1 }.disabled(priceLoading)
-            }.font(.caption)
+                AstraIconButton("Odśwież cenę", symbol: "arrow.clockwise") { priceRetry += 1 }.disabled(priceLoading)
+            }.font(.footnote.weight(.semibold))
         }
     }
 
@@ -698,13 +708,13 @@ private struct EnergyCanvas<Content: View>: View {
                 content()
             }
             .frame(maxWidth: 760, alignment: .leading)
-            .padding(16)
+            .padding(18)
             .frame(maxWidth: .infinity)
         }
-        .background {
 #if os(iOS)
-            Color(uiColor: .systemGroupedBackground).ignoresSafeArea()
+        .astraScreen()
 #else
+        .background {
             Color(naviHex: colorScheme == .dark
                 ? NaviAstraColorPalette.navigationSurface : NaviAstraColorPalette.surfaceDay)
                 .overlay {
@@ -713,12 +723,11 @@ private struct EnergyCanvas<Content: View>: View {
                 }
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
-#endif
         }
+#endif
         .foregroundStyle(Color.naviTextPrimary)
         .font(.subheadline)
         .tint(Color.accentColor)
-        .textFieldStyle(.roundedBorder)
         .environment(\.locale, Locale(identifier: "pl_PL"))
         .scrollDismissesKeyboard(.interactively)
     }
@@ -739,7 +748,7 @@ private struct EnergySection<Content: View>: View {
         VStack(alignment: .leading, spacing: 16) {
             if let title {
 #if os(iOS)
-                IOSSectionHeading(title: title, symbol: symbol)
+                AstraSectionHeader(title, symbol: symbol)
 #else
                 Label {
                     Text(title).foregroundStyle(Color.naviTextPrimary)
@@ -752,11 +761,11 @@ private struct EnergySection<Content: View>: View {
             }
             content()
         }
+#if os(iOS)
+        .astraCard(padding: 18)
+#else
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-#if os(iOS)
-        .iosCardSurface(radius: 24)
-#else
         .modifier(NavigationGlassSurface(radius: 24))
 #endif
     }
@@ -782,16 +791,13 @@ private struct EnergyMetricHero: View {
     let symbol: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.caption).foregroundStyle(Color.naviTextSecondary)
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    metricValue
-                    Text(unit).font(.subheadline).foregroundStyle(Color.naviTextSecondary)
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    metricValue
-                    Text(unit).font(.subheadline).foregroundStyle(Color.naviTextSecondary)
+        HStack(alignment: .center, spacing: 14) {
+            AstraIconTile(symbol: symbol, size: 52, filled: true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Color.naviTextSecondary)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) { metric }
+                    VStack(alignment: .leading, spacing: 2) { metric }
                 }
             }
         }
@@ -799,10 +805,41 @@ private struct EnergyMetricHero: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var metricValue: some View {
+    @ViewBuilder
+    private var metric: some View {
         Text(value)
-            .font(.system(.largeTitle, design: .rounded).weight(.semibold).monospacedDigit())
+            .font(.system(.largeTitle, design: .rounded, weight: .bold))
+            .monospacedDigit()
             .foregroundStyle(Color.naviTextPrimary)
+        Text(unit).font(.subheadline).foregroundStyle(Color.naviTextSecondary)
+    }
+}
+
+/// Wpis, który po dotknięciu rozwija szczegóły w tej samej karcie.
+private struct EnergyExpandable<Content: View, Label: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isExpanded = false
+    @ViewBuilder let content: () -> Content
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Button {
+                withAnimation(reduceMotion ? nil : AstraGlass.spring) { isExpanded.toggle() }
+            } label: {
+                HStack(alignment: .top, spacing: 12) {
+                    label().frame(maxWidth: .infinity, alignment: .leading).multilineTextAlignment(.leading)
+                    AstraChevron(symbol: isExpanded ? "chevron.up" : "chevron.down").padding(.top, 4)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.astraPress)
+            .accessibilityValue(isExpanded ? "Rozwinięte" : "Zwinięte")
+            if isExpanded {
+                VStack(alignment: .leading, spacing: 12, content: content).transition(.opacity)
+            }
+            Divider()
+        }
     }
 }
 
@@ -812,15 +849,7 @@ private struct EnergyMetric: View {
     let symbol: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Image(systemName: symbol).foregroundStyle(Color.accentColor)
-            Text(value)
-                .font(.system(.title3, design: .rounded).weight(.semibold).monospacedDigit())
-                .foregroundStyle(Color.naviTextPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(title).font(.caption).foregroundStyle(Color.naviTextSecondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+        AstraMetric(value: value, caption: title, symbol: symbol, tint: .accentColor)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

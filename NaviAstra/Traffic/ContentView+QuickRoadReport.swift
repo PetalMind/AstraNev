@@ -17,17 +17,13 @@ extension ContentView {
                 }
             }
         } label: {
-            Label {
-                Text("Zgłoś")
-                    .font(.system(size: 15, weight: .semibold))
-            } icon: {
-                Image(systemName: "plus.bubble.fill")
-                    .font(.system(size: 17, weight: .semibold))
-            }
-            .foregroundStyle(Color.naviTextPrimary)
-            .padding(.horizontal, 14)
-            .frame(height: 48)
-            .modifier(NavigationGlassSurface(radius: 24, interactive: true))
+            Label("Zgłoś", systemImage: "exclamationmark.bubble.fill")
+                .font(.headline)
+                .foregroundStyle(Color.naviTextPrimary)
+                .padding(.horizontal, 18)
+                .frame(minHeight: 48)
+                .contentShape(Capsule())
+                .astraGlass(Capsule(), interactive: true)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Zgłoś zdarzenie drogowe")
@@ -37,13 +33,19 @@ extension ContentView {
     @ViewBuilder
     var quickRoadReportFeedbackView: some View {
         if let feedback = quickRoadReportFeedback {
-            Label(feedback.message, systemImage: feedback.isError ? "location.slash" : "checkmark.circle.fill")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(feedback.isError ? Color.red : Color.naviTextPrimary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-                .frame(maxWidth: .infinity, alignment: .trailing)
+            HStack(spacing: 10) {
+                Image(systemName: feedback.isError ? "location.slash.fill" : "checkmark.circle.fill")
+                    .foregroundStyle(feedback.isError ? Color.astraDanger : Color.astraSuccess)
+                Text(feedback.message)
+                    .foregroundStyle(Color.naviTextPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .astraPanel(radius: AstraGlass.Radius.tile)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
                 .accessibilityElement(children: .combine)
                 .task(id: feedback.id) {
                     do { try await Task.sleep(for: .seconds(6)) } catch { return }

@@ -2,6 +2,8 @@
 
 Natywna aplikacja nawigacyjna dla iOS w SwiftUI. Mapa używa MapLibre Native i kafli OpenFreeMap.
 
+W iOS 1.1.188 (190) cały interfejs powstał od nowa w stylu Liquid Glass: ekran mapy, wyszukiwanie, miejsca, planowanie i prowadzenie, komunikacja, historia, energia, plany podróży, ustawienia oraz Live Activity. Funkcje i zapis danych pozostały bez zmian. [System Astra Glass](docs/ASTRA_GLASS.md).
+
 Przegląd architektury i interfejsu iOS wprowadza wspólne karty i nagłówki, wyszukiwanie ustawień oraz wydzielone komponenty planów, miejsc i tras. Układy dostosowują się do dużego tekstu; widżet jawnie pokazuje brak aktualnej pozycji. [Zakres zmian i weryfikacja](docs/IOS_ARCHITECTURE_AND_UI_REVIEW.md).
 
 W iOS 1.1.158 (160) odtwarzanie historii zachowuje znacznik ostatniej znanej pozycji podczas luk GPS. Ma przewijanie o 15 sekund, pomijanie luk, podążanie mapy, powrót do całej trasy oraz interaktywny wykres prędkości. [Działanie odtwarzania](docs/ROUTE_HISTORY.md).

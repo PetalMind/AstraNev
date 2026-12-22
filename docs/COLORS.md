@@ -1,6 +1,6 @@
 # Paleta barw NaviAstra — Slate & Signal
 
-Dokument opisuje semantyczny system kolorów aplikacji oraz kartografię MapLibre. Wartości pochodzą ze wspólnych tokenów i odpowiadają stanowi kodu na 30 września 2026 r.
+Dokument opisuje semantyczny system kolorów aplikacji oraz kartografię MapLibre. Wartości pochodzą ze wspólnych tokenów i odpowiadają stanowi kodu na 22 grudnia 2026 r.
 
 ## Zasady systemu
 
@@ -48,13 +48,17 @@ Incydenty używają wspólnych tokenów `Warning` i `Danger`; nie utrzymujemy os
 
 | Element | Dzień | Noc |
 | --- | --- | --- |
-| HUD aktywnej nawigacji i AR | `#0B121B` | `#0B121B` |
-| Panel eksploracji / wyboru POI | Szkło z białym tintem ok. 88% | Szkło z tintem `#0B121B` ok. 80% |
+| Kontrolka nad mapą (`astraGlass`) | Liquid Glass bez odcienia | Liquid Glass bez odcienia |
+| Panel z krytyczną treścią (`astraPanel`) | Liquid Glass z bielą, domyślnie 45% | Liquid Glass z `#0B121B`, domyślnie 45% |
+| Płytka treści (`astraPlate`, `astraCard`) | Biel 55% | Biel 7,5% |
+| Tło pełnego ekranu (`astraCanvas`) | `#EDF0F6` | `#090E16` |
+| Zamiennik szkła przy ograniczeniu przezroczystości | `#FFFFFF` | `#131B26` |
+| Treść na kolorze akcentu (`astraOnAccent`) | `#FFFFFF` | `#1B0B30` |
 | Tekst główny | `#141B22` | `#F2F5F8` |
 | Tekst drugorzędny | `#5B6875` | `#9AA8B5` |
 | Element nieaktywny | `#B7C0C8` | `#4A5866` |
 
-Panel manewru, ETA, odległość i nazwa ulicy mają stabilne, nieprzezroczyste tło. Materiał/szkło służy wyszukiwarce, chipom i kontrolkom mapy, których czytelność nie przenosi krytycznej informacji. Przy ograniczeniu przezroczystości szkło przechodzi na nieprzezroczystą powierzchnię. W trybie eksploracji panele używają materiału; ciemny HUD jest charakterystyczny dla aktywnej nawigacji i AR.
+Szkło jest warstwą pływającą nad mapą, a płytki leżą na nim lub na tle ekranu; szkła nie nakłada się na szkło. Panele z krytyczną treścią (manewr, ETA, odległość) mają gęstszy odcień dobierany parametrem `density`. Przy ograniczeniu przezroczystości lub zwiększonym kontraście szkło i płytki przechodzą na nieprzezroczystą powierzchnię z wyraźną krawędzią. Pełny opis systemu: [Astra Glass](ASTRA_GLASS.md).
 
 ## Baza kartograficzna MapLibre
 
@@ -80,7 +84,8 @@ Jedna tekstura krótkich, jasnych refleksów pojawia się płynnie między zoome
 ## Źródła w kodzie
 
 - `NaviAstra/App/ColorPalette.swift` i `NaviAstra/Assets.xcassets/AccentColor.colorset/Contents.json` — tokeny i akcent marki.
-- `NaviAstra/App/UI/NavigationChrome.swift` — szkło, stabilna powierzchnia manewru i HUD.
+- `NaviAstra/App/UI/Glass/AstraGlass.swift` — szkło, panele, płytki i tło ekranów.
+- `NaviAstra/App/UI/NavigationChrome.swift`, `NaviAstra/Navigation/UI/ManeuverLens.swift` — panel prowadzenia i soczewka manewru.
 - `NaviAstra/Maps/MapLibreStyle.swift` — kolorystyka bazowej mapy i jej uspokojenie podczas prowadzenia.
 - `NaviAstra/Maps/iOS/RouteLayerRenderer.swift`, `NaviAstra/Maps/MapLibreView.swift` — kolor, grubość, obrysy i wzory tras.
 - `NaviAstra/Traffic/TrafficProvider.swift` i `NaviAstra/Traffic/RouteTrafficMonitor.swift` — kolory ruchu, alerty i zamknięcia.

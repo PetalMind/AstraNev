@@ -8,25 +8,31 @@ struct LaneGuidanceRoadView: View {
     let guidance: LaneGuidance
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private let roadColor = Color(red: 0.09, green: 0.13, blue: 0.17)
-    private let selectedColor = Color(red: 0.04, green: 0.47, blue: 0.59)
+    private let roadColor = Color(naviHex: NaviAstraColorPalette.navigationSurface)
+    private let selectedColor = Color(naviHex: NaviAstraColorPalette.navigationActiveDay)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 10) {
             Text(guidance.instruction)
-                .font(.subheadline.weight(.semibold))
+                .font(.headline)
                 .foregroundStyle(Color.naviTextPrimary)
                 .fixedSize(horizontal: false, vertical: true)
 
             Canvas { context, size in
                 drawRoad(in: &context, size: size)
             }
-            .frame(height: dynamicTypeSize.isAccessibilitySize ? 126 : 84)
+            .frame(height: dynamicTypeSize.isAccessibilitySize ? 130 : 92)
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity)
+            .padding(8)
+            .background(roadColor.opacity(0.85), in: RoundedRectangle(cornerRadius: AstraGlass.Radius.tile, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: AstraGlass.Radius.tile, style: .continuous)
+                    .strokeBorder(.white.opacity(0.2), lineWidth: 1)
+            }
             .accessibilityHidden(true)
         }
-        .padding(.top, 4)
+        .padding(.top, 2)
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityDescription)

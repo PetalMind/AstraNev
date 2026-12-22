@@ -4,40 +4,42 @@ struct DrivingLearningDiagnosticsView: View {
     @State private var engine = DrivingLearningEngine.shared
 
     var body: some View {
-        Section("Pamięć personalizacji") {
-            LabeledContent("Baza SQLite", value: engine.databaseBytes.map {
-                ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)
+        AstraFormSection("Pamięć personalizacji", symbol: "brain",
+                         footer: "Liczby wynikają z lokalnej bazy. Brak informacji o dawnych propozycjach nie jest traktowany jako zero szans wyboru.") {
+            AstraValueRow("Baza danych", engine.databaseBytes.map {
+                $0.formatted(.byteCount(style: .file).locale(PolishRegionalFormat.locale))
             } ?? "Pomiar niedostępny")
-            LabeledContent("Dopasowane przejazdy", value: "\(engine.learnedTripCount)")
-            LabeledContent("Oczekujące ślady", value: "\(engine.pendingCount)")
-            LabeledContent("Odcinki w przejazdach", value: "\(engine.segmentCount)")
-            LabeledContent("Dopasowane propozycje tras", value: "\(engine.offeredVariantCount)")
-            LabeledContent("Wzorce tras", value: "\(engine.patterns.count)")
-            LabeledContent("Własne warianty", value: "\(engine.shortcuts.count)")
-            LabeledContent("Dojazdy", value: "\(engine.approaches.count)")
-            LabeledContent("Dowody i działania", value: "\(engine.evidence.count)")
-            Text("Liczby wynikają z lokalnej bazy. Brak informacji o dawnych propozycjach nie jest traktowany jako zero szans wyboru.")
-                .font(.caption).foregroundStyle(.secondary)
+            AstraValueRow("Dopasowane przejazdy", "\(engine.learnedTripCount)")
+            AstraValueRow("Oczekujące ślady", "\(engine.pendingCount)")
+            AstraValueRow("Odcinki w przejazdach", "\(engine.segmentCount)")
+            AstraValueRow("Dopasowane propozycje tras", "\(engine.offeredVariantCount)")
+            AstraValueRow("Wzorce tras", "\(engine.patterns.count)")
+            AstraValueRow("Własne warianty", "\(engine.shortcuts.count)")
+            AstraValueRow("Dojazdy", "\(engine.approaches.count)")
+            AstraValueRow("Dowody i działania", "\(engine.evidence.count)")
         }
-        Section("Ostatnie powody uczenia") {
-            if engine.evidence.isEmpty { Text("Brak dowodów uczenia.").foregroundStyle(.secondary) }
+        AstraFormSection("Ostatnie powody uczenia", symbol: "sparkles") {
+            if engine.evidence.isEmpty { AstraFootnote("Brak dowodów uczenia.") }
             ForEach(Array(engine.evidence.prefix(30))) { item in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(item.source.title).font(.subheadline.weight(.medium))
-                    Text(TripHistoryFormat.date(item.timestamp)).font(.caption).foregroundStyle(.secondary)
+                    Text(item.source.title).font(.subheadline.weight(.semibold))
+                    AstraFootnote(TripHistoryFormat.date(item.timestamp))
                     Text(item.subject).font(.caption.monospaced()).textSelection(.enabled)
                     if let tripID = item.tripID { Text("Przejazd: \(tripID.uuidString)").font(.caption.monospaced()) }
                     if let before = item.confidenceBefore, let after = item.confidenceAfter {
-                        Text("Pewność: \(before.formatted(.number.precision(.fractionLength(2)))) → \(after.formatted(.number.precision(.fractionLength(2))))")
-                            .font(.caption)
+                        Text("Pewność: \(confidence(before)) → \(confidence(after))").font(.footnote)
                     }
                     if let offered = item.offeredAlternative {
-                        Text("Zaproponowano \(offered.count) wariantów").font(.caption)
+                        Text("Zaproponowano \(offered.count) wariantów").font(.footnote)
                     } else if item.source == .legacyImport {
-                        Text("Dawne propozycje wariantów: brak danych").font(.caption).foregroundStyle(.secondary)
+                        AstraFootnote("Dawne propozycje wariantów: brak danych")
                     }
                 }
             }
         }
+    }
+
+    private func confidence(_ value: Double) -> String {
+        value.formatted(.number.precision(.fractionLength(2)).locale(PolishRegionalFormat.locale))
     }
 }

@@ -1195,7 +1195,7 @@ struct MapLibreView: UIViewRepresentable {
                 if seconds < -30 { return " · przed czasem \(max(1, abs(seconds) / 60)) min" }
                 return " · punktualnie"
             } ?? ""
-            return "\(mode) · aktualizacja \(vehicle.updatedAt.formatted(date: .omitted, time: .shortened))\(delay)"
+            return "\(mode) · aktualizacja \(PolishRegionalFormat.time(vehicle.updatedAt))\(delay)"
         }
 
         private func updatePOIDensity(on map: MLNMapView) {

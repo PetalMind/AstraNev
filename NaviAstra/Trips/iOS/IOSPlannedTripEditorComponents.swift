@@ -18,12 +18,9 @@ struct IOSPlannedTripTimeSummary: View {
     }
 
     private func time(_ title: String, date: Date, emphasized: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(PolishRegionalFormat.time(date, timeZone: timeZone))
-                .font(.title2.weight(emphasized ? .bold : .semibold)).monospacedDigit()
-                .foregroundStyle(emphasized ? Color.accentColor : Color.primary)
-        }.frame(maxWidth: .infinity, alignment: .leading)
+        AstraMetric(value: PolishRegionalFormat.time(date, timeZone: timeZone), caption: title,
+                    tint: emphasized ? .accentColor : nil, emphasis: .hero)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
     }
 }
@@ -39,15 +36,15 @@ struct IOSPlannedTripWeekdayPicker: View {
                     if weekdays.contains(day) { weekdays.remove(day) }
                     else { weekdays.insert(day) }
                 } label: {
-                    Text(String(PolishRegionalFormat.weekday(day).prefix(2))).font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .foregroundStyle(weekdays.contains(day) ? Color.accentColor : Color.primary)
-                        .background(weekdays.contains(day) ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.04), in: Capsule())
-                        .overlay {
-                            Capsule().strokeBorder(weekdays.contains(day) ? Color.accentColor : .clear, lineWidth: 1.5)
-                        }
+                    let isSelected = weekdays.contains(day)
+                    Text(String(PolishRegionalFormat.weekday(day).prefix(2))).font(.subheadline.weight(.bold))
+                        .frame(maxWidth: .infinity, minHeight: AstraGlass.target)
+                        .foregroundStyle(isSelected ? Color.astraOnAccent : Color.naviTextPrimary)
+                        .background { if isSelected { Capsule().fill(Color.accentColor.gradient) } }
+                        .background(Color.primary.opacity(0.06), in: Capsule())
+                        .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.astraPress)
                 .accessibilityLabel(PolishRegionalFormat.weekday(day))
                 .accessibilityAddTraits(weekdays.contains(day) ? .isSelected : [])
             }
@@ -68,25 +65,31 @@ struct IOSPlannedTripRouteOption: View {
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
                 : AnyLayout(HStackLayout(spacing: 12))
             layout {
-                Label("Wariant \(index + 1)", systemImage: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                Label {
+                    Text("Wariant \(index + 1)").foregroundStyle(Color.naviTextPrimary)
+                } icon: {
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(selected ? Color.accentColor : Color.naviTextSecondary)
+                }
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
                     Text(TravelDurationFormatter.string(minutes: Int(ceil(route.expectedTravelTime / 60))))
-                        .font(.headline).monospacedDigit()
+                        .font(.system(.title3, design: .rounded, weight: .bold)).monospacedDigit()
+                        .foregroundStyle(Color.naviTextPrimary)
                     Text(String(format: "%.1f km", locale: PolishRegionalFormat.locale, route.distance / 1_000))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                 }
             }
-            .padding(12).frame(minHeight: 60).contentShape(Rectangle())
-            .background(selected ? Color.accentColor.opacity(0.10) : Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 14))
+            .padding(14).frame(minHeight: 64).contentShape(Rectangle())
+            .background(selected ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.05),
+                        in: RoundedRectangle(cornerRadius: AstraGlass.Radius.small, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 14)
-                    .strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 1.5)
+                RoundedRectangle(cornerRadius: AstraGlass.Radius.small, style: .continuous)
+                    .strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2)
             }
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(selected ? Color.accentColor : Color.primary)
+        .buttonStyle(.astraPress)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

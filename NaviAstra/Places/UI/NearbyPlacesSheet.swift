@@ -2,7 +2,6 @@ import SwiftUI
 
 struct NearbyPlacesSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let navigationStore: NavigationStore
     let nearDestination: Bool
     let initialCategory: NearbyPlaceCategory
@@ -292,51 +291,33 @@ struct NearbyPlacesSheet: View {
         return "\(count) \(suffix)"
     }
 
-    private var categoryColumns: [GridItem] {
-        dynamicTypeSize.isAccessibilitySize
-            ? [GridItem(.flexible())]
-            : [GridItem(.adaptive(minimum: 150), spacing: 8)]
-    }
-
     private var categorySelector: some View {
-        LazyVGrid(columns: categoryColumns,
-                   alignment: .leading, spacing: 8) {
-            ForEach(categories) { value in
-                Button {
-                    guard category != value else { return }
-                    category = value
-                    expandedRadius = false
-                    nameQuery = ""
-                    clearFilters()
-                    navigationStore.state.nearbySuggestions = []
-                    navigationStore.state.nearbyStatus = .searching
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: value.symbol)
-                            .foregroundStyle(Color.naviPOI(value.markerKind))
-                            .frame(width: 22)
-                        Text(value.title)
-                            .foregroundStyle(Color.naviTextPrimary)
-                        Spacer(minLength: 0)
-                        if category == value {
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundStyle(Color.naviPOI(value.markerKind))
-                        }
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(categories) { value in
+                    Button {
+                        guard category != value else { return }
+                        category = value
+                        expandedRadius = false
+                        nameQuery = ""
+                        clearFilters()
+                        navigationStore.state.nearbySuggestions = []
+                        navigationStore.state.nearbyStatus = .searching
+                    } label: {
+                        AstraChip(title: value.title, symbol: value.symbol,
+                                  tint: category == value ? .accentColor : Color.naviPOI(value.markerKind),
+                                  selected: category == value)
                     }
-                    .font(.subheadline.weight(category == value ? .semibold : .medium))
-                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .background(category == value ? Color.naviPOI(value.markerKind).opacity(0.12) : Color.primary.opacity(0.04),
-                                in: RoundedRectangle(cornerRadius: 14))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 14)
-                            .strokeBorder(category == value ? Color.naviPOI(value.markerKind).opacity(0.45) : .clear)
-                    }
+                    .buttonStyle(.astraPress)
+                    .accessibilityAddTraits(category == value ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(category == value ? .isSelected : [])
             }
+            .padding(.vertical, 2)
         }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Kategorie")
     }
 
     private var nearbyFilterControls: some View {
@@ -387,35 +368,25 @@ struct NearbyPlacesSheet: View {
                     Button("Wyczyść filtry", systemImage: "xmark.circle", action: clearFilters)
                 }
             } label: {
-                Label(activeFilterCount == 0 ? "Filtry" : "Filtry · \(activeFilterCount)",
-                      systemImage: "line.3.horizontal.decrease.circle")
-                    .font(.subheadline.weight(.medium))
+                AstraChip(title: activeFilterCount == 0 ? "Filtry" : "Filtry · \(activeFilterCount)",
+                          symbol: "line.3.horizontal.decrease", selected: activeFilterCount > 0)
             }
             Spacer()
             if activeFilterCount > 0 {
                 Button("Wyczyść", action: clearFilters)
-                    .font(.subheadline)
-                    .frame(minHeight: 44)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+                    .buttonStyle(.plain)
+                    .frame(minWidth: AstraGlass.target, minHeight: AstraGlass.target)
                     .accessibilityLabel("Wyczyść filtry miejsc")
             }
         }
-        .frame(minHeight: 44)
     }
 
     private func filterChip(_ title: String, remove: @escaping () -> Void) -> some View {
-        Button(action: remove) {
-            HStack(spacing: 6) {
-                Text(title)
-                Image(systemName: "xmark").font(.caption2.weight(.bold))
-            }
-            .font(.caption.weight(.medium))
-            .padding(.horizontal, 12)
-            .frame(minHeight: 44)
-            .background(Color.accentColor.opacity(0.09), in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(Color.accentColor)
-        .accessibilityLabel("Usuń filtr: \(title)")
+        Button(action: remove) { AstraChip(title: title, symbol: "xmark") }
+            .buttonStyle(.astraPress)
+            .accessibilityLabel("Usuń filtr: \(title)")
     }
 
     private var activeFilterChips: some View {
@@ -477,12 +448,13 @@ struct NearbyPlacesSheet: View {
         switch navigationStore.state.nearbyStatus {
         case .idle, .searching:
             VStack(spacing: 14) {
-                ProgressView()
+                ProgressView().controlSize(.large)
                 Text(searchStatusTitle)
-                    .font(.subheadline)
+                    .font(.headline)
                     .foregroundStyle(Color.naviTextSecondary)
+                    .multilineTextAlignment(.center)
             }
-            .frame(maxWidth: .infinity, minHeight: 180)
+            .frame(maxWidth: .infinity, minHeight: 220)
         case .unavailable(let message):
             unavailableSearchContent(message: message)
         case .available:
@@ -491,65 +463,47 @@ struct NearbyPlacesSheet: View {
     }
 
     private func unavailableSearchContent(message: String) -> some View {
-        ContentUnavailableView {
-            Label("Nie udało się wyszukać miejsc", systemImage: "magnifyingglass")
-        } description: {
-            Text(message)
-        } actions: {
-            Button("Spróbuj ponownie", systemImage: "arrow.clockwise") { retryID = UUID() }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+        AstraEmptyState("Nie udało się wyszukać miejsc", message: message, symbol: "wifi.exclamationmark",
+                        tint: .astraWarning) {
+            AstraActionButton("Spróbuj ponownie", symbol: "arrow.clockwise") { retryID = UUID() }
         }
-        .frame(maxWidth: .infinity, minHeight: 220)
     }
 
     @ViewBuilder
     private var availableSearchContent: some View {
         if navigationStore.state.nearbySuggestions.isEmpty {
-            ContentUnavailableView(
-                "Brak miejsc w pobliżu",
-                systemImage: category.symbol,
-                description: Text(nearestSearch
-                    ? expandedRadius
-                        ? "Nie znaleziono miejsc do 15 km. Wybierz inną kategorię."
-                        : "Nie znaleziono miejsc do 5 km. Rozszerz zasięg lub wybierz inną kategorię."
-                    : "Spróbuj innej kategorii lub ponów wyszukiwanie."))
+            AstraEmptyState("Brak miejsc w pobliżu",
+                            message: nearestSearch
+                                ? expandedRadius
+                                    ? "Nie znaleziono miejsc do 15 km. Wybierz inną kategorię."
+                                    : "Nie znaleziono miejsc do 5 km. Rozszerz zasięg lub wybierz inną kategorię."
+                                : "Spróbuj innej kategorii lub ponów wyszukiwanie.",
+                            symbol: category.symbol)
         } else if filteredSuggestions.isEmpty {
-            VStack(spacing: 8) {
-                ContentUnavailableView(
-                    "Brak pasujących miejsc",
-                    systemImage: "line.3.horizontal.decrease.circle",
-                    description: Text("Zmień nazwę lub filtry, aby zobaczyć więcej znalezionych miejsc."))
-                Button("Pokaż wszystkie znalezione miejsca") {
+            AstraEmptyState("Brak pasujących miejsc",
+                            message: "Zmień nazwę lub filtry, aby zobaczyć więcej znalezionych miejsc.",
+                            symbol: "line.3.horizontal.decrease") {
+                AstraActionButton("Pokaż wszystkie znalezione miejsca", kind: .secondary) {
                     nameQuery = ""
                     clearFilters()
                 }
-                    .buttonStyle(.bordered)
             }
         } else {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Wyniki · \(filteredSuggestions.count)")
-                    .font(.headline)
-                Spacer()
-                Text(nearDestination ? "Przy celu" : nearestSearch ? "Według dostępnego czasu trasy" : "Wzdłuż trasy")
-                    .font(.caption)
-                    .foregroundStyle(Color.naviTextSecondary)
+            AstraSectionHeader("Wyniki", subtitle: nearDestination ? "Przy celu"
+                               : nearestSearch ? "Według dostępnego czasu trasy" : "Wzdłuż trasy") {
+                AstraBadge(title: "\(filteredSuggestions.count)")
+                    .monospacedDigit()
+                    .accessibilityLabel("Liczba wyników: \(filteredSuggestions.count)")
             }
             nearbyResultsList
         }
     }
 
     private var nearbyResultsList: some View {
-        LazyVStack(spacing: 10) {
+        LazyVStack(spacing: 12) {
             ForEach(Array(filteredSuggestions.enumerated()), id: \.element.id) { index, suggestion in
                 nearbyResultRow(suggestion, index: index)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 4)
-                    #if os(iOS)
-                    .iosCardSurface()
-                    #else
-                    .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 18))
-                    #endif
+                    .astraCard(padding: 14)
             }
         }
         .id(category)
@@ -616,14 +570,16 @@ struct NearbyPlacesSheet: View {
             Button {
                 expandedRadius = true
             } label: {
-                Label("Powiększ obszar wyszukiwania", systemImage: "arrow.down.circle")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                Label("Powiększ obszar wyszukiwania", systemImage: "arrow.up.left.and.arrow.down.right")
+                    .font(.headline)
+                    .foregroundStyle(Color.astraOnAccent)
+                    .padding(.horizontal, 24)
+                    .frame(minHeight: 52)
+                    .contentShape(Capsule())
+                    .astraGlass(Capsule(), tint: .accentColor, interactive: true)
             }
-            .buttonStyle(.borderedProminent)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(.bar)
+            .buttonStyle(.plain)
+            .padding(.bottom, 8)
         }
     }
 
@@ -643,39 +599,28 @@ struct NearbyPlacesSheet: View {
                 Button { nameQuery = "" } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(Color.naviTextSecondary)
-                        .frame(width: 44, height: 44)
+                        .frame(width: AstraGlass.target, height: AstraGlass.target)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Wyczyść nazwę")
             }
         }
-        .padding(.leading, 12)
-        .padding(.trailing, nameQuery.isEmpty ? 12 : 0)
-        .frame(minHeight: 48)
-        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
+        .padding(.leading, 16)
+        .padding(.trailing, nameQuery.isEmpty ? 16 : 2)
+        .frame(minHeight: 50)
+        .astraPlate(in: Capsule())
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Label(searchContextTitle, systemImage: nearDestination ? "flag.fill" : nearestSearch ? "location.fill" : "point.topleft.down.to.point.bottomright.curvepath")
-                            .font(.subheadline.weight(.semibold))
-                        Text(searchDescription)
-                            .font(.footnote)
-                            .foregroundStyle(Color.naviTextSecondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
-                    .background(Color.accentColor.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
-
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Kategorie").font(.headline)
-                        categorySelector
-                    }
+                    if categories.count > 1 { categorySelector }
+                    AstraNotice(searchContextTitle, message: searchDescription,
+                                symbol: nearDestination ? "flag.fill" : nearestSearch ? "location.fill" : "point.topleft.down.to.point.bottomright.curvepath",
+                                tint: .accentColor)
                     if navigationStore.state.nearbyStatus == .available {
-                        VStack(spacing: 4) {
+                        VStack(spacing: 10) {
                             nameSearchField
                             if hasApplicableFilters { nearbyFilterControls }
                             if activeFilterCount > 0 { activeFilterChips }
@@ -683,13 +628,10 @@ struct NearbyPlacesSheet: View {
                     }
                     nearbyStatusContent
                 }
-                .padding(16)
-                .frame(maxWidth: 680)
-                .frame(maxWidth: .infinity)
+                .padding(18)
+                .astraReadableColumn()
             }
-            #if os(iOS)
-            .background(Color(uiColor: .systemGroupedBackground))
-            #endif
+            .astraScreen()
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle(navigationTitle)
 #if os(iOS)

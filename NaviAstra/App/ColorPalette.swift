@@ -88,7 +88,7 @@ extension Color {
                      name: "NaviAstra.POI.\(kind.rawValue)")
     }
 
-    private static func naviAdaptive(day: UInt32, night: UInt32, name: String) -> Color {
+    static func naviAdaptive(day: UInt32, night: UInt32, name: String) -> Color {
         #if os(iOS)
         Color(uiColor: UIColor { traits in
             UIColor(naviHex: traits.userInterfaceStyle == .dark ? night : day)

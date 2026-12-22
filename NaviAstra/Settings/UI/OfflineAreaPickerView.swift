@@ -28,67 +28,93 @@ struct OfflineAreaPickerView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 12) {
-                Text("Przesuń i przybliż mapę, aby wybrać teren wewnątrz ramki.")
-                    .font(.subheadline).foregroundStyle(.secondary).padding(.horizontal)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        Button("Szukaj", systemImage: "magnifyingglass") { isSearching = true }
-                        if let location {
-                            Button("Moja pozycja", systemImage: "location") { focus(on: location) }
-                        }
-                        if let destination {
-                            Button("Cel", systemImage: "flag") { focus(on: destination.coordinate) }
-                        }
-                        if let bounds = OfflineMapBounds.enclosing(route) {
-                            Button("Trasa", systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
-                                focus(on: bounds)
-                            }
-                        }
-                        if !savedPlaces.isEmpty {
-                            Menu {
-                                ForEach(savedPlaces) { place in
-                                    Button(place.displayName) { focus(on: place.destination.coordinate) }
-                                }
-                            } label: { Label("Zapisane miejsca", systemImage: "star") }
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .padding(.horizontal)
-                }
-                ZStack {
+            VStack(spacing: 0) {
+                ZStack(alignment: .top) {
                     OfflineAreaMap(cameraRequest: cameraRequest, route: route) { selection = $0 }
                     OfflineAreaSelectionMask()
+                    shortcuts
                 }
-                .frame(minHeight: 180)
+                .frame(minHeight: 220)
                 .layoutPriority(1)
-                VStack(spacing: 8) {
-                    if let selection {
-                        Text(selection.dimensions).font(.headline)
-                        Text("Około \(selection.approximateAreaSquareKilometers.formatted(.number.precision(.fractionLength(0)).locale(PolishRegionalFormat.locale))) km²")
-                            .font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        Text("Przesuń lub przybliż mapę, aby wybrać obszar do pobrania.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Button {
-                        guard let selection else { return }
-                        onChoose(selection)
-                        dismiss()
-                    } label: {
-                        Text("Użyj tego obszaru").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(selection == nil)
-                }.padding(.horizontal).padding(.bottom, 8)
+                summary
             }
+            .background { AstraBackdrop() }
             .navigationTitle("Obszar do pobrania")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Anuluj") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Anuluj", systemImage: "xmark") { dismiss() }
+                }
+            }
             .sheet(isPresented: $isSearching) {
                 OfflineAreaSearchView(bounds: selection) { focus(on: $0.coordinate) }
             }
         }
+    }
+
+    private var shortcuts: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                shortcut("Szukaj", symbol: "magnifyingglass") { isSearching = true }
+                if let location {
+                    shortcut("Moja pozycja", symbol: "location.fill") { focus(on: location) }
+                }
+                if let destination {
+                    shortcut("Cel", symbol: "flag.fill") { focus(on: destination.coordinate) }
+                }
+                if let bounds = OfflineMapBounds.enclosing(route) {
+                    shortcut("Trasa", symbol: "point.topleft.down.to.point.bottomright.curvepath") { focus(on: bounds) }
+                }
+                if !savedPlaces.isEmpty {
+                    Menu {
+                        ForEach(savedPlaces) { place in
+                            Button(place.displayName, systemImage: place.icon.symbol) { focus(on: place.destination.coordinate) }
+                        }
+                    } label: { shortcutLabel("Zapisane miejsca", symbol: "heart.fill") }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+        .scrollClipDisabled()
+    }
+
+    private func shortcut(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { shortcutLabel(title, symbol: symbol) }
+            .buttonStyle(.plain)
+    }
+
+    private func shortcutLabel(_ title: String, symbol: String) -> some View {
+        Label(title, systemImage: symbol)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.naviTextPrimary)
+            .padding(.horizontal, 15)
+            .frame(minHeight: AstraGlass.target)
+            .contentShape(Capsule())
+            .astraGlass(Capsule(), interactive: true)
+    }
+
+    private var summary: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let selection {
+                AstraMetric(value: selection.dimensions,
+                            caption: "Około \(selection.approximateAreaSquareKilometers.formatted(.number.precision(.fractionLength(0)).locale(PolishRegionalFormat.locale))) km²",
+                            symbol: "viewfinder")
+            }
+            Text("Przesuń i przybliż mapę, aby wybrać teren wewnątrz ramki.")
+                .font(.subheadline)
+                .foregroundStyle(Color.naviTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            AstraActionButton("Użyj tego obszaru", symbol: "checkmark") {
+                guard let selection else { return }
+                onChoose(selection)
+                dismiss()
+            }
+            .disabled(selection == nil)
+        }
+        .padding(18)
+        .astraReadableColumn()
     }
 
     private func focus(on coordinate: Coordinate) {

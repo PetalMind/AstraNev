@@ -39,15 +39,15 @@ struct IOSTripPlaceSearch: View {
         }
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Button { focused = false; model.cancel(); onBack() } label: {
-                        Image(systemName: "chevron.left").frame(width: 44, height: 44)
-                    }.accessibilityLabel("Wróć do szkicu")
-                    Text(draft.selectedRole.title).font(.title2.weight(.semibold))
+                HStack(spacing: 12) {
+                    AstraIconButton("Wróć do szkicu", symbol: "chevron.left") { focused = false; model.cancel(); onBack() }
+                    Text(draft.selectedRole.title).font(.title2.weight(.bold))
+                        .foregroundStyle(Color.naviTextPrimary)
+                        .accessibilityAddTraits(.isHeader)
                     Spacer()
                 }
                 HStack(spacing: 10) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                    Image(systemName: "magnifyingglass").font(.headline).foregroundStyle(Color.accentColor).accessibilityHidden(true)
                     TextField(scope == .places ? "Wpisz adres lub nazwę miejsca" : "Wpisz nazwę przystanku", text: $draft.searchQuery)
                         .focused($focused).submitLabel(.search).autocorrectionDisabled()
                         .accessibilityLabel(scope == .places ? "Adres lub nazwa miejsca" : "Nazwa przystanku")
@@ -56,20 +56,22 @@ struct IOSTripPlaceSearch: View {
                         Button { draft.searchQuery = ""; focused = true } label: { Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44) }
                             .accessibilityLabel("Wyczyść adres")
                     }
-                }.padding(.horizontal, 14).frame(minHeight: 52).iosCardSurface(radius: 16)
-                Button { focused = false; model.cancel(); onMap() } label: {
-                    Label("Wybierz na mapie", systemImage: "mappin.and.ellipse").font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 46)
-                }.buttonStyle(.bordered)
+                }
+                .padding(.leading, 18).padding(.trailing, draft.searchQuery.isEmpty ? 18 : 4)
+                .frame(minHeight: 54)
+                .astraPlate(in: Capsule())
+                AstraActionButton("Wybierz na mapie", symbol: "mappin.and.ellipse", kind: .secondary) {
+                    focused = false; model.cancel(); onMap()
+                }
                 if draft.mode == .transit {
                     Picker("Wyszukaj", selection: $scope) {
                         ForEach(IOSTripPlaceSearchModel.Scope.allCases) { Text($0.title).tag($0) }
                     }.pickerStyle(.segmented)
                 }
-            }.padding(.horizontal, 16).padding(.vertical, 10)
+            }.padding(.horizontal, 18).padding(.vertical, 12)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
-                    if let message = draft.message { Text(message).foregroundStyle(.red).font(.subheadline) }
+                    if let message = draft.message { Text(message).foregroundStyle(Color.astraDanger).font(.subheadline) }
                     if query.isEmpty {
                         if let current = draft.currentOrigin {
                             sectionTitle("Bieżące miejsce")
@@ -87,7 +89,7 @@ struct IOSTripPlaceSearch: View {
                         }
                         if places.isEmpty && recentPlaces.isEmpty && draft.currentOrigin == nil {
                             Text("Wpisz miejscowość i adres albo wybierz punkt na mapie. Lokalizacja GPS nie jest potrzebna do zapisania wybranego miejsca.")
-                                .font(.subheadline).foregroundStyle(.secondary)
+                                .font(.subheadline).foregroundStyle(Color.naviTextSecondary)
                         }
                     } else if scope == .places {
                         if !localMatches.isEmpty {
@@ -111,22 +113,22 @@ struct IOSTripPlaceSearch: View {
                         }
                     }
                     if let errorMessage = model.errorMessage {
-                        Text(errorMessage).font(.subheadline).foregroundStyle(.red)
-                        Button("Spróbuj ponownie", systemImage: "arrow.clockwise", action: submitSearch)
-                            .buttonStyle(.bordered).controlSize(.large)
-                    } else if model.completed && !model.loading && model.results.isEmpty && model.stops.isEmpty && localMatches.isEmpty {
-                        ContentUnavailableView {
-                            Label("Nie znaleziono miejsca", systemImage: "mappin.slash")
-                        } description: {
-                            Text("Dopisz miejscowość lub numer budynku albo wybierz punkt na mapie.")
+                        AstraNotice(errorMessage, symbol: "wifi.exclamationmark", tint: .astraWarning) {
+                            AstraActionButton("Spróbuj ponownie", symbol: "arrow.clockwise", kind: .secondary, action: submitSearch)
                         }
+                    } else if model.completed && !model.loading && model.results.isEmpty && model.stops.isEmpty && localMatches.isEmpty {
+                        AstraEmptyState("Nie znaleziono miejsca",
+                                        message: "Dopisz miejscowość lub numer budynku albo wybierz punkt na mapie.",
+                                        symbol: "mappin.slash")
                     } else if !query.isEmpty && query.count < 2 && localMatches.isEmpty {
-                        Text("Wpisz co najmniej dwa znaki.").font(.footnote).foregroundStyle(.secondary)
+                        Text("Wpisz co najmniej dwa znaki.").font(.footnote).foregroundStyle(Color.naviTextSecondary)
                     }
-                }.padding(16)
-            }.scrollDismissesKeyboard(.interactively)
+                }.padding(18)
+            }
+            .scrollEdgeEffectStyle(.soft, for: .all)
+            .scrollDismissesKeyboard(.interactively)
         }
-        .frame(maxWidth: IOSLayout.readableWidth).frame(maxWidth: .infinity)
+        .astraReadableColumn()
         .environment(\.locale, PolishRegionalFormat.locale)
         .onAppear { focused = true }
         .onDisappear { model.cancel() }
@@ -158,7 +160,7 @@ struct IOSTripPlaceSearch: View {
                     .accessibilityHidden(true)
             }
             Text(resultsStatus)
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -171,23 +173,15 @@ struct IOSTripPlaceSearch: View {
         return "Wybierz miejsce, aby dodać je do planu."
     }
 
-    private func sectionTitle(_ title: String) -> some View { Text(title).font(.headline).accessibilityAddTraits(.isHeader) }
+    private func sectionTitle(_ title: String) -> some View { AstraSectionHeader(title) }
     private func locationRow(_ place: Destination, symbol: String, subtitle: String?) -> some View {
         Button { focused = false; model.cancel(); onSelect(place, draft.selectedRole) } label: {
-            HStack(spacing: 12) {
-                Image(systemName: symbol).font(.body.weight(.semibold)).foregroundStyle(Color.accentColor)
-                    .frame(width: 40, height: 40)
-                    .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(place.name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                    if let subtitle, !subtitle.isEmpty { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
-            }.padding(12).frame(minHeight: 60).contentShape(Rectangle())
-        }.buttonStyle(.plain).iosCardSurface(radius: 16)
-            .accessibilityElement(children: .combine)
-            .accessibilityHint("Użyj tego miejsca w planie podróży")
+            AstraRow(place.name, subtitle: subtitle?.isEmpty == false ? subtitle : nil, symbol: symbol)
+                .astraCard(padding: 12, radius: AstraGlass.Radius.tile)
+        }
+        .buttonStyle(.astraPress)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Użyj tego miejsca w planie podróży")
     }
 
 }
