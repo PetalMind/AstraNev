@@ -78,7 +78,10 @@ final class FuelStopStore {
     func refresh(location: NavigationLocation?) async -> Bool {
         guard let location else { reset(); return false }
         do {
-            let nearby = try await PaliwoMapaFuelPriceProvider.shared.nearbyStations(at: location.coordinate)
+            // An unknown speed (-1) counts as slow, so a stop is never missed because of it.
+            let isSlow = !location.speed.isFinite || location.speed <= 8
+            let nearby = try await FuelStationCatalog.shared.stations(
+                near: location.coordinate, allowsDownload: isSlow) ?? []
             guard !Task.isCancelled else { return false }
             detector.update(location, stations: nearby, now: Date())
             candidates = detector.candidates
@@ -87,26 +90,5 @@ final class FuelStopStore {
             if !Task.isCancelled { reset() }
             return false
         }
-    }
-}
-
-extension EnergyKind {
-    var stationFuel: StationFuel? {
-        switch self {
-        case .pb95: .pb95
-        case .pb98: .pb98
-        case .diesel: .diesel
-        case .lpg: .lpg
-        case .electricity: nil
-        }
-    }
-}
-
-extension StationFuelPrice {
-    func isReportedToday(at now: Date = Date()) -> Bool {
-        guard let reportedAt, reportedAt <= now else { return false }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Europe/Warsaw")!
-        return calendar.isDate(reportedAt, inSameDayAs: now)
     }
 }

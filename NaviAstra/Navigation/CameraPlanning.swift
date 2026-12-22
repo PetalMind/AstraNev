@@ -634,49 +634,6 @@ struct CyclingCameraProfile {
     }
 }
 
-struct RouteRevealGeometry {
-    private let coordinates: [Coordinate]
-    private let cumulativeDistances: [Double]
-    private let length: Double
-
-    init(coordinates: [Coordinate]) {
-        self.coordinates = coordinates
-        var distances = [0.0]
-        distances.reserveCapacity(coordinates.count)
-        for (start, end) in zip(coordinates, coordinates.dropFirst()) {
-            distances.append((distances.last ?? 0) + start.distance(to: end))
-        }
-        cumulativeDistances = distances
-        length = distances.last ?? 0
-    }
-
-    func visibleCoordinates(progress: Double) -> [Coordinate] {
-        guard coordinates.count > 1, length > 0 else { return coordinates }
-        let fraction = max(0, min(1, progress))
-        guard fraction < 1 else { return coordinates }
-        guard fraction > 0 else { return [coordinates[0]] }
-
-        let targetDistance = length * fraction
-        var lower = 1
-        var upper = cumulativeDistances.count - 1
-        while lower < upper {
-            let middle = (lower + upper) / 2
-            if cumulativeDistances[middle] < targetDistance { lower = middle + 1 }
-            else { upper = middle }
-        }
-        let endIndex = lower
-        let startDistance = cumulativeDistances[endIndex - 1]
-        let segmentLength = cumulativeDistances[endIndex] - startDistance
-        guard segmentLength > 0 else { return Array(coordinates.prefix(endIndex + 1)) }
-        let amount = (targetDistance - startDistance) / segmentLength
-        let start = coordinates[endIndex - 1]
-        let end = coordinates[endIndex]
-        let endpoint = Coordinate(latitude: start.latitude + (end.latitude - start.latitude) * amount,
-                                  longitude: start.longitude + (end.longitude - start.longitude) * amount)
-        return Array(coordinates.prefix(endIndex)) + [endpoint]
-    }
-}
-
 enum LocationAccuracyGeometry {
     static func circle(center: Coordinate, radiusMeters: Double, samples: Int = 48) -> [Coordinate] {
         guard radiusMeters > 0, samples >= 8 else { return [center] }
@@ -893,31 +850,6 @@ enum CameraPlanner {
         return NavigationLocation(coordinate: coordinate, speed: location.speed, course: location.course,
                                   accuracy: location.accuracy + elapsed * 3, timestamp: location.timestamp,
                                   speedAccuracy: location.speedAccuracy, courseAccuracy: location.courseAccuracy)
-    }
-
-    static func revealedCoordinates(_ coordinates: [Coordinate], progress: Double) -> [Coordinate] {
-        guard coordinates.count > 1 else { return coordinates }
-        let fraction = max(0, min(1, progress))
-        if fraction >= 1 { return coordinates }
-        let segmentLengths = zip(coordinates, coordinates.dropFirst()).map { $0.0.distance(to: $0.1) }
-        var remaining = segmentLengths.reduce(0, +) * fraction
-        var result = [coordinates[0]]
-        for index in segmentLengths.indices {
-            let length = segmentLengths[index]
-            if length <= remaining {
-                result.append(coordinates[index + 1])
-                remaining -= length
-            } else {
-                if length > 0 {
-                    let part = remaining / length
-                    let a = coordinates[index], b = coordinates[index + 1]
-                    result.append(Coordinate(latitude: a.latitude + (b.latitude - a.latitude) * part,
-                                             longitude: a.longitude + (b.longitude - a.longitude) * part))
-                }
-                break
-            }
-        }
-        return result
     }
 
     private static func pointAhead(of position: Coordinate, by meters: Double, on route: [Coordinate],

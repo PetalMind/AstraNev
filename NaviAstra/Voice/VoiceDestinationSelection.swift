@@ -23,8 +23,20 @@ enum VoiceDestinationSelection {
             return .unavailable("Nie znalazłam miejsca. Podaj dokładniejszą nazwę lub adres.")
         }
         if intent.intent == .brand || intent.intent == .category {
-            let matching = publicResults.filter {
+            var matching = publicResults.filter {
                 matches($0, intent: intent) && matchesLocation($0, location: intent.location)
+            }
+            // "Hotel Europejski" may name one place instead of a hotel in a
+            // locality. The full name is then stronger evidence than the category.
+            if let phrase = intent.namedPlaceText {
+                let named = publicResults.filter {
+                    $0.isPOI && SearchLocality.containsWords(of: phrase, in: $0.destination.name)
+                }
+                let identity = SearchRanking.normalizedIdentity(phrase)
+                let exact = named.filter { SearchRanking.normalizedIdentity($0.destination.name) == identity }
+                if exact.count == 1 { return .direct(exact[0]) }
+                if matching.isEmpty { matching = exact.isEmpty ? named : exact }
+                if matching.isEmpty { return .choices(publicResults) }
             }
             guard !matching.isEmpty else {
                 return .unavailable("Nie znalazłam placówki zgodnej z podaną nazwą i lokalizacją. Podaj dokładniejszy cel.")
@@ -125,7 +137,17 @@ enum VoiceDestinationSelection {
             "fuel": ["fuel", "gasstation"],
             "chargingstation": ["chargingstation", "evcharger"],
             "supermarket": ["supermarket", "foodmarket"],
-            "toilets": ["toilets", "restroom"]
+            "toilets": ["toilets", "restroom"],
+            // One spoken category can cover several tags and Apple names.
+            "convenience": ["convenience", "supermarket", "foodmarket"],
+            "carrepair": ["carrepair", "tyres", "automotiverepair"],
+            "clinic": ["clinic", "doctors"], "doctors": ["doctors", "clinic"],
+            "laundry": ["laundry", "drycleaning"],
+            "waterpark": ["waterpark", "swimmingpool"], "station": ["station", "publictransport"],
+            "cinema": ["cinema", "movietheater"], "theatre": ["theatre", "theater"],
+            "campsite": ["campsite", "campground"], "fitnesscentre": ["fitnesscentre", "fitnesscenter"],
+            // Pizzerias are restaurants; their cuisine was already checked by the search.
+            "pizza": ["pizza", "restaurant", "fastfood"]
         ]
         return (aliases[requested] ?? [requested]).contains(key)
     }

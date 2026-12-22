@@ -93,21 +93,15 @@ final class NavigationSession {
     var transitVehiclesRequestInFlight = false
     var transitVehiclesGeneration = 0
     var insideTransitCoverage = false
-    var trafficProjectionRouteID: UUID?
-    var trafficProjectionUpdatedAt: Date?
-    var projectedTrafficIncidents: [(alongRoute: Double, delaySeconds: Int?)] = []
     var trafficRequestInFlight = false
     var routeTrafficRequestInFlight = false
     var lastRouteTrafficFetch = Date.distantPast
     var lastRouteFlowFetch = Date.distantPast
     var routeFlowRouteID: UUID?
-    var projectedFlowRouteID: UUID?
-    var projectedFlowUpdatedAt: Date?
-    var projectedFlowCoordinates: [Coordinate] = []
-    var projectedFlowDistanceRange: (start: Double, end: Double)?
-    var projectedChargingRouteID: UUID?
-    var projectedChargingCoordinates: [Coordinate] = []
-    var projectedChargingDistances: [Double?] = []
+    var projectedStopsRouteID: UUID?
+    var projectedStopCoordinates: [Coordinate] = []
+    var projectedStopDistances: [Double?] = []
+    var speedLimitReminder = SpeedLimitVoiceReminder()
     var latestNearbyTrafficSnapshot: TrafficSnapshot?
     var routeTrafficIncidents: [TrafficIncident] = []
     var routeTrafficDataAvailable = false
@@ -303,6 +297,7 @@ final class NavigationSession {
         if age > 30 {
             state.gpsQuality = .noSignal
             state.weakGPS = true
+            if state.voiceEnabled, state.transportMode != .transit { voice.announceSignalLost() }
         } else if age > 5 {
             state.gpsQuality = .predicted
         }
@@ -348,7 +343,12 @@ final class NavigationSession {
         if let data = try? JSONEncoder().encode(preferences) {
             UserDefaults.standard.set(data, forKey: "routingPreferences")
         }
-        if state.status == .routePreview, let destination = state.destination { await preview(destination) }
+        // A plan in progress used the previous settings, and a failed plan may
+        // succeed with the new ones. Neither should wait for another tap.
+        guard state.status == .routePreview || (previous != preferences
+            && (state.status == .routeCalculating || state.status == .error)),
+              let destination = state.destination else { return }
+        await preview(destination)
     }
     func selectTransportMode(_ mode: TransportMode) async {
         guard state.status != .navigating && state.status != .rerouting else { return }
@@ -448,6 +448,7 @@ final class NavigationSession {
         mapCameraController.cancelRouteReveal()
         state.routeRevealProgress = 1
         voice.reset()
+        speedLimitReminder = SpeedLimitVoiceReminder()
         resetTransitRideConfirmation()
         mapCameraController.setCurrentManeuver(state.progress?.nextManeuver?.id)
         mapCameraController.cancelManeuverTransition()
@@ -575,13 +576,9 @@ final class NavigationSession {
         routeProgressTracker.invalidateTransitGeometry()
         state.routeMatch = nil
         routeProgressTracker.invalidateRoadGeometry()
-        projectedFlowRouteID = nil
-        projectedFlowUpdatedAt = nil
-        projectedFlowCoordinates = []
-        projectedFlowDistanceRange = nil
-        projectedChargingRouteID = nil
-        projectedChargingCoordinates = []
-        projectedChargingDistances = []
+        projectedStopsRouteID = nil
+        projectedStopCoordinates = []
+        projectedStopDistances = []
         routeProgressTracker.resetDisplayedGeometryProgress()
     }
     private func receive(_ raw: CLLocation) {
@@ -600,6 +597,7 @@ final class NavigationSession {
         state.cameraLocation = state.location
         lastAcceptedFix = raw.timestamp
         state.weakGPS = false
+        voice.announceSignalRestored()
         state.gpsQuality = raw.horizontalAccuracy <= 10 ? .excellent : (raw.horizontalAccuracy <= 35 ? .good : .weak)
         tripSession?.record(navigationLocation,
                             speedLimitKph: state.transportMode == .car
@@ -819,7 +817,7 @@ final class NavigationSession {
         }
     }
 
-    private func drivingSpeedLimit(at location: NavigationLocation) -> Int? {
+    func drivingSpeedLimit(at location: NavigationLocation) -> Int? {
         if let speed = MapDisplayPriorityEngine.passedSpeedLimit(in: state) { return speed }
         let wayID = matchedSpeedWayID(at: location)
         if let snapshot = activeSpeedLimitSnapshot(at: location, onWay: wayID) {
@@ -970,7 +968,7 @@ final class NavigationSession {
                 self.roadDataSnapshot = nil
                 self.state.roadSafetyAlerts = []
                 self.state.roadAlertRoadSegments = nil
-                self.state.roadSafetyStatus = .unavailable(error.localizedDescription)
+                self.state.roadSafetyStatus = .unavailable(RoutingErrorMessage.text(for: error))
             }
         }
     }
@@ -1028,11 +1026,6 @@ final class NavigationSession {
 
 
 }
-
-private extension ArraySlice where Element == Coordinate {
-    func adjacentDistance() -> Double { zip(self, dropFirst()).reduce(0) { $0 + $1.0.distance(to: $1.1) } }
-}
-
 
 struct TripSession {
     let id = UUID()

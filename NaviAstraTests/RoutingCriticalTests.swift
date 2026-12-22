@@ -658,7 +658,7 @@ struct RoutingCriticalTests {
         }
         #expect(routes.map(\.id) == [safe.id])
         if exceedsRequestBudget {
-            #expect(provider.closurePolygons.count <= 256)
+            #expect(provider.closurePolygons.reduce(0) { $0 + $1.count } <= 100)
         } else {
             #expect(provider.closurePolygons.count == inherited.polygons.count + 1)
             #expect(provider.closurePolygons.contains(inherited.polygons[0]))

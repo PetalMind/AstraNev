@@ -60,10 +60,6 @@ nonisolated struct PreferenceEvidence: Codable, Sendable, Identifiable {
     var confidenceBefore: Double? = nil
     var confidenceAfter: Double? = nil
     var userConfirmed = false
-    var confidenceDelta: Double? {
-        guard let confidenceBefore, let confidenceAfter else { return nil }
-        return confidenceAfter - confidenceBefore
-    }
 }
 
 nonisolated struct PreferenceMetrics: Codable, Sendable {

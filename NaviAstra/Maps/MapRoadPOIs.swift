@@ -64,13 +64,6 @@ nonisolated enum MapRoadPOIStatus: Equatable, Sendable {
     case loaded(count: Int)
     case partial(count: Int, message: String)
     case unavailable
-
-    var needsRetry: Bool {
-        switch self {
-        case .partial, .unavailable: true
-        default: false
-        }
-    }
 }
 
 nonisolated struct MapRoadPOI: Identifiable, Codable, Equatable, Sendable {

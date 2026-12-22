@@ -89,20 +89,20 @@ struct PlaceDetails: Codable, Identifiable {
     var wikidataCheckedAt: Date? = nil
     var websiteHoursSource: PlaceSupplementalSource? = nil
     var websiteHoursCheckedAt: Date? = nil
-
-    @MainActor var openingHoursInfo: PlaceOpeningHours? {
-        guard let openingHours else { return nil }
-        // A POI's local time cannot be safely inferred from the device clock.
-        guard coordinate == nil || timeZoneIdentifier != nil else { return nil }
-        return PlaceOpeningHours(rawValue: openingHours,
-                                 coordinate: coordinate,
-                                 countryCode: countryCode,
-                                 timeZoneIdentifier: timeZoneIdentifier)
-    }
+    var email: String? = nil
+    var cuisine: String? = nil
+    var toilets: String? = nil
+    var paymentMethods: [String]? = nil
+    var chargingSockets: [String]? = nil
 
     var websiteURL: URL? {
         guard let website else { return nil }
-        let value = website.trimmingCharacters(in: .whitespacesAndNewlines)
+        var value = website.trimmingCharacters(in: .whitespacesAndNewlines)
+        // OSM separates several values with semicolons, which are also legal in a URL.
+        if let separator = value.range(of: #"\s*;\s*(?=https?://|www\.)|\s*;\s+"#,
+                                       options: [.regularExpression, .caseInsensitive]) {
+            value = String(value[..<separator.lowerBound])
+        }
         guard !value.isEmpty else { return nil }
         let candidate = value.contains("://") ? value : "https://\(value)"
         guard let url = URL(string: candidate), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return nil }
@@ -110,10 +110,36 @@ struct PlaceDetails: Codable, Identifiable {
     }
 
     var phoneURL: URL? {
-        guard let phone else { return nil }
-        let number = phone.filter { $0.isNumber || $0 == "+" }
-        guard !number.isEmpty else { return nil }
-        return URL(string: "tel:\(number)")
+        phoneNumbers.lazy.compactMap(Self.dialableNumber).first.flatMap { URL(string: "tel:\($0)") }
+    }
+
+    /// One field can hold several numbers. Joining their digits dials nobody.
+    var phoneNumbers: [String] {
+        guard let phone else { return [] }
+        return phone.split(whereSeparator: { ";,\n".contains($0) }).flatMap { part -> [String] in
+            // "22 123 45 67 / 22 123 45 68" lists two numbers; "022/123 45 67" is one.
+            let alternatives = part.split(separator: "/").map(String.init)
+            let complete = alternatives.allSatisfy { $0.filter(\.isNumber).count >= 7 }
+            return complete ? alternatives : [String(part)]
+        }.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    }
+
+    private static func dialableNumber(_ value: String) -> String? {
+        var text = value.replacingOccurrences(of: "(0)", with: "")
+        // An extension cannot be appended to the number itself.
+        if let extensionRange = text.range(of: #"(?i)\s*\b(?:wewn?|ext|x)\b.*$"#, options: .regularExpression) {
+            text = String(text[..<extensionRange.lowerBound])
+        }
+        let digits = text.filter { $0.isASCII && $0.isNumber }
+        guard digits.count >= 3 else { return nil }
+        let international = text.trimmingCharacters(in: CharacterSet(charactersIn: " (")).hasPrefix("+")
+        return (international ? "+" : "") + digits
+    }
+
+    var emailURL: URL? {
+        guard let value = email?.split(separator: ";").first?.trimmingCharacters(in: .whitespacesAndNewlines),
+              value.range(of: #"^[^@\s?&]+@[^@\s?&]+\.[^@\s?&]+$"#, options: .regularExpression) != nil else { return nil }
+        return URL(string: "mailto:\(value)")
     }
 
     static func partial(for result: SearchResult) -> PlaceDetails? {
@@ -166,7 +192,7 @@ struct PlaceDetails: Codable, Identifiable {
                      brand: newer.brand ?? brand,
                      operatorName: newer.operatorName ?? operatorName,
                      category: newer.category ?? category,
-                     address: newer.address ?? address,
+                     address: Self.completeAddress(newer: newer.address, older: address),
                      openingHours: newer.openingHours ?? openingHours,
                      phone: newer.phone ?? phone,
                      website: newer.website ?? website,
@@ -194,7 +220,23 @@ struct PlaceDetails: Codable, Identifiable {
                      supplementalSource: newer.supplementalSource ?? supplementalSource,
                      wikidataCheckedAt: newer.wikidataCheckedAt ?? wikidataCheckedAt,
                      websiteHoursSource: newer.websiteHoursSource ?? websiteHoursSource,
-                     websiteHoursCheckedAt: newer.websiteHoursCheckedAt ?? websiteHoursCheckedAt)
+                     websiteHoursCheckedAt: newer.websiteHoursCheckedAt ?? websiteHoursCheckedAt,
+                     email: newer.email ?? email,
+                     cuisine: newer.cuisine ?? cuisine,
+                     toilets: newer.toilets ?? toilets,
+                     paymentMethods: newer.paymentMethods ?? paymentMethods,
+                     chargingSockets: newer.chargingSockets ?? chargingSockets)
+    }
+
+    /// "Długa 12" from OSM must not erase the city of "ul. Długa 12, 00-238 Warszawa".
+    private static func completeAddress(newer: String?, older: String?) -> String? {
+        guard let newer, !newer.isEmpty else { return older }
+        guard let older else { return newer }
+        func tokens(_ value: String) -> Set<String> {
+            Set(value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "pl_PL"))
+                .split { !$0.isLetter && !$0.isNumber }.map(String.init))
+        }
+        return tokens(newer).isStrictSubset(of: tokens(older)) ? older : newer
     }
 
     nonisolated var needsCacheRefresh: Bool {
@@ -370,7 +412,7 @@ struct OpenStreetMapPlaceDetailsProvider: PlaceDetailsProvider {
 
     private static func matchesFuelIdentity(_ details: PlaceDetails, identity: PlaceIdentity) -> Bool {
         guard let object = NominatimFuelStationLookup.object(for: identity), details.id == object.cacheKey,
-              PaliwoMapaFuelPriceProvider.isFuelStation(category: details.category),
+              FuelStationCategory.matches(details.category),
               let coordinate = details.coordinate, coordinate.distance(to: identity.coordinate) <= 150,
               !PlaceAddressMatching.hasStreetConflict(identity.address, actual: details.address) else { return false }
         if let expected = identity.address.flatMap(PhotonSearchProvider.houseNumber(in:)),
@@ -382,7 +424,7 @@ struct OpenStreetMapPlaceDetailsProvider: PlaceDetailsProvider {
     /// per card. Matching remains branch-specific before any schedule is cached.
     func fuelStationHoursDetails(for identities: [PlaceIdentity]) async throws -> [String: PlaceDetails] {
         let identities = Array(identities.filter {
-            PaliwoMapaFuelPriceProvider.isFuelStation(category: $0.category)
+            FuelStationCategory.matches($0.category)
         }.prefix(8))
         guard !identities.isEmpty else { return [:] }
         let selectors = Set(identities.map { identity in
@@ -409,7 +451,7 @@ struct OpenStreetMapPlaceDetailsProvider: PlaceDetailsProvider {
     }
 
     static func fuelStationMatch(in elements: [Element], for identity: PlaceIdentity) -> Element? {
-        guard PaliwoMapaFuelPriceProvider.isFuelStation(category: identity.category) else { return nil }
+        guard FuelStationCategory.matches(identity.category) else { return nil }
         let stations = elements.filter { $0.tags?["amenity"] == "fuel" }
         if identity.provider == .openStreetMap, let type = identity.osmType,
            let externalID = identity.externalID, let object = OpenStreetMapObjectID("\(type):\(externalID)") {
@@ -599,11 +641,26 @@ struct OpenStreetMapPlaceDetailsProvider: PlaceDetailsProvider {
             return (candidate, score)
         }
         let ranked = candidates.sorted { $0.score > $1.score }
-        if let best = ranked.first,
-           ranked.count == 1 || best.score - ranked[1].score >= 150 {
-            return best.element
-        } else {
-            return nil
+        guard let best = ranked.first else { return nil }
+        let rivals = ranked.dropFirst().filter { best.score - $0.score < 150 }
+        if rivals.isEmpty { return best.element }
+        // One business is often mapped twice: a node inside its own building.
+        // Only then is the more complete copy a safe answer.
+        guard rivals.allSatisfy({ describesSamePlace($0.element, best.element) }) else { return nil }
+        return ([best] + rivals).max { ($0.element.tags?.count ?? 0) < ($1.element.tags?.count ?? 0) }?.element
+    }
+
+    private static func describesSamePlace(_ lhs: Element, _ rhs: Element) -> Bool {
+        guard let left = lhs.tags, let right = rhs.tags,
+              let leftPoint = lhs.coordinate, let rightPoint = rhs.coordinate,
+              leftPoint.distance(to: rightPoint) <= 25,
+              // Neighbouring parcel lockers are separate places with one name.
+              ParcelPOI.category(tags: left) == nil, ParcelPOI.category(tags: right) == nil,
+              let name = left["name"].map(normalized), !name.isEmpty, name == right["name"].map(normalized),
+              OSMPlaceCategory.value(in: left) == OSMPlaceCategory.value(in: right) else { return false }
+        return ["addr:housenumber", "opening_hours", "phone", "contact:phone", "ref"].allSatisfy { key in
+            guard let first = left[key], let second = right[key] else { return true }
+            return normalized(first) == normalized(second)
         }
     }
 
@@ -730,19 +787,26 @@ struct OpenStreetMapPlaceDetailsProvider: PlaceDetailsProvider {
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
-        let structuredAddress = [streetLine.isEmpty ? nil : streetLine,
+        let structuredAddress: String
+        if tags["addr:street"] == nil, let houseNumber = tags["addr:housenumber"] {
+            // A village without named streets: "Kowalewko 12, 62-200".
+            structuredAddress = PostalAddressText.line(
+                street: nil, houseNumber: houseNumber, place: tags["addr:place"],
+                postcode: tags["addr:postcode"], city: tags["addr:city"]) ?? ""
+        } else {
+            structuredAddress = [streetLine.isEmpty ? nil : streetLine,
                                  tags["addr:suburb"],
                                  locality.isEmpty ? nil : locality]
-            .compactMap { $0 }
-            .joined(separator: ", ")
+                .compactMap { $0 }
+                .joined(separator: ", ")
+        }
         let address = tags["addr:full"] ?? (structuredAddress.isEmpty ? nil : structuredAddress)
-        let category = ParcelPOI.category(tags: tags, includePickupServices: includePickupServices) ?? ["amenity", "shop", "tourism", "leisure", "office", "craft", "historic"]
-            .compactMap { tags[$0] }
-            .first
+        let category = ParcelPOI.category(tags: tags, includePickupServices: includePickupServices)
+            ?? OSMPlaceCategory.value(in: tags)
 
         let name = ParcelPOI.name(tags: tags, fallback: fallbackName, includePickupServices: includePickupServices)
-        let phone = tags["contact:phone"] ?? tags["phone"]
-        let website = tags["contact:website"] ?? tags["website"]
+        let phone = tags["contact:phone"] ?? tags["phone"] ?? tags["contact:mobile"] ?? tags["mobile"]
+        let website = tags["contact:website"] ?? tags["website"] ?? tags["url"] ?? tags["contact:url"]
         let imageURL = tags["image"]
         let imageAttribution = tags["image:attribution"]
         let imageLicense = tags["image:license"]
@@ -800,7 +864,12 @@ struct OpenStreetMapPlaceDetailsProvider: PlaceDetailsProvider {
                             source: .openStreetMap,
                             fetchedAt: now,
                             cacheGroupFetchedAt: cacheGroupFetchedAt,
-                            openingHoursURL: tags["opening_hours:url"])
+                            openingHoursURL: tags["opening_hours:url"],
+                            email: tags["contact:email"] ?? tags["email"],
+                            cuisine: tags["cuisine"],
+                            toilets: tags["toilets"],
+                            paymentMethods: OSMValueText.payments(in: tags),
+                            chargingSockets: OSMValueText.chargingSockets(in: tags))
     }
 
     private static func countryCode(from tags: [String: String]) -> String? {

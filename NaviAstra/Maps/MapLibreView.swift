@@ -682,8 +682,7 @@ struct MapLibreView: UIViewRepresentable {
             guard let style = map.style else { return }
             let layerIDs = Set(style.layers.compactMap { layer -> String? in
                 guard let symbolLayer = layer as? MLNSymbolStyleLayer,
-                      (MapPOIVisualRenderer.isPOILayer(symbolLayer)
-                       || symbolLayer.identifier == "naviastra-poi-overview-points") else { return nil }
+                      MapPOIVisualRenderer.isPOILayer(symbolLayer) else { return nil }
                 return symbolLayer.identifier
             })
             guard !layerIDs.isEmpty else { return }

@@ -165,7 +165,9 @@ extension NavigationSession {
             state.routeOptions = []
             state.transitPlanningPhase = nil
             state.status = .error
-            state.errorMessage = error.localizedDescription
+            // A cancelled plan with no successor stays recoverable, but it is not a server failure.
+            state.errorMessage = error is CancellationError
+                ? "Przerwano wyznaczanie trasy. Spróbuj ponownie." : RoutingErrorMessage.text(for: error)
             if state.transportMode == .car, !(error is CancellationError) {
                 RoutingDiagnostics.shared.publish(.make(routes: [], preference: state.routingPreferences.advanced.effectiveRoutePreference,
                     selected: nil, source: "preview-error", calculationSeconds: ProcessInfo.processInfo.systemUptime - calculationStarted,
@@ -184,9 +186,15 @@ extension NavigationSession {
             if let location = state.location, abs(location.timestamp.timeIntervalSinceNow) <= 15 {
                 return location.coordinate
             }
-            guard let fix = await locationManager.freshLocation(),
-                  !Task.isCancelled, RoadRoutingContext.cancellationToken?.isCancelled != true else { return nil }
-            return Coordinate(latitude: fix.coordinate.latitude, longitude: fix.coordinate.longitude)
+            let fix = await locationManager.freshLocation()
+            guard !Task.isCancelled, RoadRoutingContext.cancellationToken?.isCancelled != true else { return nil }
+            if let fix { return Coordinate(latitude: fix.coordinate.latitude, longitude: fix.coordinate.longitude) }
+            // Indoors GPS can stay silent for longer than the request. A recent,
+            // reasonably accurate position is enough to plan; driving still
+            // starts from live updates and reroutes when they differ.
+            guard let last = state.location, (0...120).contains(Date().timeIntervalSince(last.timestamp)),
+                  last.accuracy.isFinite, (0...150).contains(last.accuracy) else { return nil }
+            return last.coordinate
         }
         guard origin.poi != nil else { return origin.coordinate }
         let destination = origin.destination

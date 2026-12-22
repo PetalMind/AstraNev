@@ -140,38 +140,6 @@ extension ContentView {
         .accessibilityLabel(accessibility)
     }
 
-    @ViewBuilder
-    var nearbyTransitCard: some View {
-        if let stop = navigationStore.state.nearbyTransitStop,
-           !navigationStore.state.nearbyTransitDepartures.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                Button { openTransitStop(stop) } label: {
-                    AstraRow(stop.name, subtitle: "Dojście: trasa niewyznaczona", symbol: "tram.fill")
-                }
-                .buttonStyle(.astraPress)
-                ForEach(navigationStore.state.nearbyTransitDepartures.prefix(3)) { departure in
-                    AstraRowDivider(inset: 0)
-                    Button { openTransitDeparture(departure) } label: {
-                        TimelineView(.periodic(from: .now, by: 20)) { context in
-                            HStack(spacing: 10) {
-                                AstraLineBadge(line: departure.line, color: mapTransitColor(departure.colorHex))
-                                Text(departure.destination).font(.subheadline.weight(.medium)).lineLimit(1)
-                                Spacer(minLength: 3)
-                                Text(transitETA(departure.estimatedDeparture, now: context.date))
-                                    .font(.subheadline.weight(.bold).monospacedDigit())
-                                    .foregroundStyle(transitDelayColor(departure.delaySeconds))
-                            }
-                            .frame(maxWidth: .infinity, minHeight: AstraGlass.target, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-                    }
-                    .buttonStyle(.astraPress)
-                }
-            }
-            .astraCard(padding: 14)
-        }
-    }
-
     func transitETA(_ departure: Date, now: Date) -> String {
         let minutes = Int(ceil(departure.timeIntervalSince(now) / 60))
         return minutes <= 0 ? "teraz" : time(TimeInterval(minutes * 60))
@@ -226,7 +194,8 @@ extension ContentView {
 
     private func quickDestinationCaption(_ shortcut: PlaceShortcut) -> String {
         guard let minutes = shortcut.estimatedMinutes else {
-            return quickETAInFlight ? "Obliczanie trasy…" : "Trasa niedostępna"
+            if quickETAInFlight { return "Obliczanie trasy…" }
+            return quickETAUpdatedAt == .distantPast ? "Czekam na GPS…" : "Trasa niedostępna"
         }
         return shortcut.estimatedDistanceMeters.map { "\(minutes) min\n\(distance($0))" } ?? "\(minutes) min"
     }

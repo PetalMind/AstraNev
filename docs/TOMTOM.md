@@ -235,6 +235,6 @@ Wykonano oddzielną weryfikację krytycznej logiki na produkcyjnych strukturach 
 
 ## Aktualizacja iOS 1.1.137 (139)
 
-Przycisk „Zgłoś” przy mapie otwiera wyłącznie listę rodzajów zdarzenia. Wybór zapisuje lokalną obserwację od razu, z aktualną zaakceptowaną pozycją GPS (dokładność do 50 m, wiek do 60 s) i bieżącym czasem. Nie wymaga wpisywania danych, potwierdzania zapisu ani wyboru udostępniania. Polskie potwierdzenie lub błąd pojawia się pod obszarem prowadzenia. Rozbudowany panel pozostaje dostępny do zarządzania wpisami.
+Przycisk „Zgłoś zdarzenie” w panelu jazdy (od wersji 1.1.191; to samo robi polecenie głosowe „Zgłoś wypadek”) otwiera wyłącznie listę rodzajów zdarzenia. Wybór zapisuje lokalną obserwację od razu, z aktualną zaakceptowaną pozycją GPS (dokładność do 50 m, wiek do 60 s) i bieżącym czasem. Nie wymaga wpisywania danych, potwierdzania zapisu ani wyboru udostępniania. Polskie potwierdzenie lub błąd pojawia się pod obszarem prowadzenia. Rozbudowany panel pozostaje dostępny do zarządzania wpisami.
 
 Podpisana kompilacja iOS oraz kompilacja pakietu krytycznych testów zakończyły się powodzeniem. `devicectl` odczytał z „iPhone (Dominik)” wersję 1.1.137 (139), potwierdził udaną instalację i start procesu 22402; kolejny odczyt wykazał ten proces jako aktywny. Wszystkie 430 ścieżek istniejących w Application Support przed aktualizacją pozostało obecnych po niej. Nie odinstalowywano aplikacji ani nie usuwano historii. Nie wykonano rzeczywistego przejazdu weryfikacyjnego ani pełnego uruchomienia testów na symulatorze (brak runtime).

@@ -12,7 +12,8 @@ struct RoadPlanExclusions {
     let closures: [RoadExclusionPolygon]
     let congestion: [RoadExclusionPolygon]
     let manual: [RoadExclusionPolygon]
-    static let maximumAutomaticRings = 256
+    /// Valhalla rejects the whole request (error 176) above this total, counting each closing vertex.
+    static let maximumRequestVertices = 100
     // A few short barriers steer the search even when one original road alone exceeds the server budget.
     private static let maximumProbeBarriers = 8
 
@@ -37,10 +38,10 @@ struct RoadPlanExclusions {
     func calculate(_ plan: () async throws -> [NavigationRoute]) async throws -> [NavigationRoute] {
         let automatic = closures + congestion
         return try await RoadRoutingContext.$routeExclusions.withValue(manual + automatic) {
-            if automatic.count <= Self.maximumAutomaticRings {
+            if automatic.isEmpty || Self.vertexCount(manual + automatic) <= Self.maximumRequestVertices {
                 do {
                     return try await attempt(closures: closures, congestion: congestion, plan: plan)
-                } catch let error as ValhallaServerError where error.exceedsPolygonPerimeter && !automatic.isEmpty {
+                } catch let error as ValhallaServerError where error.exceedsPolygonLimit && !automatic.isEmpty {
                     try RoadRoutingContext.checkCancellation()
                 }
             }
@@ -54,10 +55,10 @@ struct RoadPlanExclusions {
                     guard !focused.isEmpty else { throw conflict }
                     do {
                         return try await attempt(closures: focused, congestion: [], plan: plan)
-                    } catch let error as ValhallaServerError where error.exceedsPolygonPerimeter {
+                    } catch let error as ValhallaServerError where error.exceedsPolygonLimit {
                         throw conflict
                     }
-                } catch let error as ValhallaServerError where error.exceedsPolygonPerimeter && manual.isEmpty {
+                } catch let error as ValhallaServerError where error.exceedsPolygonLimit && manual.isEmpty {
                     throw RoadExclusionConflict(routes: [])
                 }
             }
@@ -76,7 +77,14 @@ struct RoadPlanExclusions {
     }
 
     private func focusedExclusions(on probe: NavigationRoute, automatic: [RoadExclusionPolygon]) throws -> [RoadExclusionPolygon] {
-        let barriers = automatic.lazy.compactMap { $0.localizedBarrier(on: probe) }.prefix(Self.maximumProbeBarriers)
+        // A barrier is a closed rectangle. The user's areas keep their share of the budget.
+        let available = max(0, Self.maximumRequestVertices - Self.vertexCount(manual)) / 5
+        let barriers = automatic.lazy.compactMap { $0.localizedBarrier(on: probe) }
+            .prefix(min(Self.maximumProbeBarriers, available))
         return try barriers.map { try RoadExclusionPolygon(ring: $0) }
+    }
+
+    private static func vertexCount(_ polygons: [RoadExclusionPolygon]) -> Int {
+        polygons.reduce(0) { $0 + $1.ring.count }
     }
 }

@@ -2,7 +2,9 @@ import Foundation
 import OSLog
 
 extension NavigationSession {
+    /// `alongRoute` searches a planned route before departure; during navigation it is always the case.
     func searchNearbyPlaces(_ category: NearbyPlaceCategory, nearDestination: Bool = false,
+                            alongRoute: Bool = false,
                             searchRadius: Double = 5_000, resultLimit: Int = 25) async {
         let searchID = UUID()
         nearbySearchID = searchID
@@ -14,7 +16,7 @@ extension NavigationSession {
         }
         let current = state.location?.coordinate
         let isNavigating = state.status == .navigating || state.status == .rerouting
-        let nearestSearch = !nearDestination && !isNavigating
+        let nearestSearch = !nearDestination && !isNavigating && !alongRoute
         var coordinates = state.route?.coordinates ?? []
         if isNavigating && !nearDestination {
             guard let current, let projection = MapMatcher.project(current, onto: coordinates) else {
@@ -43,8 +45,8 @@ extension NavigationSession {
                 candidates = try await NearbyPlaceSearchProvider().search(
                     category, around: current, radius: searchRadius, resultLimit: resultLimit)
             } else {
-                candidates = try await OpenStreetMapNearbyPlaceProvider()
-                    .search(category, along: coordinates, radius: searchRadius, resultLimit: resultLimit)
+                candidates = try await NearbyPlaceSearchProvider().search(
+                    category, along: coordinates, radius: searchRadius, resultLimit: resultLimit)
             }
             try Task.checkCancellation()
             guard nearbySearchID == searchID else { return }

@@ -10,8 +10,8 @@ nonisolated enum OfflineRoutingFailure: LocalizedError {
             return "Aktywna paczka drogowa obsługuje tylko pojazdy silnikowe. Dla trasy pieszej lub rowerowej wybierz paczkę zawierającą te profile albo połącz się z internetem."
         case .invalidArchive:
             return "Plik nie jest kompletnym archiwum .tar z danymi drogowymi Valhalla. Kafle mapy, pliki OSM/PBF i archiwa skompresowane nie mogą służyć jako paczka trasowania."
-        case .incompleteCoverage(let reason):
-            return "Nie udało się wyznaczyć trasy w aktywnej paczce offline. Sprawdź, czy obejmuje całą trasę i obsługuje wybrany profil. Szczegóły: \(reason)"
+        case .incompleteCoverage:
+            return "Nie udało się wyznaczyć trasy w aktywnej paczce offline. Sprawdź, czy obejmuje całą trasę i obsługuje wybrany profil."
         }
     }
 }

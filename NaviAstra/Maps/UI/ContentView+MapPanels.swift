@@ -594,7 +594,7 @@ extension ContentView {
             AstraIconButton("Usuń przystanek \(index + 1)", symbol: "xmark", size: 30) {
                 Task { await navigationStore.removeWaypoint(waypoint.id) }
             }
-            .disabled(navigationStore.state.status != .routePreview)
+            .disabled(navigationStore.state.status != .routePreview && navigationStore.state.status != .navigating)
         }
         .frame(minHeight: AstraGlass.target)
         .dropDestination(for: String.self) { draggedIDs, location in

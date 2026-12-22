@@ -89,6 +89,18 @@ struct MapKitCategorySearchProvider {
         case "amenity:atm": .atm
         case "amenity:toilets": .restroom
         case "amenity:post_office": .postOffice
+        case "shop:car_repair": .automotiveRepair
+        case "shop:convenience": .foodMarket
+        case "shop:bakery": .bakery
+        case "shop:laundry": .laundry
+        case "amenity:bank": .bank
+        case "amenity:police": .police
+        case "amenity:cinema": .movieTheater
+        case "amenity:theatre": .theater
+        case "amenity:library": .library
+        case "tourism:museum": .museum
+        case "tourism:camp_site": .campground
+        case "leisure:fitness_centre": .fitnessCenter
         default: nil
         }
     }
@@ -102,7 +114,7 @@ struct PhotonCategorySearchProvider {
               let tag = intent.photonTag, endpoint.lastPathComponent == "api" else { return false }
         // Photon filters principal OSM tags. Secondary cuisine tags still need
         // the existing text search, and custom API paths are left untouched.
-        return ["amenity", "shop", "tourism"].contains(String(tag.prefix { $0 != ":" }))
+        return ["amenity", "shop", "tourism", "leisure", "railway"].contains(String(tag.prefix { $0 != ":" }))
     }
 
     func search(_ intent: ClassifiedQuery, near center: Coordinate) async throws -> [SearchResult] {
@@ -132,14 +144,13 @@ struct PhotonCategorySearchProvider {
             let coordinate = Coordinate(latitude: feature.geometry.coordinates[1], longitude: feature.geometry.coordinates[0])
             guard (-90...90).contains(coordinate.latitude), (-180...180).contains(coordinate.longitude),
                   center.distance(to: coordinate) <= radius else { return nil }
-            let streetLine = [p.street, p.housenumber].compactMap { $0 }.joined(separator: " ")
-            let locality = [p.postcode, p.city ?? p.locality].compactMap { $0 }.joined(separator: " ")
-            let address = [streetLine, locality].filter { !$0.isEmpty }.joined(separator: ", ")
-            let name = p.name.flatMap { $0.isEmpty ? nil : $0 } ?? intent.text.capitalized
+            let address = PostalAddressText.line(street: p.street, houseNumber: p.housenumber, place: nil,
+                                                 postcode: p.postcode, city: p.city ?? p.locality)
+            let name = p.name.flatMap { $0.isEmpty ? nil : $0 } ?? SearchVocabulary.fallbackName(for: intent)
             return SearchResult(destination: Destination(name: name, coordinate: coordinate,
-                address: address.isEmpty ? nil : address), street: p.street, houseNumber: p.housenumber,
+                address: address), street: p.street, houseNumber: p.housenumber,
                 city: p.city ?? p.locality, countryCode: p.countrycode, isPOI: true,
-                osmID: p.osm_id.map { "\(p.osm_type ?? ""):\($0)" }, category: p.osm_value)
+                osmID: p.osm_id.map { "\(p.osm_type ?? ""):\($0)" }, category: p.osm_value, placeKey: p.osm_key)
         }
     }
 

@@ -98,7 +98,7 @@ struct PlaceDetailsView: View {
             HStack(alignment: .top, spacing: 12) {
                 PlaceDetailsHeroSummary(
                     title: details?.name ?? result.destination.name,
-                    symbol: photoSymbol(for: details?.category ?? result.category ?? ""),
+                    symbol: PlaceCategoryPresentation.symbol(for: details?.category ?? result.category ?? ""),
                     showsPOIIcon: result.isPOI,
                     categoryTitle: (details?.category ?? result.category).map(PlaceCategoryPresentation.title),
                     travelSummary: travelSummary)
@@ -124,7 +124,7 @@ struct PlaceDetailsView: View {
             }
 
             if presentation != .compact, let details,
-               details.phoneURL != nil || details.websiteURL != nil {
+               details.phoneURL != nil || details.websiteURL != nil || details.emailURL != nil {
                 PlaceDetailsQuickContact(details: details, showsPhoneNumber: presentation == .full)
             }
 
@@ -139,14 +139,11 @@ struct PlaceDetailsView: View {
             }
 
             if presentation != .compact, result.isPOI,
-               PaliwoMapaFuelPriceProvider.isFuelStation(category: details?.category ?? result.category) {
-                if let onAddFuelEntry {
-                    AstraActionButton("Dodaj tankowanie", symbol: "fuelpump.fill", kind: .secondary) {
-                        onAddFuelEntry(fuelPriceIdentity)
-                    }
-                    .accessibilityHint("Zapisz tankowanie na wybranej stacji")
+               FuelStationCategory.matches(details?.category ?? result.category), let onAddFuelEntry {
+                AstraActionButton("Dodaj tankowanie", symbol: "fuelpump.fill", kind: .secondary) {
+                    onAddFuelEntry(fuelStationIdentity)
                 }
-                PlaceFuelPricesSection(identity: fuelPriceIdentity)
+                .accessibilityHint("Zapisz tankowanie na wybranej stacji")
             }
 
             if presentation == .full {
@@ -207,7 +204,7 @@ struct PlaceDetailsView: View {
             onRouteFromPlace: onRouteFromPlace)
     }
 
-    private var fuelPriceIdentity: PlaceIdentity {
+    private var fuelStationIdentity: PlaceIdentity {
         var identity = result.placeIdentity
         identity.brand = details?.brand ?? identity.brand
         identity.operatorName = details?.operatorName ?? identity.operatorName
@@ -352,6 +349,12 @@ struct PlaceDetailsView: View {
         }
         .task(id: timeZoneRefreshKey) {
             guard result.isPOI, details?.timeZoneIdentifier == nil || details?.countryCode == nil else { return }
+            if (details?.countryCode ?? result.countryCode)?.lowercased() == "pl" {
+                // Poland has one time zone; opening status need not wait for geocoding.
+                if details?.countryCode == nil { details?.countryCode = "pl" }
+                if details?.timeZoneIdentifier == nil { details?.timeZoneIdentifier = "Europe/Warsaw" }
+                return
+            }
             let key = result.placeIdentity.cacheKey
             let context = await PlaceTimeZoneResolver.context(for: result.destination.coordinate)
             guard !Task.isCancelled, key == result.placeIdentity.cacheKey, let context else { return }
@@ -401,8 +404,12 @@ struct PlaceDetailsView: View {
             (details?.phone == nil || details?.website == nil || details?.countryCode == nil || details?.timeZoneIdentifier == nil)
         let refreshKey = detailsRefreshKey
         async let native: Void = loadApplePlaceDetails(needed: needsAppleContact, refreshKey: refreshKey)
-        async let osm: Void = loadOSMPlaceDetails(refreshKey: refreshKey)
-        _ = await (native, osm)
+        async let osm: Bool = loadOSMPlaceDetails(refreshKey: refreshKey)
+        let (_, wasUnmatched) = await (native, osm)
+        // Missing OSM data is worth a warning only when nothing else was found.
+        guard wasUnmatched, !Task.isCancelled, refreshKey == detailsRefreshKey,
+              details?.phone == nil, details?.website == nil, details?.openingHours == nil else { return }
+        loadError = PlaceDetailsError.notMatched.errorDescription
     }
 
     @MainActor
@@ -417,17 +424,25 @@ struct PlaceDetailsView: View {
         if loadedAt == nil { loadedAt = native.fetchedAt }
     }
 
+    /// Returns `true` when OSM answered but holds no confident match.
     @MainActor
-    private func loadOSMPlaceDetails(refreshKey: String) async {
+    private func loadOSMPlaceDetails(refreshKey: String) async -> Bool {
         do {
             let loaded = try await provider.details(for: result.placeIdentity, forceRefresh: retry > 0)
-            guard !Task.isCancelled, refreshKey == detailsRefreshKey else { return }
+            guard !Task.isCancelled, refreshKey == detailsRefreshKey else { return false }
+            // The search result already holds Apple's contact data when no
+            // separate Apple request was needed; OSM only complements it.
+            var appleBase = appleDetailsSnapshot
+            if appleBase == nil, result.placeProvider == .mapKit {
+                appleBase = PlaceDetails.partial(for: result)
+                appleBase?.openingHours = nil
+            }
             if let loaded {
                 // A fresh response replaces stale fields; removed hours/contact data must disappear.
                 let timeZone = details?.timeZoneIdentifier
                 let countryCode = details?.countryCode
-                if let native = appleDetailsSnapshot {
-                    details = native.merging(loaded)
+                if let appleBase {
+                    details = appleBase.merging(loaded)
                 } else {
                     details = loaded
                 }
@@ -437,13 +452,16 @@ struct PlaceDetailsView: View {
                 if let details, details.openingHours != nil { onOpeningHoursUpdate?(details) }
             } else {
                 // An identified object that disappeared must not keep displaying its old cached hours.
-                details = appleDetailsSnapshot ?? PlaceDetails.partial(for: result.placeIdentity)
+                details = appleBase ?? PlaceDetails.partial(for: result.placeIdentity)
                 loadedAt = appleDetailsSnapshot?.fetchedAt
             }
+            return false
         } catch {
-            guard !Task.isCancelled, refreshKey == detailsRefreshKey else { return }
+            guard !Task.isCancelled, refreshKey == detailsRefreshKey else { return false }
+            if case PlaceDetailsError.notMatched = error { return true }
             loadError = (error as? PlaceDetailsError)?.errorDescription
                 ?? "Nie udało się odświeżyć informacji. Pokazujemy dostępne dane; mogą być nieaktualne."
+            return false
         }
     }
 
@@ -647,24 +665,6 @@ struct PlaceDetailsView: View {
               !Task.isCancelled else { return }
         placePhoto = brandLogo
         placePhotoLoadFailed = false
-    }
-
-    private func photoSymbol(for category: String) -> String {
-        let value = category.lowercased()
-        if PlacePOIMapMarkerKind(category: category) == .parcels { return "shippingbox.fill" }
-        if value.contains("fuel") || value.contains("gas_station") { return "fuelpump.fill" }
-        if value.contains("parking") { return "parkingsign.circle.fill" }
-        if value.contains("charging") || value.contains("ev_charger") { return "bolt.car.fill" }
-        if value.contains("pharmacy") { return "cross.case.fill" }
-        if value.contains("atm") || value.contains("bank") { return "banknote.fill" }
-        if value.contains("shop") || value.contains("supermarket") { return "cart.fill" }
-        if value.contains("museum") || value.contains("historic") || value.contains("castle") { return "building.columns.fill" }
-        if value.contains("theatre") || value.contains("theater") || value.contains("cinema") { return "theatermasks.fill" }
-        if value.contains("hotel") || value.contains("hostel") { return "bed.double.fill" }
-        if value.contains("restaurant") || value.contains("cafe") || value.contains("food") { return "fork.knife" }
-        if value.contains("park") || value.contains("garden") { return "tree.fill" }
-        if value.contains("viewpoint") || value.contains("attraction") { return "binoculars.fill" }
-        return "photo"
     }
 
     private func platformImage(_ image: PlacePhotoPlatformImage) -> Image {

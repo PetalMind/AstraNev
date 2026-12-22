@@ -52,7 +52,8 @@ extension NavigationSession {
                   laterGeneration == laterTransitRequestGeneration,
                   state.destination?.id == expectedDestinationID,
                   state.route?.id == expectedRouteID else { return }
-            state.errorMessage = error.localizedDescription
+            guard !(error is CancellationError) else { return }
+            state.errorMessage = RoutingErrorMessage.text(for: error)
             state.laterTransitRoutes = []
             state.didSearchLaterTransitRoutes = true
         }

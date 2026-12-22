@@ -5,6 +5,17 @@ nonisolated struct LaneGuidance: Sendable {
     let selectedIndices: [Int]
     let providerPreferred: Bool
     let instruction: String
+
+    /// Without the lane strip in view, "highlighted lanes" means nothing, so count from the left.
+    var spokenInstruction: String? {
+        guard selectedIndices.count < lanes.count, let first = selectedIndices.first,
+              let last = selectedIndices.last else { return nil }
+        if first == 0 || last == lanes.count - 1, last - first + 1 == selectedIndices.count { return instruction }
+        if selectedIndices.count == 1 {
+            return lanes.count == 3 ? "Zajmij środkowy pas." : "Zajmij pas numer \(first + 1) od lewej."
+        }
+        return "Zajmij pas numer \(selectedIndices.map { String($0 + 1) }.joined(separator: " lub ")) od lewej."
+    }
 }
 
 nonisolated enum LaneGuidanceEngine {

@@ -21,8 +21,8 @@ nonisolated enum TransitRoutingError: LocalizedError {
             "Nie znaleziono połączenia, które dotrze przed wybraną godziną."
         case .walkingUnavailable:
             "Nie udało się wyznaczyć dojścia pieszo do przystanków przez serwer Valhalla."
-        case .walkingServerError(let statusCode):
-            "Serwer tras odrzucił wyznaczenie dojścia (HTTP \(statusCode))."
+        case .walkingServerError:
+            "Serwer tras nie wyznaczył dojścia do przystanków. Spróbuj ponownie później."
         case .walkingRateLimited:
             "Serwer tras ograniczył liczbę żądań. Poczekaj chwilę i spróbuj ponownie."
         case .feedUnavailable:

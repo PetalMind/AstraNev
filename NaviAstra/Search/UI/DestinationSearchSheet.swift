@@ -99,7 +99,8 @@ struct DestinationSearchSheet: View {
         let intent = QueryClassifier().classify(trimmedQuery)
         // Category and brand queries share the engine's geographic and POI
         // validation; history must not insert a distant match above that pool.
-        guard intent.intent != .category, intent.intent != .brand else { return [] }
+        // A phrase that may be a proper name still matches the user's own places.
+        guard (intent.intent != .category && intent.intent != .brand) || intent.namedPlaceText != nil else { return [] }
 
         var matches: [LocalSearchSuggestion] = []
         for place in places where matchesLocalQuery(needle, name: place.displayName, address: place.destination.address) {

@@ -88,6 +88,10 @@ Te ustawienia aplikacja przekazuje wyłącznie dla samochodu. Unikanie autostrad
 
 Można dodać do ośmiu przystanków. Zwykłe wyznaczanie trasy zachowuje ich bieżącą kolejność. Dla samochodu, marszu i roweru dostępna jest osobna optymalizacja kolejności przez endpoint Valhalli `/optimized_route`. Aplikacja sprawdza długość zwróconej listy, zakres indeksów, generację zapytania oraz niezmienność celu, punktów i preferencji, po czym zmienia kolejność punktów i ponownie liczy trasę. Zmiana planu anuluje poprzednie zapytania drogowe; resolver POI zapisuje cele dojazdu tylko dla aktualnego zapytania. Przy wiarygodnym GPS i kursie aktualny kierunek pojazdu trafia do Valhalli.
 
+Od wersji 1.1.188 (190) usunięcie lub przestawienie przystanku podczas prowadzenia przelicza trasę od bieżącej pozycji. Zmiana preferencji ponawia także obliczenie w toku lub zakończone błędem. Przy chwilowym braku świeżego GPS podgląd może użyć ostatniej pozycji sprzed najwyżej 120 s o dokładności do 150 m. Komunikaty błędów pochodzą z `RoutingErrorMessage`: są po polsku i nie zawierają kodów HTTP ani tekstu serwera.
+
+Od wersji 1.1.190 (192) aplikacja pilnuje limitu publicznej Valhalli: najwyżej 100 wierzchołków we wszystkich `exclude_polygons` razem, licząc punkt zamykający każdy obszar (przekroczenie daje błąd 176 i odrzucenie całego zapytania). Zamknięcie zajmuje pięć wierzchołków na każdy odcinek geometrii, więc limit wyczerpuje już 21 odcinków. Gdy zamknięcia i obszary użytkownika go przekraczają albo serwer zwróci błąd 167 lub 176, aplikacja pyta o trasę bez zamknięć, a jeśli ta przecina któreś z nich, ponawia zapytanie z krótkimi barierami w miejscach przecięcia. Każdą trasę sprawdza lokalnie względem pełnej geometrii wszystkich zamknięć.
+
 ## Komunikacja publiczna
 
 Szczegóły źródeł, endpointów, wyszukiwania, tablic odjazdów, danych mapy, cache i ograniczeń zasięgu opisuje [docs/TRANSIT_ROUTING.md](TRANSIT_ROUTING.md). W skrócie: `TransitousRouteProvider` planuje podróż dla współrzędnych GPS i celu, a `TransitousTransitDataProvider` obsługuje wyszukiwanie przystanków, rozkłady, alerty i przystanki mapy. Działa to w regionach objętych Transitous; Łódź nie jest granicą planowania.
@@ -96,7 +100,7 @@ Lokalne indeksy GTFS pozostają źródłem uzupełniającego wyszukiwania i loka
 
 ## Szczegóły parkingu
 
-Karta parkingu dociąga z OpenStreetMap status opłat (`fee` i `fee:conditional`), opis taryfy (`charge` i `charge:conditional`), godziny (`opening_hours`), limit postoju (`maxstay` i `maxstay:conditional`), dostęp (`access`) oraz pojemność (`capacity`). Proste zasady darmowego czasu w warunku postoju są pokazywane dodatkowo w minutach lub godzinach; treść warunku OSM pozostaje widoczna. Dla tagów `parking:left/right/both:*`, `parking:condition:*` i `parking:lane:*` karta pokazuje osobne warunki stron ulicy.
+Karta parkingu dociąga z OpenStreetMap status opłat (`fee` i `fee:conditional`), opis taryfy (`charge` i `charge:conditional`), godziny (`opening_hours`), limit postoju (`maxstay` i `maxstay:conditional`), dostęp (`access`) oraz pojemność (`capacity`). Proste zasady darmowego czasu w warunku postoju są pokazywane dodatkowo w minutach lub godzinach; treść warunku jest pokazywana po polsku. Dla tagów `parking:left/right/both:*`, `parking:condition:*` i `parking:lane:*` karta pokazuje osobne warunki stron ulicy.
 
 Brak tagu `fee` jest prezentowany jako brak danych, nie jako parking bezpłatny. Pojemność oznacza łączną liczbę miejsc, jeśli została opisana; OSM nie dostarcza NaviAstra bieżącej liczby wolnych miejsc. Obecnie aplikacja korzysta tu z OSM i nie pobiera miejskich taryf ani dostępności na żywo od zewnętrznego operatora. Dane są prezentowane w karcie POI, a nie jako kolorowa warstwa zajętości lub zasad na geometrii ulic.
 

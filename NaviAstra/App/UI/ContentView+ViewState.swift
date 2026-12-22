@@ -276,17 +276,12 @@ extension ContentView {
             guard let leg = activeTransitLeg else { return "Teraz podróżujesz do \(fallback)" }
             return leg.mode == "WALK"
                 ? "Teraz idziesz do \(leg.to)"
-                : "Teraz jedziesz linią \(leg.line ?? "MPK") do \(leg.to)"
+                : "Teraz jedziesz \(leg.line.map { "linią \($0) " } ?? "")do \(leg.to)"
         }
     }
 
     var arrivalTitle: String {
-        switch navigationStore.state.transportMode {
-        case .car: "Cel osiągnięty samochodem!"
-        case .walking: "Cel osiągnięty pieszo!"
-        case .bicycle: "Cel osiągnięty rowerem!"
-        case .transit: "Cel osiągnięty komunikacją miejską!"
-        }
+        "Jesteś na miejscu!"
     }
 
     var arrivalDistanceCaption: String {
