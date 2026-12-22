@@ -169,7 +169,8 @@ struct RoutingSelectionCriticalTests {
         return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
-    @Test func offRouteRecalculationRecoversFromPerimeterLimitAndSelectsOnlyASafeAlternative() async throws {
+    @Test(arguments: [167, 176])
+    func offRouteRecalculationRecoversFromPolygonLimitsAndSelectsOnlyASafeAlternative(errorCode: Int) async throws {
         let session = perimeterSession()
         defer { session.resetRoadSafetyData() }
         let origin = road[0], destination = road[1]
@@ -189,7 +190,7 @@ struct RoutingSelectionCriticalTests {
         session.routeProvider = ValhallaRouteProvider(endpoint: URL(string: "https://routing.invalid")!) { request in
             requests.append(try Self.payload(for: request))
             if requests.count == 1 {
-                return Self.routeReply(request, status: 400, body: #"{"error_code":167}"#)
+                return Self.routeReply(request, status: 400, body: #"{"error_code":\#(errorCode)}"#)
             }
             // All three shapes visit the stop. The central road crosses the closure, the
             // western road crosses the manual area and the eastern road is clear.
@@ -255,6 +256,29 @@ struct RoutingSelectionCriticalTests {
         } else {
             #expect(result?.map(\.distance) == [4_500])
         }
+    }
+
+    /// The public server answers 176 above 100 vertices. One winding closed street is enough to reach it.
+    @Test func reroutingNearADetailedClosureStaysWithinTheServerVertexLimit() async throws {
+        let session = perimeterSession()
+        let closed = (0...40).map { Coordinate(latitude: 52.012, longitude: 20.998 + Double($0) * 0.0001) }
+        let incident = TrafficIncident(id: "winding", description: "Zamknięcie", coordinate: closed[0],
+            delaySeconds: nil, category: .roadClosed, severity: .major, geometry: closed, observedAt: .now)
+        session.knownRoadClosures = [incident.id: ConfirmedRoadClosure(incident: incident, observedAt: .now, maximumAge: 120)]
+        var vertices: [Int] = []
+        session.routeProvider = ValhallaRouteProvider(endpoint: URL(string: "https://routing.invalid")!) { request in
+            let rings = try Self.payload(for: request)["exclude_polygons"] as? [[[Double]]] ?? []
+            vertices.append(rings.reduce(0) { $0 + $1.count })
+            guard vertices.last! <= 100 else {
+                return Self.routeReply(request, status: 400, body: #"{"error_code":176}"#)
+            }
+            let trip = rings.isEmpty ? Self.centralTrip : Self.easternTrip
+            return Self.routeReply(request, status: 200, body: #"{"trip":\#(trip)}"#)
+        }
+        await session.reroute(from: road[0])
+        #expect(session.state.errorMessage == nil)
+        #expect(session.state.route?.distance == 4_500)
+        #expect(vertices.count == 2 && vertices.allSatisfy { $0 <= 100 })
     }
 
     @Test func retryCanGuideAnAlternativeAroundASingleLongClosedRoad() async throws {

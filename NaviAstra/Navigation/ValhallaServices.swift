@@ -5,7 +5,8 @@ nonisolated struct ValhallaServerError: LocalizedError {
     let statusCode: Int
     let serviceCode: Int?
 
-    var exceedsPolygonPerimeter: Bool { statusCode == 400 && serviceCode == 167 }
+    /// The server limits the total perimeter (167) and the vertex count (176) of excluded areas.
+    var exceedsPolygonLimit: Bool { statusCode == 400 && (serviceCode == 167 || serviceCode == 176) }
 
     var canRetryWithNearbyRoads: Bool {
         guard statusCode == 400 else { return false }
@@ -25,6 +26,8 @@ nonisolated struct ValhallaServerError: LocalizedError {
             "Trasa jest za długa dla tego serwera. Podziel podróż na krótsze etapy."
         case (400, 167):
             "Serwer nie może uwzględnić obszarów omijanych o tak dużym łącznym obwodzie."
+        case (400, 176):
+            "Obszary omijane mają łącznie za dużo wierzchołków. Uprość ich kształt lub usuń część z nich."
         case (400, 170):
             "Wybrane punkty leżą na niepołączonych odcinkach dróg. Sprawdź początek, postoje i cel na mapie."
         case (400, 171):

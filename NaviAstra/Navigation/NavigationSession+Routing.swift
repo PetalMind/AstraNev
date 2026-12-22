@@ -385,7 +385,7 @@ extension NavigationSession {
                 } catch {
                     try RoadRoutingContext.checkCancellation()
                     if error is CancellationError { throw error }
-                    if let failure = error as? ValhallaServerError, failure.exceedsPolygonPerimeter { throw failure }
+                    if let failure = error as? ValhallaServerError, failure.exceedsPolygonLimit { throw failure }
                     if let conflict = error as? RoadExclusionConflict { exclusionConflict = conflict }
                     lastPlanningError = error
                     continue
