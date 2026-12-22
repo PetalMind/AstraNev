@@ -1,25 +1,14 @@
 # Obiekty mapy iOS: geometria przestrzenna i płaskie symbole
 
-## Wykończenie zabudowy w iOS 1.1.139 (141)
-
-Istniejący renderer budynków otrzymał stabilne warianty koloru po identyfikatorze/parentID, a przy ich braku po obrysie. Profile okien, ram, podziałów, cokołu i gzymsu wynikają z dostępnego typu budynku. Kolor dachu może pochodzić z roof_color; faktura materiału wymaga jego opublikowanego tagu. Znany roof_shape różnicuje światło połaci i wskazanie kalenicy, z osią wyznaczoną przez rzeczywisty obrys. Bez danych pozostaje neutralne wykończenie.
-
-To proceduralna kartografia na rzeczywistych obrysach i dostępnych wysokościach, bez nowych pakietów modeli, siatek fotogrametrycznych ani usług. Nie zmienia obrysów, wysokości ani dziedzińców i nie dodaje fikcyjnych wejść lub funkcji budynków. Wskazanie rodzaju dachu jest detalem istniejącej powierzchni; bez źródłowych wysokości połaci sylwetka bryły nie jest podnoszona. Nie jest to fotorealizm.
-
-Detale wchodzą od z17 i nachylenia 27° z histerezą. Limit obejmuje 240 brył zasłaniania, 90 szczegółowych budynków (48 przy ograniczeniu termicznym) i 90 tys. wierzchołków dachu. Wspólna struktura ściany z lampami zachowała 80 bajtów. Shader i triangulację sprawdzono na GPU Apple M2, z kontrolą otwartego dziedzińca i stałości wariantów. Obejrzane podglądy dnia/nocy używają syntetycznych obrysów oraz produkcyjnej geometrii/shadera; nie są zrzutami MapLibre na iPhonie ani pomiarem jego płynności.
+Zabudowę opisuje [Wygląd budynków](OTOCZENIE_MAPY.md#wygląd-budynków).
 
 Audyt kodu z 16 października 2026 r. Dotyczy standardowej mapy iOS; widok satelitarny ukrywa szczegółowe otoczenie. Zestawienie opisuje implementację, a nie kompletność danych w dowolnym miejscu świata.
 
-## Aktualizacja iOS 1.1.139 (141): modele zewnętrzne
+## Modele zewnętrzne
 
-Od 27 października drzewa i wyposażenie ulic mogą korzystać z gotowych siatek
-Kenney CC0. Katalog obejmuje 62 modele, w tym 46 budynków: domy, bloki,
-wieżowce i obiekty przemysłowe. Budynki są dopasowywane wyłącznie do zgodnych
-prostokątnych obrysów o znanym typie i wysokości. Widoczność zaczyna się od z15;
-niższe progi nawigacji, uproszczone siatki i wyższe limity pozwalają pokazać
-więcej otoczenia przy oddalonej kamerze. Pełne źródła,
-ograniczenia, budżety i podgląd opisuje [ENVIRONMENT_MODELS.md](ENVIRONMENT_MODELS.md).
-Poniższy audyt nadal opisuje renderery bazowe i geometrię zapasową; wskazane
+Drzewa i wyposażenie ulic mogą korzystać z 16 gotowych siatek Kenney CC0.
+Źródła, ograniczenia, budżety i podgląd opisuje [ENVIRONMENT_MODELS.md](ENVIRONMENT_MODELS.md).
+Poniższy audyt opisuje renderery bazowe i geometrię zapasową; wskazane
 w nim własne bryły nie są już jedyną prezentacją wymienionych obiektów.
 
 ## Wynik przeglądu i poprawki w iOS 1.1.130 (132)
@@ -41,7 +30,7 @@ Filtr gruntu jest zachowawczy: niezerowy numer warstwy nie dostarcza wysokości 
 
 | Element | Sposób rysowania | Źródło i granice dokładności |
 | --- | --- | --- |
-| Budynki | Natywne bryły z obrysów i wysokości, dachy w tej samej bryle i proceduralne okna | `MapLibreStyle.swift`, `MapBuildingFacadeLayer.swift`, `MapTilerEnvironmentStyle.swift`. Geometria dostawcy; okna i ich światło są dekoracją. |
+| Budynki | Natywne bryły z obrysów i wysokości oraz warstwa Metal z elewacjami i dachami | `MapLibreStyle.swift`, `MapBuildingMesh.swift`, `MapBuildingRoof.swift`, `MapBuildingFacadeLayer.swift`. Obrys i wysokość ścian z danych; okna, balkony i dachy bez `roof_shape` są umowne. |
 | Ławki | Deski siedziska i oparcia, rama, nogi i podłokietniki jako bryły w metrach | `MapStreetFurnitureGeometry.swift`, `MapStreetFurnitureRenderer.swift`. Rzeczywiste punkty `street_furniture`, umowny model i orientacja. |
 | Latarnie | Wielokątny słup, podstawa, wysięgnik i oprawa jako bryły | Te same pliki. Rzeczywisty punkt, umowny model o wysokości 5,91 m. |
 | Pojedyncze drzewa | Pień i dziesięć przestrzennych segmentów zaokrąglonej korony | Rzeczywiste punkty warstwy `tree`; umowna wysokość 6,3 m, szerokość korony około 4,1 m. Domyślna korona pozostaje neutralna; jawne `leaf_type=needleleaved` wybiera koronę iglastą. Wymiary z danych, jeśli są obecne i mieszczą się w bezpiecznym zakresie, skalują model; nie rozpoznajemy gatunku. |

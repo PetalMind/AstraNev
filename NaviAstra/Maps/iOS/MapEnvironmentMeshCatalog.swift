@@ -87,15 +87,19 @@ enum MapEnvironmentMeshCatalog {
         return SIMD3(color.0, color.1, color.2)
     }
 
+    /// FNV-1a: ten sam obiekt zachowuje wariant między uruchomieniami.
+    static func stableHash(_ text: String, salt: UInt64 = 0) -> UInt64 {
+        text.utf8.reduce(14_695_981_039_346_656_037 ^ salt) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }
+    }
+
     /// Stały odcień i wzrost pojedynczego drzewa z danych mapy, w zakresie 0–1.
     static func variation(key: String, salt: UInt64) -> Double {
-        let hash = key.utf8.reduce(UInt64(14_695_981_039_346_656_037) ^ salt) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }
-        return Double((hash >> 20) % 1_000) / 1_000
+        Double((stableHash(key, salt: salt) >> 20) % 1_000) / 1_000
     }
 
     static func furniture(kind: MapStreetFurnitureGeometry.Kind, key: String, conifer: Bool,
                           simplified: Bool = false) -> MapEnvironmentMesh? {
-        let seed = key.utf8.reduce(UInt64(14695981039346656037)) { ($0 ^ UInt64($1)) &* 1099511628211 }
+        let seed = stableHash(key)
         func variant(_ names: [String]) -> MapEnvironmentMesh? {
             mesh(names[Int(seed % UInt64(names.count))], simplified: simplified)
         }
@@ -118,9 +122,8 @@ struct MapEnvironmentModelInstance {
     /// Scale is the physical footprint width/depth and total height in meters.
     var pose: MapObjectPose
     var base = 0.0
-    var isTree = false
-    var isBuilding = false
-    /// Kolor dachu budynku albo korony drzewa.
-    var roofColor: SIMD3<Float>? = nil
+    /// Zieleń korony; `nil` oznacza wyposażenie ulicy w kolorach modelu.
+    var crown: SIMD3<Float>? = nil
+    var isTree: Bool { crown != nil }
 }
 #endif

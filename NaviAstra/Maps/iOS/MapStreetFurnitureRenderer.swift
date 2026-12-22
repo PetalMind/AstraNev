@@ -65,7 +65,6 @@ final class MapStreetFurnitureRenderer {
     private var signLayer: MapSignFaceLayer?
     private var lightLayer: MapStreetLampLightLayer?
     private var modelLayer: MapEnvironmentModelLayer?
-    private let buildingModels = MapExternalBuildingModels()
     private let forest = MapForestRenderer()
     private var dark = false
 
@@ -93,7 +92,6 @@ final class MapStreetFurnitureRenderer {
         pauseRefresh()
         modelLayer?.isVisible = false
         forest.hideShadows()
-        buildingModels.reset()
     }
 
     static func isSourceProbe(_ identifier: String) -> Bool {
@@ -119,7 +117,6 @@ final class MapStreetFurnitureRenderer {
         signLayer = nil
         projectionLayer = nil
         modelLayer = nil
-        buildingModels.reset()
         forest.reset()
     }
 
@@ -250,9 +247,8 @@ final class MapStreetFurnitureRenderer {
         refreshTask?.cancel(); refreshTask = nil
         let models = Self.usesModels(in: style, settings: settings)
         modelLayer?.updateVisibility(settings: settings, dark: dark)
-        if !models { buildingModels.reset(); modelLayer?.isVisible = false }
+        if !models { modelLayer?.isVisible = false }
         forest.apply(to: style, dark: dark, visible: models)
-        if !settings.overlays.buildings3D { buildingModels.reset() }
         style.layer(withIdentifier: Self.probeID)?.isVisible = models && settings.overlays.poi
         style.layer(withIdentifier: Self.treeProbeID)?.isVisible = models
         let palette = NSExpression(mglJSONObject: ["match", ["get", "_material"],
@@ -326,7 +322,7 @@ final class MapStreetFurnitureRenderer {
         if nativeTrees?.isVisible != showsNativeTrees { nativeTrees?.isVisible = showsNativeTrees }
         guard visible, map.zoomLevel >= Self.minimumZoom else { suspend(); return }
         // The custom layer may become ready after the style's first appearance
-        // pass. Synchronize its visibility flags before publishing masked models.
+        // pass. Synchronize its visibility flags before publishing models.
         modelLayer?.updateVisibility(settings: settings, dark: dark)
         modelLayer?.isVisible = true
         if outputSource !== output {
@@ -569,15 +565,14 @@ final class MapStreetFurnitureRenderer {
         var shapes: [MLNShape] = []
         var externalModels: [MapEnvironmentModelInstance] = []
         var externalKeys = Set<String>()
-        var triangleBudget = policy.totalTriangles
-        var furnitureBudget = triangleBudget - (settings.overlays.buildings3D ? policy.buildingReserve : 0)
+        var triangleBudget = policy.maximumTriangles
         if modelLayer?.isReady == true {
             // Preserve selection order: visible objects near the user/route have priority.
             for (candidate, detail) in selected {
                 let pose = candidate.pose ?? MapObjectPose(coordinate: candidate.coordinate)
                 guard let mesh = MapEnvironmentMeshCatalog.furniture(kind: candidate.kind, key: candidate.key,
                           conifer: pose.conifer, simplified: detail != .full || constrained),
-                      mesh.triangleCount <= furnitureBudget,
+                      mesh.triangleCount <= triangleBudget,
                       candidate.kind == .tree || settings.overlays.poi else { continue }
                 let bounds = MapStreetFurnitureGeometry.bounds(for: candidate.kind)
                 var meshPose = pose
@@ -602,17 +597,13 @@ final class MapStreetFurnitureRenderer {
                     meshPose.scale *= SIMD3(mesh.aspect.x * height, mesh.aspect.y * height, height)
                 }
                 externalModels.append(MapEnvironmentModelInstance(key: candidate.key, mesh: mesh,
-                    pose: meshPose, isTree: candidate.kind == .tree,
-                    roofColor: candidate.kind == .tree ? MapEnvironmentMeshCatalog.crownColor(
+                    pose: meshPose, crown: candidate.kind == .tree ? MapEnvironmentMeshCatalog.crownColor(
                         tone: MapEnvironmentMeshCatalog.variation(key: candidate.key, salt: 3),
                         conifer: pose.conifer) : nil))
-                externalKeys.insert(candidate.key); triangleBudget -= mesh.triangleCount; furnitureBudget -= mesh.triangleCount
+                externalKeys.insert(candidate.key); triangleBudget -= mesh.triangleCount
             }
-            buildingModels.refresh(on: map, settings: settings, availableTriangles: triangleBudget,
-                focus: focus, route: route, projection: projection)
-            externalModels += buildingModels.instances
             forest.refresh(on: map, policy: policy, focus: focus)
-        } else { buildingModels.reset() }
+        }
         let now = ProcessInfo.processInfo.systemUptime
         for (candidate, detail) in selected.sorted(by: { $0.0.key < $1.0.key }) {
             let pose = candidate.pose ?? MapObjectPose(coordinate: candidate.coordinate)
@@ -656,21 +647,8 @@ final class MapStreetFurnitureRenderer {
         let linear = MapLinearObjectGeometry.build(from: planet, on: map, settings: settings)
         let platforms = MapPlatformGeometry.build(from: planet, on: map, settings: settings)
         shapes += linear.shapes + platforms.shapes
-        let buildingLayers = Set(style.layers.compactMap { layer -> String? in
-            guard let building = layer as? MLNFillExtrusionStyleLayer,
-                  building.sourceLayerIdentifier == "building", building.isVisible else { return nil }
-            return building.identifier
-        })
-        let excluded = buildingModels.excludedIdentifiers
-        let buildings = map.visibleFeatures(in: map.bounds, styleLayerIdentifiers: buildingLayers).filter {
-            !excluded.contains($0.identifier.map { String(describing: $0) } ?? "")
-        }
-        #if DEBUG
-        if ProcessInfo.processInfo.environment["NAVIASTRA_MAP_AUDIT_CAMERA"] != nil, Date().timeIntervalSince(lastLog) >= 10 {
-            let ids = buildings.prefix(8).map { String(describing: $0.identifier) }.joined(separator: ",")
-            print("Maska modeli: budynki=\(buildings.count), wykluczone=\(excluded.count), identyfikatory=\(ids)")
-        }
-        #endif
+        let buildingLayers = MapTilerEnvironmentStyle.visibleBuildingBodies(in: style)
+        let buildings = buildingLayers.isEmpty ? [] : map.visibleFeatures(in: map.bounds, styleLayerIdentifiers: buildingLayers)
         let occluders = buildings + shapes.compactMap { shape -> MLNFeature? in
             guard let feature = shape as? MLNFeature, feature.attributes["_external"] as? Bool != true else { return nil }
             return feature
@@ -678,19 +656,10 @@ final class MapStreetFurnitureRenderer {
         let uploaded = modelLayer?.update(on: map, instances: externalModels, forest: forest.instances,
             forestRevision: forest.revision, occluders: occluders, dark: dark) == true
         forest.updateShadows(in: style, trees: externalModels.filter(\.isTree), visible: uploaded)
-        if uploaded { buildingModels.applyMasks() }
-        else {
-            buildingModels.reset()
+        if !uploaded {
             // Allocation/setup failure retains complete native bodies and symbols.
             for shape in shapes {
                 (shape as? MLNPolygonFeature)?.attributes["_external"] = false
-            }
-        }
-        if let facade = style.layer(withIdentifier: MapBuildingFacadeLayer.layerID) as? MapBuildingFacadeLayer {
-            let ids = buildingModels.excludedIdentifiers
-            if facade.externalModelIdentifiers != ids {
-                facade.externalModelIdentifiers = ids
-                facade.updateGeometry(on: map, layerIDs: buildingLayers, heightKey: "height", baseKey: "height_min")
             }
         }
         let key = linear.key + platforms.key + "\(uploaded):" + externalKeys.sorted().joined(separator: ";")
@@ -749,11 +718,11 @@ final class MapStreetFurnitureRenderer {
             let standard = selected.filter { $0.1 == .standard }.count
             let full = selected.filter { $0.1 == .full }.count
             let milliseconds = (ProcessInfo.processInfo.systemUptime - started) * 1_000
-            let report = "Modele mapy: z=\(map.zoomLevel), punkty=\(candidates.count), proste=\(simple), średnie=\(standard), pełne=\(full), za_małe=\(tooSmall), poza_widokiem=\(offscreen), poza_gruntem=\(unsupportedPlane), limit=\(budgetRejected), uproszczone_przez_budżet=\(budgetSimplified), koszt=\(spent), zewnętrzne=\(uploaded ? externalModels.count : 0), budynki_zewnętrzne=\(buildingModels.instances.count), trójkąty=\(externalModels.reduce(0) { $0 + $1.mesh.triangleCount }), las=\(forest.instances.count), światła=\(lightCoordinates.count), macierz=\(projection != nil), ms=\(milliseconds)"
+            let report = "Modele mapy: z=\(map.zoomLevel), punkty=\(candidates.count), proste=\(simple), średnie=\(standard), pełne=\(full), za_małe=\(tooSmall), poza_widokiem=\(offscreen), poza_gruntem=\(unsupportedPlane), limit=\(budgetRejected), uproszczone_przez_budżet=\(budgetSimplified), koszt=\(spent), zewnętrzne=\(uploaded ? externalModels.count : 0), trójkąty=\(externalModels.reduce(0) { $0 + $1.mesh.triangleCount }), las=\(forest.instances.count), światła=\(lightCoordinates.count), macierz=\(projection != nil), ms=\(milliseconds)"
             logger.debug("\(report, privacy: .public)")
             print(report)
             if ProcessInfo.processInfo.environment["NAVIASTRA_MAP_AUDIT_CAMERA"] != nil {
-                print("Widok modeli: środek=\(map.centerCoordinate.latitude),\(map.centerCoordinate.longitude), pochylenie=\(map.camera.pitch), tryb=\(settings.cameraMode), Metal=\(modelLayer?.isReady == true), oszczędzanie=\(ProcessInfo.processInfo.isLowPowerModeEnabled), temperatura=\(ProcessInfo.processInfo.thermalState.rawValue), budynki: \(buildingModels.diagnostics)")
+                print("Widok modeli: środek=\(map.centerCoordinate.latitude),\(map.centerCoordinate.longitude), pochylenie=\(map.camera.pitch), tryb=\(settings.cameraMode), Metal=\(modelLayer?.isReady == true), oszczędzanie=\(ProcessInfo.processInfo.isLowPowerModeEnabled), temperatura=\(ProcessInfo.processInfo.thermalState.rawValue)")
             }
         }
         #endif

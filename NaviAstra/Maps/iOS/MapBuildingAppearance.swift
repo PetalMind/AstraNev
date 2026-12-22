@@ -1,26 +1,34 @@
 #if os(iOS)
 import Foundation
 import MapLibre
+import simd
 
-/// Functional palettes shared by Buildings, Planet v4 and the base map.
-/// Neutral variants remain decorative when classification is unavailable.
+/// Jedna paleta zabudowy: ta sama barwa trafia do natywnej bryły, obrysu 2D
+/// i warstwy elewacji, więc budynek nie zmienia koloru przy dochodzeniu detalu.
 enum MapBuildingAppearance {
     static let cornerDistance = 0.25
-    static let dayFacades: [UInt32] = [0xE6E1D8, 0xEDEAE4, 0xDEE1E2, 0xD8DFE3, 0xE6DBD1, 0xDDDEDC]
-    static let nightFacades: [UInt32] = [0x2B313A, 0x2E343D, 0x28323C, 0x26333F, 0x302F36, 0x29323A]
-    static let dayRoofs: [UInt32] = [0xCFC8BC, 0xD6D3CB, 0xC3CACD, 0xBAC6CD, 0xCFBFB2, 0xC2C6C5]
-    static let nightRoofs: [UInt32] = [0x242931, 0x262C35, 0x212A34, 0x1F2B36, 0x29282F, 0x222A32]
+    /// Noc nie ma osobnej palety. Barwa dzienna ustępuje temu odcieniowi.
+    static let nightTint: UInt32 = 0x101722
+    static let nightRetention = 0.15
+    private static let suppliedWeight = 0.6
+    private static let variants = 4
 
-    static func variant(heightKey: String, count: Int) -> [Any] {
-        // Buildings has unique IDs at native z14/15, which are retained while
-        // overzooming. Parent IDs keep parts of one building in the same family.
-        // Geometry-based variation in the facade pass also covers sources without IDs.
-        let heightSeed: [Any] = ["*", ["coalesce", ["get", heightKey], 0], 13]
-        let identity: [Any] = ["to-number", ["coalesce", ["get", "group_id"], ["get", "osm_id"], ["id"], heightSeed], heightSeed]
-        return ["%", ["abs", ["floor", identity]], count]
+    // MARK: Natywny styl MapLibre
+
+    static func color(dark: Bool) -> NSExpression {
+        let supplied: [Any] = ["coalesce", ["get", "facade_color"], ["get", "colour"]]
+        let day = mix(functionalColor, ["to-color", supplied, functionalColor], suppliedWeight)
+        return NSExpression(mglJSONObject: dark ? mix(colorExpression(nightTint), day, nightRetention) : day)
     }
 
-    static func applySolidRendering(to layer: MLNFillExtrusionStyleLayer) {
+    static func outline(dark: Bool) -> NSExpression {
+        NSExpression(mglJSONObject: colorExpression(dark ? 0x46505B : 0xC4BCAF))
+    }
+
+    static func apply(to layer: MLNFillExtrusionStyleLayer, dark: Bool) {
+        layer.fillExtrusionColor = color(dark: dark)
+        layer.fillExtrusionHasVerticalGradient = NSExpression(forConstantValue: true)
+        layer.fillExtrusionRoundedCornerDistance = NSExpression(forConstantValue: cornerDistance)
         // Opacity below 1 switches Metal to a depth/stencil prepass that can
         // mask the front extrusion with geometry behind it (MapLibre #1589).
         // Keep the opaque path active even while other style properties fade.
@@ -29,87 +37,131 @@ enum MapBuildingAppearance {
         layer.fillExtrusionOpacity = NSExpression(forConstantValue: 1)
     }
 
-    static func color(dark: Bool, roof: Bool = false, heightKey: String) -> NSExpression {
-        let palette = roof ? (dark ? nightRoofs : dayRoofs) : (dark ? nightFacades : dayFacades)
-        var neutral: [Any] = ["match", variant(heightKey: heightKey, count: palette.count)]
-        for index in 0..<(palette.count - 1) { neutral += [index, rgb(palette[index])] }
-        neutral.append(rgb(palette[palette.count - 1]))
-        let functional = BuildingVisualResolver.color(dark: dark, roof: roof, fallback: neutral)
-        let variedFunctional: [Any] = ["interpolate", ["linear"],
-            ["*", 0.08, variant(heightKey: heightKey, count: palette.count)], 0, functional, 1, neutral]
-        // Buildings supplies real facade/roof colors. OpenMapTiles may supply `colour`.
-        // Invalid or absent values safely fall back to the functional palette.
-        let supplied: [Any] = roof
-            ? ["coalesce", ["get", "roof_color"], ["get", "facade_color"], ["get", "colour"]]
-            : ["coalesce", ["get", "facade_color"], ["get", "colour"]]
-        return NSExpression(mglJSONObject: ["interpolate", ["linear"], dark ? 0.20 : 0.65,
-            0, variedFunctional, 1, ["to-color", supplied, variedFunctional]])
+    static func apply(to layer: MLNFillStyleLayer, dark: Bool, navigating: Bool) {
+        layer.fillColor = color(dark: dark)
+        layer.fillOutlineColor = outline(dark: dark)
+        layer.fillOpacity = NSExpression(forConstantValue: navigating ? 0.50 : 0.88)
     }
 
-    static func outline(dark: Bool) -> NSExpression {
-        NSExpression(mglJSONObject: BuildingVisualResolver.color(dark: dark, roof: true,
-            fallback: rgb(dark ? 0x48515B : 0xBAB8B2)))
-    }
-
-    private static func rgb(_ value: UInt32) -> [Any] {
-        ["rgb", (value >> 16) & 0xFF, (value >> 8) & 0xFF, value & 0xFF]
-    }
-}
-/// Resolves only the footprint's own attributes. A tenant POI never reclassifies a building.
-enum BuildingVisualResolver {
-    static func facade(attributes: [String: Any]) -> BuildingFacadeStyle {
-        // Prefer specific tags to generic provider classes such as `building`.
-        let values = ["subclass", "building", "class", "building:use"].compactMap {
-            (attributes[$0] as? String)?.lowercased()
+    private static let functionalColor: [Any] = {
+        func colors(_ style: BuildingFacadeStyle) -> [Any] {
+            let palette = style.facadeColors
+            var result: [Any] = ["match", variantExpression]
+            for index in 0..<(variants - 1) { result += [index, colorExpression(palette[index])] as [Any] }
+            result.append(colorExpression(palette[variants - 1]))
+            return result
         }
-        for value in values {
-            switch value {
-            case "residential", "apartments", "house", "detached", "terrace", "dormitory": return .residential
-            case "office": return .office
-            case "hotel": return .hotel
-            case "retail", "commercial", "supermarket", "shop": return .retail
-            case "medical", "hospital", "education", "school", "university", "college",
-                 "kindergarten", "civic", "government", "public": return .civic
-            case "industrial", "factory", "warehouse", "manufacture", "garage", "garages",
-                 "shed", "barn", "farm_auxiliary", "greenhouse", "hangar": return .industrial
-            case "religious", "church", "cathedral", "chapel", "mosque", "synagogue", "temple",
-                 "monastery", "castle", "historic", "landmark", "stadium", "grandstand",
-                 "train_station", "transportation": return .landmark
-            default: continue
-            }
-        }
-        return .neutral
-    }
-
-    static func color(dark: Bool, roof: Bool, fallback: [Any]) -> [Any] {
-        let families: [([String], UInt32, UInt32, UInt32, UInt32)] = [
-            (["supermarket"], 0xD9BF9D, 0x51463D, 0xB89C7D, 0x423B35),
-            (["retail", "commercial", "kiosk"], 0xE1CEB6, 0x48423D, 0xBFAB91, 0x3C3733),
-            (["hotel"], 0xD8C7D6, 0x493E4B, 0xB5A0B5, 0x3D3340),
-            (["office"], 0xC6D2DD, 0x384754, 0xA2B4C5, 0x2E3C49),
-            (["medical", "hospital"], 0xE7CDCB, 0x523E43, 0xC99F9F, 0x443238),
-            (["education", "school", "university", "college", "kindergarten"], 0xDDD7B6, 0x494835, 0xBCB18B, 0x3C3B2D),
-            (["religious", "church", "cathedral", "chapel", "mosque", "synagogue", "temple", "monastery"], 0xD5C8DB, 0x463F52, 0xB3A0C0, 0x393344),
-            (["entertainment", "stadium", "sports_centre", "sports_hall", "grandstand"], 0xC2D8CF, 0x354D46, 0x9DBDAE, 0x2D403A),
-            (["industrial", "factory", "warehouse", "manufacture"], 0xC9CCCE, 0x3E4348, 0xA3ABB0, 0x32383D),
-            (["civic", "government", "public"], 0xCCD5DD, 0x3E4651, 0xAAB7C4, 0x333B45)
-        ]
         func match(_ key: String, fallback: [Any]) -> [Any] {
             var result: [Any] = ["match", ["get", key]]
-            for (values, day, night, dayRoof, nightRoof) in families {
-                let hex = roof ? (dark ? nightRoof : dayRoof) : (dark ? night : day)
-                result += [values, ["rgb", (hex >> 16) & 255, (hex >> 8) & 255, hex & 255]]
+            for style in BuildingFacadeStyle.allCases where !style.tags.isEmpty {
+                result += [style.tags, colors(style)] as [Any]
             }
             result.append(fallback)
             return result
         }
-        return match("subclass", fallback: match("class", fallback: fallback))
+        return BuildingFacadeStyle.tagKeys.reversed().reduce(colors(.neutral)) { match($1, fallback: $0) }
+    }()
+
+    // Buildings has unique IDs at native z14/15, which are retained while
+    // overzooming. Parent IDs keep parts of one building in the same shade.
+    private static let variantExpression: [Any] = {
+        let height: [Any] = ["*", ["coalesce", ["get", "height"], ["get", "render_height"], 0], 13]
+        let identity: [Any] = ["to-number", ["coalesce", ["get", "group_id"], ["get", "osm_id"], ["id"], height], height]
+        return ["%", ["abs", ["floor", identity]], variants]
+    }()
+
+    private static func mix(_ from: [Any], _ to: [Any], _ amount: Double) -> [Any] {
+        ["interpolate", ["linear"], amount, 0, from, 1, to]
+    }
+    private static func colorExpression(_ value: UInt32) -> [Any] {
+        ["rgb", (value >> 16) & 0xFF, (value >> 8) & 0xFF, value & 0xFF]
+    }
+
+    // MARK: Warstwa elewacji
+
+    /// Odpowiednik `variantExpression` dla obiektu odczytanego z mapy.
+    static func variant(attributes: [String: Any], identifier: Any?) -> Int {
+        let height = (number(attributes["height"] ?? attributes["render_height"]) ?? 0) * 13
+        let identity = number(attributes["group_id"] ?? attributes["osm_id"] ?? identifier) ?? height
+        return Int(abs(identity.rounded(.down)).truncatingRemainder(dividingBy: Double(variants)))
+    }
+
+    static func facade(_ style: BuildingFacadeStyle, attributes: [String: Any], variant: Int) -> SIMD3<Float> {
+        shade(style.facadeColors[variant], supplied: attributes["facade_color"] ?? attributes["colour"])
+    }
+
+    static func roof(_ material: BuildingRoofMaterial, attributes: [String: Any], variant: Int) -> SIMD3<Float> {
+        shade(material.colors[variant], supplied: attributes["roof_color"] ?? attributes["roof:colour"])
+    }
+
+    static func rgb(_ hex: UInt32) -> SIMD3<Float> {
+        SIMD3(Float((hex >> 16) & 255), Float((hex >> 8) & 255), Float(hex & 255)) / 255
+    }
+
+    static func number(_ value: Any?) -> Double? {
+        let number = (value as? NSNumber)?.doubleValue ?? (value as? String).flatMap(Double.init)
+        return number.flatMap { $0.isFinite ? $0 : nil }
+    }
+
+    private static func shade(_ hex: UInt32, supplied: Any?) -> SIMD3<Float> {
+        let base = rgb(hex)
+        guard let supplied = hexadecimal(supplied) else { return base }
+        return base + (supplied - base) * Float(suppliedWeight)
+    }
+
+    private static func hexadecimal(_ raw: Any?) -> SIMD3<Float>? {
+        guard let text = raw as? String, text.hasPrefix("#") else { return nil }
+        var value = String(text.dropFirst())
+        if value.count == 3 { value = value.map { "\($0)\($0)" }.joined() }
+        guard value.count == 6, let hex = UInt32(value, radix: 16) else { return nil }
+        return rgb(hex)
     }
 }
 
-/// Decorative facade profiles; these are not surveyed window or occupancy data.
-enum BuildingFacadeStyle: Int {
+/// Rodzaj zabudowy wynika wyłącznie z tagów obrysu; punkt najemcy go nie zmienia.
+/// Okna i podziały są dekoracją, a nie inwentaryzacją.
+enum BuildingFacadeStyle: Int, CaseIterable {
     case residential = 1, office, hotel, retail, civic, industrial, landmark, neutral
+
+    /// Dokładniejszy tag ma pierwszeństwo przed ogólną klasą dostawcy.
+    static let tagKeys = ["subclass", "class"]
+    private static let byTag = Dictionary(uniqueKeysWithValues: allCases.flatMap { style in style.tags.map { ($0, style) } })
+
+    static func resolve(attributes: [String: Any]) -> BuildingFacadeStyle {
+        tagKeys.lazy.compactMap { (attributes[$0] as? String).flatMap { byTag[$0] } }.first ?? .neutral
+    }
+
+    var tags: [String] {
+        switch self {
+        case .residential: return ["residential", "apartments", "house", "detached", "semidetached_house",
+            "bungalow", "terrace", "terraced_house", "dormitory"]
+        case .office: return ["office"]
+        case .hotel: return ["hotel"]
+        case .retail: return ["retail", "commercial", "supermarket", "shop", "kiosk"]
+        case .civic: return ["medical", "hospital", "education", "school", "university", "college", "kindergarten",
+            "civic", "government", "public"]
+        case .industrial: return ["industrial", "factory", "warehouse", "manufacture", "garage", "garages",
+            "shed", "barn", "farm_auxiliary", "greenhouse", "hangar"]
+        case .landmark: return ["religious", "church", "cathedral", "chapel", "mosque", "synagogue", "temple",
+            "monastery", "castle", "historic", "landmark", "entertainment", "stadium", "sports_centre",
+            "sports_hall", "grandstand", "train_station", "transportation"]
+        case .neutral: return []
+        }
+    }
+
+    /// Ciepłe tynki tworzą tło miasta; funkcja budynku zmienia tylko ich odcień.
+    var facadeColors: [UInt32] {
+        switch self {
+        case .residential: return [0xF0E6D6, 0xE9DAC5, 0xE6E3DB, 0xEED9C6]
+        case .neutral: return [0xEBE5DA, 0xE4DCCF, 0xE2E2DD, 0xE8DDD0]
+        case .office: return [0xD3DCE1, 0xDCE0E1, 0xCBD6DC, 0xD9DCDA]
+        case .hotel: return [0xEAD9CC, 0xE4D3C8, 0xEBDFCF, 0xDFD5CE]
+        case .retail: return [0xECDCC4, 0xE6D6C0, 0xE8E0D0, 0xE3D1BA]
+        case .civic: return [0xE7DEC9, 0xE3D8C6, 0xDFDED3, 0xE8D8C8]
+        case .industrial: return [0xD3D6D6, 0xDAD9D4, 0xCBD0D2, 0xD6D2CA]
+        case .landmark: return [0xE4D5BD, 0xDCCDB8, 0xE6DCCB, 0xDBC7B2]
+        }
+    }
 
     var hasWindows: Bool { self != .industrial && self != .landmark }
     var floorHeight: Double {
@@ -121,95 +173,45 @@ enum BuildingFacadeStyle: Int {
         }
     }
     var windowWidth: Float {
-        switch self { case .office: 1.7; case .retail: 2.1; case .hotel: 1.25; case .civic: 1.35; default: 1.15 }
+        switch self { case .office: 2.3; case .retail: 2.1; case .hotel: 1.25; case .civic: 1.5; default: 1.2 }
     }
     var windowHeight: Float {
-        switch self { case .office: 2.05; case .retail: 2.2; case .hotel: 1.7; default: 1.6 }
+        switch self { case .office: 2.3; case .retail: 2.2; case .hotel, .civic: 1.75; default: 1.55 }
     }
-    var gap: Float { self == .office ? 0.35 : (self == .hotel ? 0.65 : 0.85) }
+    var gap: Float {
+        switch self { case .office: 0.3; case .hotel: 0.95; default: 1.35 }
+    }
     var litProbability: Float {
         switch self {
         case .residential: return 0.28
-        case .office: return 0.18
         case .hotel: return 0.45
         case .retail: return 0.22
         case .civic: return 0.12
-        case .neutral: return 0.18
+        case .office, .neutral: return 0.18
         case .industrial, .landmark: return 0
         }
     }
 }
 
-/// Decorative finishes only. Their color follows supplied tags when available;
-/// the variants never assert a surveyed material, window count or building use.
-enum BuildingSurfaceFinish {
-    static func seed(attributes: [String: Any], identifier: Any?, footprint: [String]) -> UInt64 {
-        let supplied = ["group_id", "osm_id", "osm_way_id"].compactMap { attributes[$0] }
-            .map(String.init(describing:)).first
-        let identity = supplied ?? identifier.map(String.init(describing:))
-            ?? Array(Set(footprint)).sorted().joined(separator: ";")
-        var hash: UInt64 = 14695981039346656037
-        for byte in identity.utf8 { hash = (hash ^ UInt64(byte)) &* 1099511628211 }
-        return hash
-    }
+/// Numer przypadku trafia do shadera jako rodzaj powierzchni.
+enum BuildingRoofMaterial: Int {
+    case membrane = 0, tiles, metal, trim, wall
 
-    static func facade(_ style: BuildingFacadeStyle, attributes: [String: Any], seed: UInt64) -> SIMD3<Float> {
-        if let supplied = hexadecimal(attributes["facade_color"] ?? attributes["building:colour"] ?? attributes["colour"]) { return supplied }
-        let colors: [UInt32]
-        switch style {
-        case .office: colors = [0xB6C9D3, 0xCED7DC, 0xBAC6CA, 0xD6DEDE]
-        case .hotel: colors = [0xD9CABB, 0xD7C9CE, 0xE1D7C6, 0xC2CBD0]
-        case .retail: colors = [0xD8CAB5, 0xE1D9CB, 0xC6CED0, 0xD5C4AE]
-        case .civic: colors = [0xE0DCD0, 0xCED6D8, 0xD9D4C5, 0xC5CDD2]
-        case .industrial: colors = [0xAEB9BF, 0xC2C9CB, 0xB2BEC3, 0xC4BFB6]
-        case .landmark: colors = [0xD0C7B8, 0xDBD2C3, 0xC5CBCA, 0xD6C8B8]
-        case .residential, .neutral: colors = [0xE7DFD1, 0xD1D9D7, 0xD6C4B2, 0xC5D1D8, 0xDCCBC0, 0xD4D4CE]
-        }
-        return rgb(colors[Int(seed % UInt64(colors.count))])
-    }
-
-    static func roof(_ style: BuildingFacadeStyle, attributes: [String: Any], seed: UInt64) -> SIMD3<Float> {
-        if let supplied = hexadecimal(attributes["roof_color"] ?? attributes["roof:colour"]) { return supplied }
-        let colors: [UInt32] = style == .industrial || style == .office
-            ? [0x738590, 0x8C969B, 0x74827F, 0x9B9D96]
-            : [0x958B7F, 0xA28475, 0x7B8B94, 0x989A91, 0x8D817C, 0x879292]
-        return rgb(colors[Int((seed >> 5) % UInt64(colors.count))])
-    }
-
-    static func roofPattern(attributes: [String: Any]) -> Float {
+    static func resolve(attributes: [String: Any], pitched: Bool) -> BuildingRoofMaterial {
         let material = (attributes["roof:material"] ?? attributes["roof_material"]) as? String
         switch material?.lowercased() {
-        case "metal", "zinc", "copper", "aluminium", "steel", "sheet_metal": return 1
-        case "roof_tiles", "tiles", "slate", "shingle", "shingles": return 2
-        case "concrete", "gravel", "asphalt", "bitumen": return 3
-        default: return 0
+        case "metal", "zinc", "copper", "aluminium", "steel", "sheet_metal": return .metal
+        case "roof_tiles", "tiles", "slate", "shingle", "shingles": return .tiles
+        default: return pitched ? .tiles : .membrane
         }
     }
 
-    static func roofShape(attributes: [String: Any]) -> Float {
-        let shape = (attributes["roof_shape"] ?? attributes["roof:shape"]) as? String
-        switch shape?.lowercased() {
-        case "gabled", "gambrel", "half_hipped", "saltbox": return 1
-        case "hipped", "mansard": return 2
-        case "pyramidal": return 3
-        case "dome", "onion", "round", "spherical": return 4
-        case "skillion": return 5
-        case "sawtooth": return 6
-        default: return 0
+    var colors: [UInt32] {
+        switch self {
+        case .tiles: return [0xB26A50, 0x8E5A49, 0x6F7479, 0xA5745C]
+        case .metal: return [0x7F8B91, 0x8C9496, 0x74848A, 0x969A98]
+        case .membrane, .trim, .wall: return [0xBDB8AF, 0xB3B2AD, 0xC4BDB1, 0xACB0B0]
         }
-    }
-
-    private static func rgb(_ hex: UInt32) -> SIMD3<Float> {
-        SIMD3(Float((hex >> 16) & 255), Float((hex >> 8) & 255), Float(hex & 255)) / 255
-    }
-    private static func hexadecimal(_ raw: Any?) -> SIMD3<Float>? {
-        guard let raw = raw as? String else { return nil }
-        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard value.hasPrefix("#") else { return nil }
-        value.removeFirst()
-        if value.count == 3 { value = value.map { "\($0)\($0)" }.joined() }
-        guard value.count == 6, let hex = UInt32(value, radix: 16) else { return nil }
-        return rgb(hex)
     }
 }
 #endif

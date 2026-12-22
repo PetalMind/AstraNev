@@ -1,5 +1,5 @@
 // swift scripts/environment-models/import-kenney.swift <unpacked packs root> <output folder>
-// Packs: nature/, suburban/, commercial/, roads/, holiday/, industrial/, building-kit/, graveyard/.
+// Packs: nature/, roads/, holiday/, building-kit/, graveyard/.
 import Foundation
 import CoreGraphics
 import ImageIO
@@ -14,31 +14,11 @@ var selection: [(String, String, String)] = [
     ("nature", "tree_detailed", "tree-branched"),
     ("nature", "tree_oak", "tree-broad"),
     ("nature", "tree_pineTallA_detailed", "tree-conifer"),
-    ("suburban", "building-type-a", "house-a"),
-    ("suburban", "building-type-b", "house-b"),
-    ("suburban", "building-type-c", "house-c"),
-    ("commercial", "building-a", "commercial-a"),
-    ("commercial", "building-b", "commercial-b"),
     ("roads", "light-curved", "street-lamp"),
     ("roads", "traffic-light", "traffic-signal"),
     ("holiday", "bench", "bench")
 ]
-for name in ["d", "e", "f", "g", "h", "i", "k", "m", "n", "p", "r", "s", "u"] {
-    selection.append(("suburban", "building-type-" + name, "house-" + name))
-}
-for name in ["c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n"] {
-    selection.append(("commercial", "building-" + name, "block-" + name))
-}
-for name in ["a", "b", "c", "d", "e"] {
-    selection.append(("commercial", "building-skyscraper-" + name, "tower-" + name))
-}
-for name in ["a", "g", "h", "i", "j", "k", "m", "p", "q", "s", "t"] {
-    selection.append(("industrial", "building-" + name, "industrial-" + name))
-}
-for name in ["small", "tall", "fat", "thin", "plateau"] {
-    selection.append(("nature", "tree_" + name, "tree-" + name))
-}
-for name in ["pineDefaultA", "pineRoundA"] {
+for name in ["small", "tall", "fat", "thin", "plateau", "pineDefaultA", "pineRoundA"] {
     selection.append(("nature", "tree_" + name, "tree-" + name))
 }
 selection.append(("building-kit", "column-thin", "bollard-column"))

@@ -137,7 +137,7 @@ final class MapForestRenderer {
         return MapEnvironmentModelInstance(key: tree.key, mesh: mesh,
             pose: MapObjectPose(coordinate: .init(latitude: tree.point.latitude, longitude: tree.point.longitude),
                                 bearing: (tree.turn * 360).rounded(), scale: SIMD3(width, width, height)),
-            isTree: true, roofColor: MapEnvironmentMeshCatalog.crownColor(tone: tree.tone, conifer: tree.conifer))
+            crown: MapEnvironmentMeshCatalog.crownColor(tone: tree.tone, conifer: tree.conifer))
     }
 
     // MARK: - Dane kafli

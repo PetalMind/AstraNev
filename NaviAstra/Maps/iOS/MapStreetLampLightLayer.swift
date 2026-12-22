@@ -86,15 +86,10 @@ final class MapStreetLampLightLayer: MLNCustomStyleLayer {
         guard elapsed >= (constrained ? 1.5 : 0.8), key != geometryKey || elapsed >= 2 else { return }
         geometryKey = key
         lastGeometryUpdate = .now
-        let buildingIDs = Set(style.layers.compactMap { layer -> String? in
-            guard let body = layer as? MLNFillExtrusionStyleLayer, body.isVisible,
-                  MapTilerEnvironmentStyle.isBuildingLayer(body),
-                  !body.identifier.hasPrefix("naviastra-building-roof-color-") else { return nil }
-            return body.identifier
-        })
+        let buildingIDs = MapTilerEnvironmentStyle.visibleBuildingBodies(in: style)
         // The common generator handles concave outlines and courtyard holes.
         let buildings = buildingIDs.isEmpty ? [] : map.visibleFeatures(in: map.bounds, styleLayerIdentifiers: buildingIDs)
-        var updated = BuildingMeshGenerator.make(features: buildings, map: map, heightKey: "height", baseKey: "height_min")
+        var updated = BuildingMeshGenerator.make(features: buildings, map: map)
         if !treeFeatures.isEmpty {
             // Reuse the generated crown/trunk parts rather than an opaque
             // bounding cylinder that would hide light in the gaps below a crown.
@@ -103,7 +98,7 @@ final class MapStreetLampLightLayer: MLNCustomStyleLayer {
                 simd_length_squared(BuildingMeshGenerator.mercator($0.coordinate) - origin)
                     < simd_length_squared(BuildingMeshGenerator.mercator($1.coordinate) - origin)
             }.prefix(240)
-            let trees = BuildingMeshGenerator.make(features: Array(nearest), map: map, heightKey: "_top", baseKey: "_base")
+            let trees = BuildingMeshGenerator.make(features: Array(nearest), map: map)
             updated.walls.append(contentsOf: trees.walls)
             updated.roofs.append(contentsOf: trees.roofs)
             var hash = Hasher()
@@ -117,7 +112,7 @@ final class MapStreetLampLightLayer: MLNCustomStyleLayer {
                 < simd_length_squared(BuildingMeshGenerator.mercator($1.coordinate) - updated.origin)
         }.prefix(constrained ? 80 : 200)
         if !nearestFurniture.isEmpty {
-            let bodies = BuildingMeshGenerator.make(features: Array(nearestFurniture), map: map, heightKey: "_top", baseKey: "_base")
+            let bodies = BuildingMeshGenerator.make(features: Array(nearestFurniture), map: map)
             updated.walls += bodies.walls
             updated.roofs += bodies.roofs
             var hash = Hasher(); hash.combine(updated.signature); hash.combine(bodies.signature)

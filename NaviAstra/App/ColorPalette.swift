@@ -36,8 +36,6 @@ nonisolated enum NaviAstraColorPalette {
 
     static let mapBackgroundDay: UInt32 = 0xF3F2EF
     static let mapBackgroundNight: UInt32 = 0x171C24
-    static let mapBuildingDay: UInt32 = 0xE4E2DE
-    static let mapBuildingNight: UInt32 = 0x272F39
     static let mapParkDay: UInt32 = 0xCFE6C3
     static let mapParkNight: UInt32 = 0x253D32
     static let mapWoodDay: UInt32 = 0xBFDCB4

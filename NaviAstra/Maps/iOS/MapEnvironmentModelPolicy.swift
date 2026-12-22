@@ -13,12 +13,8 @@ struct MapEnvironmentModelPolicy {
     var retainedSpan: Double { navigating ? 1.3 : 2.0 }
     var standardSpan: Double { navigating ? 5 : 7 }
     var fullSpan: Double { navigating ? 14 : 16 }
-    var buildingSpan: Double { navigating ? 7 : 11 }
-    var detailedBuildingSpan: Double { constrained ? .infinity : (navigating ? 58 : 44) }
-    var maximumBuildings: Int { constrained ? 20 : (navigating ? 72 : 64) }
-    var buildingTriangles: Int { constrained ? 18_000 : (navigating ? 90_000 : 110_000) }
-    var totalTriangles: Int { constrained ? 30_000 : (navigating ? 130_000 : 160_000) }
-    var buildingReserve: Int { constrained ? 10_000 : 35_000 }
+    /// Dotyczy drzew z danych i wyposażenia ulic.
+    var maximumTriangles: Int { constrained ? 20_000 : (navigating ? 95_000 : 125_000) }
     /// Posadzone drzewa mają osobny budżet: średnio około 90 trójkątów na drzewo.
     var maximumForestTrees: Int { constrained ? 120 : (navigating ? 600 : 800) }
     var forestRadius: Double { constrained ? 180 : (navigating ? 300 : 420) }

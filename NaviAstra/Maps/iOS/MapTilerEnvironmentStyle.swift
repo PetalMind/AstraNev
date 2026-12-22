@@ -324,9 +324,7 @@ enum MapTilerEnvironmentStyle {
                     let start = Double(fill.minimumZoomLevel)
                     fill.fillOpacity = fade(start, start + 0.5, maximum: id.hasSuffix("space-fill") ? 0.65 * quiet : 0.92)
                 } else if id == prefix + "building-footprint" || id == fallbackFootprintID {
-                    fill.fillColor = MapBuildingAppearance.color(dark: dark, heightKey: "height")
-                    fill.fillOutlineColor = MapBuildingAppearance.outline(dark: dark)
-                    fill.fillOpacity = NSExpression(forConstantValue: settings.context.isNavigating ? 0.50 : 0.88)
+                    MapBuildingAppearance.apply(to: fill, dark: dark, navigating: navigating)
                 } else if id == prefix + "pedestrian-pattern" {
                     fill.fillPattern = NSExpression(forConstantValue: MapEnvironmentStyle.prefix + "paving-" + (dark ? "night" : "day"))
                     fill.fillOpacity = fade(17, 18, maximum: driving ? 0.04 : 0.08)
@@ -336,8 +334,7 @@ enum MapTilerEnvironmentStyle {
                 }
             } else if let extrusion = layer as? MLNFillExtrusionStyleLayer {
                 extrusion.isVisible = settings.overlays.buildings3D && settings.cameraMode == .threeD
-                extrusion.fillExtrusionColor = MapBuildingAppearance.color(dark: dark, heightKey: "height")
-                MapBuildingAppearance.applySolidRendering(to: extrusion)
+                MapBuildingAppearance.apply(to: extrusion, dark: dark)
             } else if let line = layer as? MLNLineStyleLayer {
                 if line.sourceLayerIdentifier == "railway" {
                     applyRailway(line, settings: settings, dark: dark)
@@ -409,9 +406,13 @@ enum MapTilerEnvironmentStyle {
         }
     }
 
-    static func isBuildingLayer(_ layer: MLNVectorStyleLayer) -> Bool {
-        layer.sourceLayerIdentifier == "building" || layer.identifier == fallbackBuildingID
-            || layer.identifier == fallbackFootprintID
+    /// Bryły 3D wszystkich źródeł zabudowy, także zastępczego.
+    static func visibleBuildingBodies(in style: MLNStyle) -> Set<String> {
+        Set(style.layers.compactMap { layer in
+            guard let body = layer as? MLNFillExtrusionStyleLayer, body.isVisible,
+                  body.sourceLayerIdentifier == "building" || body.identifier == fallbackBuildingID else { return nil }
+            return body.identifier
+        })
     }
 
     private static func installBuildings(in style: MLNStyle, source: MLNSource, anchor: MLNStyleLayer?, fallback: Bool = false) {
@@ -427,8 +428,6 @@ enum MapTilerEnvironmentStyle {
         building.predicate = NSPredicate(format: "(underground == nil OR underground != true) AND height > 0 AND (height_min == nil OR height_min < height)")
         building.fillExtrusionHeight = NSExpression(mglJSONObject: ["coalesce", ["get", "height"], 0])
         building.fillExtrusionBase = NSExpression(mglJSONObject: ["coalesce", ["get", "height_min"], 0])
-        building.fillExtrusionHasVerticalGradient = NSExpression(forConstantValue: true)
-        building.fillExtrusionRoundedCornerDistance = NSExpression(forConstantValue: MapBuildingAppearance.cornerDistance)
         style.insertLayer(building, above: footprint)
         guard !fallback else { return }
         let entrances = MLNCircleStyleLayer(identifier: prefix + "building-entrances", source: source)

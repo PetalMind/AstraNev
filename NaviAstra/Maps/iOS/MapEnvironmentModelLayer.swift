@@ -4,6 +4,7 @@ import MetalKit
 import OSLog
 import simd
 
+/// Drzewa i wyposażenie ulic. Budynki służą tu wyłącznie jako maska głębokości.
 /// Indexed source models are expanded once, then instanced in the map's camera.
 /// A depth-only pass of observed buildings preserves occlusion across native and
 /// custom geometry. Labels and the route retain their existing overlay pass.
@@ -13,7 +14,7 @@ final class MapEnvironmentModelLayer: MLNCustomStyleLayer {
         var origin: SIMD4<Float>
         var scale: SIMD4<Float>
         var rotation: SIMD4<Float>
-        var roof: SIMD4<Float>
+        var crown: SIMD4<Float>
     }
     private struct Batch {
         let id: String
@@ -42,7 +43,7 @@ final class MapEnvironmentModelLayer: MLNCustomStyleLayer {
 
     func updateVisibility(settings: MapSettings, dark: Bool) {
         lock.lock()
-        let next = SIMD4<Float>(dark ? 1 : 0, settings.overlays.poi ? 1 : 0, settings.overlays.buildings3D ? 1 : 0, 0)
+        let next = SIMD4<Float>(dark ? 1 : 0, settings.overlays.poi ? 1 : 0, 0, 0)
         let changed = lighting != next
         lighting = next
         lock.unlock()
@@ -54,9 +55,9 @@ final class MapEnvironmentModelLayer: MLNCustomStyleLayer {
                            occluders: [MLNFeature], dark: Bool) -> Bool {
         guard let device, isReady else { return false }
         guard !instances.isEmpty || !forest.isEmpty else { clear(); return true }
-        let geometry = BuildingMeshGenerator.make(features: occluders, map: map, heightKey: "_top", baseKey: "_base")
+        let geometry = BuildingMeshGenerator.make(features: occluders, map: map)
         let next = "\(geometry.origin):\(geometry.signature):\(dark):\(forestRevision):\(forest.count):" + instances.map {
-            "\($0.key):\($0.mesh.id):\($0.pose.key):\($0.base):\(String(describing: $0.roofColor))"
+            "\($0.key):\($0.mesh.id):\($0.pose.key):\($0.base):\(String(describing: $0.crown))"
         }.joined(separator: "|")
         guard key != next else { return true }
         var groups: [String: [(MapEnvironmentMesh, Instance)]] = [:]
@@ -66,11 +67,10 @@ final class MapEnvironmentModelLayer: MLNCustomStyleLayer {
             let origin = delta * geometry.metersPerWorld
             let angle = model.pose.bearing * .pi / 180
             let scale = model.pose.scale
-            let roof = model.roofColor ?? SIMD3<Float>(0.43, 0.39, 0.35)
             let instance = Instance(origin: SIMD4(Float(origin.x), Float(origin.y), Float(model.base), 1),
                 scale: SIMD4(Float(scale.x), Float(scale.y), Float(scale.z), 0),
-                rotation: SIMD4(Float(cos(angle)), Float(sin(angle)), model.isTree ? 1 : 0, model.isBuilding ? 1 : 0),
-                roof: SIMD4(roof, 1))
+                rotation: SIMD4(Float(cos(angle)), Float(sin(angle)), model.crown == nil ? 0 : 1, 0),
+                crown: SIMD4(model.crown ?? .zero, 1))
             groups[model.mesh.id, default: []].append((model.mesh, instance))
         }
         func buffer<T>(_ values: [T]) -> MTLBuffer? {
@@ -183,7 +183,7 @@ final class MapEnvironmentModelLayer: MLNCustomStyleLayer {
         if now - lastDrawLog >= 10 {
             lastDrawLog = now
             let counts = batches.map { "\($0.id)=\($0.instanceCount)" }.joined(separator: ", ")
-            print("Zewnętrzne modele Metal — rysowanie: \(counts); widoczność POI=\(lighting.y), budynki=\(lighting.z)")
+            print("Zewnętrzne modele Metal — rysowanie: \(counts); widoczność POI=\(lighting.y)")
         }
         #endif
     }
@@ -198,8 +198,8 @@ final class MapEnvironmentModelLayer: MLNCustomStyleLayer {
     #include <metal_stdlib>
     using namespace metal;
     struct ModelVertex { float4 position; float4 normal; float4 color; };
-    struct ModelInstance { float4 origin; float4 scale; float4 rotation; float4 roof; };
-    struct ModelOut { float4 position [[position]]; float3 normal; float3 color; float height; float tree [[flat]]; float building [[flat]]; float3 roof [[flat]]; };
+    struct ModelInstance { float4 origin; float4 scale; float4 rotation; float4 crown; };
+    struct ModelOut { float4 position [[position]]; float3 normal; float3 color; float height; float tree [[flat]]; float3 crown [[flat]]; };
     float4 environmentClip(float4 p) { p.z = (p.z + p.w) * 0.5; return p; }
     vertex ModelOut environmentVertex(uint v [[vertex_id]], uint i [[instance_id]],
         const device ModelVertex *vertices [[buffer(0)]], constant float4x4 &matrix [[buffer(1)]],
@@ -211,13 +211,13 @@ final class MapEnvironmentModelLayer: MLNCustomStyleLayer {
         float3 n = point.normal.xyz / max(instance.scale.xyz, float3(0.001));
         ModelOut out; out.position = environmentClip(matrix * float4(world, 1));
         out.normal = normalize(float3(c*n.x + s*n.y, s*n.x - c*n.y, n.z));
-        out.color = point.color.rgb; out.height = point.position.z; out.tree = instance.rotation.z; out.building = instance.rotation.w;
-        out.roof = instance.roof.rgb;
+        out.color = point.color.rgb; out.height = point.position.z; out.tree = instance.rotation.z;
+        out.crown = instance.crown.rgb;
         return out;
     }
     fragment float4 environmentFragment(ModelOut in [[stage_in]], constant float4 &lighting [[buffer(0)]]) {
-        if (in.tree < 0.5 && ((in.building > 0.5 && lighting.z < 0.5) || (in.building < 0.5 && lighting.y < 0.5))) discard_fragment();
-        float diffuse = max(0.0, dot(normalize(in.normal), normalize(float3(-0.4, -0.55, 0.8))));
+        if (in.tree < 0.5 && lighting.y < 0.5) discard_fragment();
+        float diffuse = max(0.0, dot(normalize(in.normal), normalize(float3(-0.62, 0.62, 0.74))));
         float ambient = mix(0.66, 0.34, lighting.x);
         float shade = ambient + diffuse * mix(0.34, 0.16, lighting.x);
         float3 color = in.color;
@@ -225,17 +225,14 @@ final class MapEnvironmentModelLayer: MLNCustomStyleLayer {
         // and branches remain source geometry.
         if (in.tree > 0.5) {
             float green = step(color.r * 1.2, color.g);
-            float3 crown = in.roof * mix(float3(1.0), float3(0.80, 0.90, 1.05), lighting.x);
+            float3 crown = in.crown * mix(float3(1.0), float3(0.80, 0.90, 1.05), lighting.x);
             color = mix(float3(0.47, 0.37, 0.28), crown, green);
             shade = mix(0.80, 0.34, lighting.x) + diffuse * mix(0.30, 0.16, lighting.x);
             shade *= 0.72 + 0.36 * smoothstep(0.1, 0.95, in.height);
         }
-        if (in.building > 0.5 && color.g > color.r * 1.35 && color.g > color.b * 1.05 && in.height > 0.28) {
-            color = in.roof;
-        }
         return float4(color * shade, 1);
     }
-    struct Wall { float4 origin; float4 edge; float4 layout; float4 light; float4 spill; };
+    struct Wall { float4 origin; float4 edge; float4 layout; float4 light; float4 normal; };
     constant float2 corners[6] = {float2(0,0), float2(1,0), float2(1,1), float2(0,0), float2(1,1), float2(0,1)};
     vertex float4 environmentWall(uint v [[vertex_id]], uint i [[instance_id]],
         const device Wall *walls [[buffer(0)]], constant float4x4 &matrix [[buffer(1)]]) {

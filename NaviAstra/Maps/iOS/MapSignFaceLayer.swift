@@ -48,7 +48,7 @@ final class MapSignFaceLayer: MLNCustomStyleLayer {
         let next = faces.map { $0.key + $0.pose.key + String(describing: $0.symbol) + String($0.verticalOffset) }.joined(separator: "|")
         guard key != next else { return }
         key = next
-        var geometry = BuildingMeshGenerator.make(features: [], map: map, heightKey: "_top", baseKey: "_base")
+        var geometry = BuildingMeshGenerator.make(features: [], map: map)
         geometry.walls = []; geometry.roofs = []
         let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = false
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1024, height: 1024), format: format)

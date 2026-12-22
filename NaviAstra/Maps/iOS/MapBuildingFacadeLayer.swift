@@ -5,260 +5,11 @@ import MetalKit
 import OSLog
 import simd
 
-struct BuildingWallInstance {
-    var origin: SIMD4<Float> // local x/y in meters, base, top
-    var edge: SIMD4<Float> // local dx/dy, wall length, floor spacing
-    var layout: SIMD4<Float> // window width/height, columns, floors
-    var light: SIMD4<Float> // seed, probability, detail, signed facade profile (positive permits windows)
-    var spill: SIMD4<Float> // outward normal, ground width, ground-level facade
-}
-
-struct BuildingRoofFinish {
-    var color: SIMD4<Float> // day color, material + 4 * roof shape (only from supplied tags)
-    var detail: SIMD4<Float> // local building center, detail, stable decorative variant
-    var geometry: SIMD4<Float> // footprint-derived major axis and half extents; never a guessed roof height
-}
-
-struct BuildingFacadeMesh {
-    var origin = SIMD2<Double>(repeating: 0) // normalized Mercator, retained in double precision
-    var metersPerWorld = 1.0
-    var walls: [BuildingWallInstance] = []
-    var wallFinishes: [SIMD4<Float>] = []
-    var roofs: [SIMD4<Float>] = []
-    var roofFinishes: [BuildingRoofFinish] = []
-    var signature = 0
-}
-
-/// One instance per wall. Window cells and soft halos are evaluated on the GPU,
-/// so a tall building does not allocate a separate mesh for every window.
-enum BuildingMeshGenerator {
-    static let circumference = 40_075_016.68557849
-
-    static func mercator(_ coordinate: CLLocationCoordinate2D) -> SIMD2<Double> {
-        let latitude = min(85.05112878, max(-85.05112878, coordinate.latitude)) * .pi / 180
-        return SIMD2((coordinate.longitude + 180) / 360,
-                     (1 - log(tan(.pi / 4 + latitude / 2)) / .pi) / 2)
-    }
-
-    @MainActor private static var cache: [Int: BuildingFacadeMesh] = [:]
-
-    @MainActor static func make(features: [MLNFeature], map: MLNMapView, heightKey: String, baseKey: String) -> BuildingFacadeMesh {
-        var mesh = BuildingFacadeMesh()
-        let center = mercator(map.centerCoordinate)
-        mesh.origin = SIMD2((floor(center.x * 32_768) + 0.5) / 32_768,
-                            (floor(center.y * 32_768) + 0.5) / 32_768)
-        let latitude = atan(sinh(.pi * (1 - 2 * mesh.origin.y)))
-        mesh.metersPerWorld = circumference * cos(latitude)
-        var input = Hasher()
-        input.combine(MapDetailPolicy.viewportKey(on: map))
-        input.combine(heightKey); input.combine(baseKey)
-        input.combine(MapDetailPolicy.constrained)
-        // Stable geometry keys also let the lamp mask reuse the facade mask.
-        let identities = features.map { feature -> Int in
-            var hash = Hasher()
-            hash.combine(feature.identifier.map { String(describing: $0) } ?? "")
-            for key in [heightKey, baseKey, "height", "render_height", "class", "subclass", "levels", "building:levels", "building:min_level",
-                        "building", "building:use", "group_id", "osm_id", "facade_color", "roof_color", "colour", "building:colour", "roof:colour", "roof:material", "roof_material", "roof_shape", "roof:shape"] {
-                hash.combine(String(describing: feature.attributes[key] ?? ""))
-            }
-            let parts: [MLNPolygon]
-            if let polygon = feature as? MLNPolygon { parts = [polygon] }
-            else if let multi = feature as? MLNMultiPolygon { parts = multi.polygons }
-            else { parts = [] }
-            for polygon in parts {
-                for ring in [polygon] + (polygon.interiorPolygons ?? []) {
-                    for index in 0..<Int(ring.pointCount) {
-                        hash.combine(ring.coordinates[index].latitude)
-                        hash.combine(ring.coordinates[index].longitude)
-                    }
-                }
-            }
-            return hash.finalize()
-        }.sorted()
-        for identity in identities { input.combine(identity) }
-        let inputKey = input.finalize()
-        if let retained = cache[inputKey] { return retained }
-        var seen = Set<String>()
-        var signature = Hasher()
-        signature.combine(mesh.origin.x)
-        signature.combine(mesh.origin.y)
-        let sorted = features.sorted { a, b in
-            simd_length_squared(mercator(a.coordinate) - center)
-                < simd_length_squared(mercator(b.coordinate) - center)
-        }
-        var detailedBuildings = 0
-        let detailBudget = MapDetailPolicy.constrained ? 48 : 90
-        for feature in sorted.prefix(240) {
-            let attributes = feature.attributes
-            func number(_ key: String) -> Double? {
-                let value = (attributes[key] as? NSNumber)?.doubleValue
-                    ?? (attributes[key] as? String).flatMap(Double.init)
-                return value.flatMap { $0.isFinite ? $0 : nil }
-            }
-            // Match the native extrusion exactly; never fabricate missing geometry.
-            guard let height = number(heightKey) ?? number("height") ?? number("render_height"),
-                  height > 0, height <= 1_000 else { continue }
-            let base = max(0, number(baseKey) ?? number("height_min") ?? number("render_min_height") ?? 0)
-            guard base < height else { continue }
-            let polygons: [MLNPolygon]
-            if let polygon = feature as? MLNPolygon { polygons = [polygon] }
-            else if let multi = feature as? MLNMultiPolygon { polygons = multi.polygons }
-            else { continue }
-            let facade = BuildingVisualResolver.facade(attributes: attributes)
-            let levels = (number("building:levels") ?? number("levels")).flatMap {
-                $0 > 0 && $0 <= 200 ? $0 : nil
-            }
-            let minimumLevel = max(0, min(200, number("building:min_level") ?? 0))
-            let count = levels.map { Int(max(1, min(100, ($0 - minimumLevel).rounded(.down)))) }
-                ?? max(1, min(100, Int(((height - base) / facade.floorHeight).rounded(.down))))
-            let floorHeight = (height - base) / Double(count)
-            var decorated = false
-            for polygon in polygons.prefix(8) {
-                let shapes = [polygon] + (polygon.interiorPolygons ?? [])
-                guard shapes.allSatisfy({ $0.pointCount >= 4 && $0.pointCount <= 128 }),
-                      shapes.reduce(0, { $0 + Int($1.pointCount) }) <= 256,
-                      mesh.walls.count < 3_000, mesh.roofs.count < 90_000 else { continue }
-                var rings: [[SIMD2<Double>]] = []
-                var identityPoints: [String] = []
-                for shape in shapes {
-                    var ring: [SIMD2<Double>] = []
-                    for index in 0..<Int(shape.pointCount) {
-                        let coordinate = shape.coordinates[index]
-                        guard CLLocationCoordinate2DIsValid(coordinate) else { continue }
-                        var point = mercator(coordinate) - mesh.origin
-                        point.x -= point.x.rounded() // nearest world copy at the antimeridian
-                        point *= mesh.metersPerWorld
-                        if let previous = ring.last, simd_distance(previous, point) < 0.02 { continue }
-                        ring.append(point)
-                        identityPoints.append("\(Int((coordinate.latitude * 1_000_000).rounded())):\(Int((coordinate.longitude * 1_000_000).rounded()))")
-                    }
-                    if let first = ring.first, let last = ring.last, simd_distance(first, last) < 0.02 { ring.removeLast() }
-                    if ring.count >= 3 { rings.append(ring) }
-                }
-                guard let outer = rings.first else { continue }
-                let geometryKey = identityPoints.sorted().joined(separator: ";") + ":\(height):\(base)"
-                guard seen.insert(geometryKey).inserted else { continue }
-                let seed = BuildingSurfaceFinish.seed(attributes: attributes, identifier: feature.identifier, footprint: identityPoints)
-                let variation = Float(seed % 1_021) / 1_020
-                let wallColor = BuildingSurfaceFinish.facade(facade, attributes: attributes, seed: seed)
-                let roofColor = BuildingSurfaceFinish.roof(facade, attributes: attributes, seed: seed)
-                let windowWidth = facade.windowWidth * (0.90 + variation * 0.18)
-                let windowHeight = facade.windowHeight * (0.94 + variation * 0.10)
-                let gap = facade.gap * (0.88 + variation * 0.24)
-                let center = outer.reduce(SIMD2<Double>(repeating: 0), +) / Double(outer.count)
-                let screen = map.convert(polygon.coordinate, toPointTo: map)
-                let radius = hypot(screen.x - map.bounds.midX, screen.y - map.bounds.midY)
-                    / max(1, hypot(map.bounds.width, map.bounds.height) / 2)
-                let projected = MapDetailPolicy.projectedSpan(at: polygon.coordinate, meters: 3, on: map)
-                let detail = Float(max(0, min(1, (1.05 - radius) / 0.45))
-                    * MapDetailPolicy.smooth(projected, from: 1, to: 4.5))
-                let surfaceEligible = height - base >= 2.4 && detailedBuildings < detailBudget
-                    && radius < 1.15 && detail > 0.02
-                let eligible = surfaceEligible && facade.hasWindows && height - base >= 3 && floorHeight >= 2.4
-                    && (facade != .neutral || height - base >= 9)
-                    && floorHeight >= Double(windowHeight) + 0.65
-                // All sampled buildings occlude, including those without window detail.
-                for (ringIndex, ring) in rings.enumerated() {
-                    let area = ring.indices.reduce(0.0) { sum, index in
-                        let a = ring[index], b = ring[(index + 1) % ring.count]
-                        return sum + a.x * b.y - b.x * a.y
-                    }
-                    let side = (area > 0 ? 1.0 : -1.0) * (ringIndex == 0 ? 1.0 : -1.0)
-                    for index in ring.indices {
-                        var a = ring[index]
-                        var b = ring[(index + 1) % ring.count]
-                        let originalEdge = b - a
-                        let normal = SIMD2(originalEdge.y, -originalEdge.x) * side
-                            / max(0.05, simd_length(originalEdge))
-                        // Canonical direction avoids reseeding a wall when ring winding changes.
-                        if a.x > b.x || (a.x == b.x && a.y > b.y) { swap(&a, &b) }
-                        let edge = b - a
-                        let length = simd_length(edge)
-                        guard length > 0.05 else { continue }
-                        let columns = max(0, Int((length - 1.4) / Double(windowWidth + gap)))
-                        let wallSeed = (seed &+ UInt64(abs(Int(((a.x - center.x) * 10).rounded()))) &* 31
-                            &+ UInt64(abs(Int(((a.y - center.y) * 10).rounded()))) &* 131) % 16_777_213
-                        let windows = eligible && columns > 0 && length < 500
-                        let profile = surfaceEligible ? Float(facade.rawValue) * (windows ? 1 : -1) : 0
-                        mesh.walls.append(BuildingWallInstance(
-                            origin: SIMD4(Float(a.x), Float(a.y), Float(base), Float(height)),
-                            edge: SIMD4(Float(edge.x), Float(edge.y), Float(length), Float(floorHeight)),
-                            layout: SIMD4(windowWidth, windowHeight, Float(min(256, columns)), Float(count)),
-                            light: SIMD4(Float(wallSeed), facade.litProbability, detail, profile),
-                            spill: SIMD4(Float(normal.x), Float(normal.y), 1.5, base < 0.5 ? 1 : 0)))
-                        mesh.wallFinishes.append(SIMD4(wallColor.x, wallColor.y, wallColor.z, variation))
-                        decorated = decorated || surfaceEligible
-                    }
-                }
-                let firstRoofVertex = mesh.roofs.count
-                appendRoof(rings: rings, height: Float(height), to: &mesh.roofs)
-                var axis = outer.indices.map { outer[($0 + 1) % outer.count] - outer[$0] }
-                    .max(by: { simd_length_squared($0) < simd_length_squared($1) }) ?? SIMD2<Double>(1, 0)
-                axis /= max(0.01, simd_length(axis))
-                if axis.x < 0 || (axis.x == 0 && axis.y < 0) { axis = -axis }
-                let crossAxis = SIMD2(-axis.y, axis.x)
-                let along = max(1, outer.map { abs(simd_dot($0 - center, axis)) }.max() ?? 1)
-                let across = max(1, outer.map { abs(simd_dot($0 - center, crossAxis)) }.max() ?? 1)
-                let roofFinish = BuildingRoofFinish(
-                    color: SIMD4(roofColor.x, roofColor.y, roofColor.z, BuildingSurfaceFinish.roofPattern(attributes: attributes)
-                        + 4 * BuildingSurfaceFinish.roofShape(attributes: attributes)),
-                    detail: SIMD4(Float(center.x), Float(center.y), surfaceEligible ? detail : 0, variation),
-                    geometry: SIMD4(Float(axis.x), Float(axis.y), Float(along), Float(across)))
-                mesh.roofFinishes.append(contentsOf: repeatElement(roofFinish, count: mesh.roofs.count - firstRoofVertex))
-            }
-            if decorated { detailedBuildings += 1 }
-        }
-        for wall in mesh.walls {
-            for vector in [wall.origin, wall.edge, wall.layout, wall.light, wall.spill] {
-                for index in 0..<4 { signature.combine(vector[index]) }
-            }
-        }
-        for vertex in mesh.roofs { for index in 0..<4 { signature.combine(vertex[index]) } }
-        for finish in mesh.wallFinishes { for index in 0..<4 { signature.combine(finish[index]) } }
-        for finish in mesh.roofFinishes {
-            for vector in [finish.color, finish.detail, finish.geometry] { for index in 0..<4 { signature.combine(vector[index]) } }
-        }
-        mesh.signature = signature.finalize()
-        if cache.count >= 4 { cache.removeAll() }
-        cache[inputKey] = mesh
-        return mesh
-    }
-
-    /// Even-odd scanline tessellation preserves concave outlines and courtyard holes.
-    /// Between adjacent vertex heights each intersection follows the same straight edge.
-    private static func appendRoof(rings: [[SIMD2<Double>]], height: Float, to vertices: inout [SIMD4<Float>]) {
-        let heights = Array(Set(rings.flatMap { $0.map(\.y) })).sorted()
-        guard heights.count > 1 else { return }
-        let edges = rings.flatMap { ring in ring.indices.map { (ring[$0], ring[($0 + 1) % ring.count]) } }
-        for index in 0..<(heights.count - 1) {
-            let bottom = heights[index], top = heights[index + 1], middle = (bottom + top) / 2
-            guard top - bottom > 0.001 else { continue }
-            let crossing = edges.filter { min($0.0.y, $0.1.y) < middle && max($0.0.y, $0.1.y) > middle }
-            func x(_ edge: (SIMD2<Double>, SIMD2<Double>), _ y: Double) -> Double {
-                edge.0.x + (edge.1.x - edge.0.x) * (y - edge.0.y) / (edge.1.y - edge.0.y)
-            }
-            let sorted = crossing.sorted { x($0, middle) < x($1, middle) }
-            guard sorted.count.isMultiple(of: 2) else { continue }
-            for pair in stride(from: 0, to: sorted.count, by: 2) {
-                guard vertices.count + 6 <= 90_000 else { return }
-                let left = sorted[pair], right = sorted[pair + 1]
-                let a = SIMD4(Float(x(left, bottom)), Float(bottom), height, 1)
-                let b = SIMD4(Float(x(right, bottom)), Float(bottom), height, 1)
-                let c = SIMD4(Float(x(right, top)), Float(top), height, 1)
-                let d = SIMD4(Float(x(left, top)), Float(top), height, 1)
-                vertices.append(contentsOf: [a, b, c, a, c, d])
-            }
-        }
-    }
-}
-
-/// Native buildings supply the body. This existing pass adds decorative finishes,
-/// facade divisions, glazing and roof color below labels and navigation overlays.
-/// A private depth pass prevents windows showing through roofs or other buildings
-/// without relying on MapLibre's separate extrusion depth attachment.
+/// Natywne budynki dają bryłę i jej wysokość. Ta warstwa dokłada elewacje, dachy
+/// i miękkie przejście w grunt, w tej samej palecie co bryła, pod etykietami i trasą.
+/// Własny bufor głębi zapobiega prześwitywaniu okien przez dachy i inne budynki.
 final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
     static let layerID = "naviastra-building-procedural-facades"
-    var externalModelIdentifiers = Set<String>()
     private let logger = Logger(subsystem: "NaviAstra", category: "BuildingFacades")
     private let lock = NSLock()
     private var mesh = BuildingFacadeMesh()
@@ -279,9 +30,10 @@ final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
     private var readDepth: MTLDepthStencilState?
     private var noDepth: MTLDepthStencilState?
     private var wallsBuffer: MTLBuffer?
-    private var wallFinishesBuffer: MTLBuffer?
+    private var wallColorsBuffer: MTLBuffer?
     private var roofsBuffer: MTLBuffer?
     private var roofFinishesBuffer: MTLBuffer?
+    private var groundBuffer: MTLBuffer?
     private var uploadedSignature: Int?
     private var colorTarget: MTLTexture?
     private var depthTarget: MTLTexture?
@@ -290,32 +42,29 @@ final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
 
     func updateVisibility(on map: MLNMapView, settings: MapSettings, dark: Bool, renderingEnabled: Bool) {
         let lighting = MapBuildingLighting.resolve(appearance: settings.appearance, coordinate: map.centerCoordinate)
+        let nextIntensity = dark ? Float((lighting.intensity * 20).rounded() / 20) : 0
+        let nextNavigating = settings.context.isNavigating
         lock.lock()
-        let wasEnabled = enabled
-        lock.unlock()
         let visible = renderingEnabled && settings.overlays.buildings3D && settings.cameraMode == .threeD
-            && settings.baseMap != .satellite && map.zoomLevel >= (wasEnabled ? 16.8 : 17) && map.camera.pitch > (wasEnabled ? 22 : 27)
-        lock.lock()
-        let changed = enabled != visible || self.dark != dark || intensity != (dark ? Float((lighting.intensity * 20).rounded() / 20) : 0)
-            || quiet != lighting.quiet || navigating != settings.context.isNavigating
+            && settings.baseMap != .satellite && BuildingMeshGenerator.showsDetail(on: map, retained: enabled)
+        let changed = enabled != visible || self.dark != dark || intensity != nextIntensity
+            || quiet != lighting.quiet || navigating != nextNavigating
         enabled = visible
         self.dark = dark
-        intensity = dark ? Float((lighting.intensity * 20).rounded() / 20) : 0
+        intensity = nextIntensity
         quiet = lighting.quiet
-        navigating = settings.context.isNavigating
+        navigating = nextNavigating
         lock.unlock()
         if changed { setNeedsDisplay() }
     }
 
-    func updateGeometry(on map: MLNMapView, layerIDs: Set<String>, heightKey: String, baseKey: String) {
+    func updateGeometry(on map: MLNMapView, layerIDs: Set<String>) {
         lock.lock()
         let shouldUpdate = enabled
         lock.unlock()
         guard shouldUpdate else { return }
-        let features = map.visibleFeatures(in: map.bounds, styleLayerIdentifiers: layerIDs).filter {
-            !externalModelIdentifiers.contains($0.identifier.map { String(describing: $0) } ?? "")
-        }
-        let updated = BuildingMeshGenerator.make(features: features, map: map, heightKey: heightKey, baseKey: baseKey)
+        let updated = BuildingMeshGenerator.make(
+            features: map.visibleFeatures(in: map.bounds, styleLayerIdentifiers: layerIDs), map: map)
         lock.lock()
         let changed = updated.signature != mesh.signature
         mesh = updated
@@ -354,7 +103,7 @@ final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
                 return try device.makeRenderPipelineState(descriptor: descriptor)
             }
             wallDepthPipeline = try pipeline(vertex: "facadeVertex", fragment: nil)
-            roofDepthPipeline = try pipeline(vertex: "roofVertex", fragment: nil)
+            roofDepthPipeline = try pipeline(vertex: "roofFinishVertex", fragment: nil)
             roofFinishPipeline = try pipeline(vertex: "roofFinishVertex", fragment: "roofFinishFragment")
             facadePipeline = try pipeline(vertex: "facadeVertex", fragment: "facadeFragment")
             groundPipeline = try pipeline(vertex: "groundVertex", fragment: "groundFragment")
@@ -376,9 +125,10 @@ final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
     override func willMove(from mapView: MLNMapView) {
         prepared = false
         wallsBuffer = nil
-        wallFinishesBuffer = nil
+        wallColorsBuffer = nil
         roofsBuffer = nil
         roofFinishesBuffer = nil
+        groundBuffer = nil
         colorTarget = nil
         depthTarget = nil
         library = nil
@@ -411,7 +161,7 @@ final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
         }
         setup(on: mapView)
         guard let device, let commandBuffer, let wallDepthPipeline, let roofDepthPipeline, let facadePipeline,
-              let roofFinishPipeline, let writeDepth, let readDepth else { return }
+              let roofFinishPipeline, let groundPipeline, let writeDepth, let readDepth else { return }
         let resource = mapView.backendResource()
         let size = resource.mtkView.drawableSize
         guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return }
@@ -429,22 +179,20 @@ final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
             depthTarget = device.makeTexture(descriptor: depth)
         }
         if uploadedSignature != mesh.signature {
-            wallsBuffer = mesh.walls.withUnsafeBytes { bytes in
-                bytes.baseAddress.flatMap { device.makeBuffer(bytes: $0, length: bytes.count, options: .storageModeShared) }
+            func buffer<T>(_ values: [T]) -> MTLBuffer? {
+                guard !values.isEmpty else { return nil }
+                return values.withUnsafeBytes { bytes in
+                    bytes.baseAddress.flatMap { device.makeBuffer(bytes: $0, length: bytes.count, options: .storageModeShared) }
+                }
             }
-            roofsBuffer = mesh.roofs.withUnsafeBytes { bytes in
-                bytes.baseAddress.flatMap { device.makeBuffer(bytes: $0, length: bytes.count, options: .storageModeShared) }
-            }
-            wallFinishesBuffer = mesh.wallFinishes.withUnsafeBytes { bytes in
-                bytes.baseAddress.flatMap { device.makeBuffer(bytes: $0, length: bytes.count, options: .storageModeShared) }
-            }
-            roofFinishesBuffer = mesh.roofFinishes.withUnsafeBytes { bytes in
-                bytes.baseAddress.flatMap { device.makeBuffer(bytes: $0, length: bytes.count, options: .storageModeShared) }
-            }
+            wallsBuffer = buffer(mesh.walls)
+            wallColorsBuffer = buffer(mesh.wallColors)
+            roofsBuffer = buffer(mesh.roofs)
+            roofFinishesBuffer = buffer(mesh.roofFinishes)
+            groundBuffer = buffer(mesh.ground)
             uploadedSignature = mesh.signature
         }
-        guard let colorTarget, let depthTarget, let wallsBuffer, let wallFinishesBuffer,
-              mesh.walls.count == mesh.wallFinishes.count else { return }
+        guard let colorTarget, let depthTarget, let wallsBuffer, let wallColorsBuffer else { return }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = colorTarget
         pass.colorAttachments[0].loadAction = .clear
@@ -461,36 +209,37 @@ final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
         var lighting = SIMD4<Float>(dark ? 1 : 0, intensity * (quiet ? 0.55 : 1),
                                      navigating ? 0.72 : 1, Float(min(1, max(0, (context.zoomLevel - 16.8) / 0.8))
                                         * min(1, max(0, (context.pitch * 180 / .pi - 22) / 13))))
+        var night = SIMD4<Float>(MapBuildingAppearance.rgb(MapBuildingAppearance.nightTint),
+                                 Float(MapBuildingAppearance.nightRetention))
         encoder.setCullMode(.none)
         encoder.setVertexBytes(&matrix, length: MemoryLayout<simd_float4x4>.stride, index: 1)
-        encoder.setVertexBuffer(wallsBuffer, offset: 0, index: 0)
-        encoder.setVertexBuffer(wallFinishesBuffer, offset: 0, index: 2)
-        encoder.setDepthStencilState(writeDepth)
-        encoder.setRenderPipelineState(wallDepthPipeline)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: mesh.walls.count)
-        if let roofsBuffer, !mesh.roofs.isEmpty {
-            encoder.setRenderPipelineState(roofDepthPipeline)
-            encoder.setVertexBuffer(roofsBuffer, offset: 0, index: 0)
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: mesh.roofs.count)
-        }
-        encoder.setDepthStencilState(readDepth)
-        encoder.setDepthBias(-0.00001, slopeScale: 0, clamp: 0)
-        encoder.setRenderPipelineState(facadePipeline)
-        encoder.setVertexBuffer(wallsBuffer, offset: 0, index: 0)
-        encoder.setVertexBuffer(wallFinishesBuffer, offset: 0, index: 2)
         encoder.setFragmentBytes(&lighting, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: mesh.walls.count)
-        if let roofsBuffer, let roofFinishesBuffer, mesh.roofs.count == mesh.roofFinishes.count {
-            encoder.setRenderPipelineState(roofFinishPipeline)
+        encoder.setFragmentBytes(&night, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+        func drawWalls(_ pipeline: MTLRenderPipelineState) {
+            encoder.setRenderPipelineState(pipeline)
+            encoder.setVertexBuffer(wallsBuffer, offset: 0, index: 0)
+            encoder.setVertexBuffer(wallColorsBuffer, offset: 0, index: 2)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: mesh.walls.count)
+        }
+        func drawRoofs(_ pipeline: MTLRenderPipelineState) {
+            guard let roofsBuffer, let roofFinishesBuffer else { return }
+            encoder.setRenderPipelineState(pipeline)
             encoder.setVertexBuffer(roofsBuffer, offset: 0, index: 0)
             encoder.setVertexBuffer(roofFinishesBuffer, offset: 0, index: 2)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: mesh.roofs.count)
         }
-        if dark, intensity > 0, context.zoomLevel >= 18, let groundPipeline {
+        encoder.setDepthStencilState(writeDepth)
+        drawWalls(wallDepthPipeline)
+        drawRoofs(roofDepthPipeline)
+        encoder.setDepthStencilState(readDepth)
+        encoder.setDepthBias(-4, slopeScale: -0.5, clamp: 0)
+        if let groundBuffer {
             encoder.setRenderPipelineState(groundPipeline)
-            encoder.setVertexBuffer(wallsBuffer, offset: 0, index: 0)
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: mesh.walls.count)
+            encoder.setVertexBuffer(groundBuffer, offset: 0, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: mesh.ground.count)
         }
+        drawWalls(facadePipeline)
+        drawRoofs(roofFinishPipeline)
         encoder.endEncoding()
         prepared = true
     }
@@ -525,24 +274,38 @@ final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
                                        SIMD4<Float>(result.columns.2), SIMD4<Float>(result.columns.3)))
     }
 
+    /// `lighting`: noc, siła świateł, spokój podczas nawigacji, wejście detalu z kamerą.
+    /// `night`: odcień nocy i udział barwy dziennej, jak w natywnej bryle.
     private static let shader = """
     #include <metal_stdlib>
     using namespace metal;
-    struct Wall { float4 origin; float4 edge; float4 layout; float4 light; float4 spill; };
+    struct Wall { float4 origin; float4 edge; float4 layout; float4 light; float4 normal; };
     struct FacadeOut {
         float4 position [[position]];
         float2 meters;
         float4 layout [[flat]];
         float4 light [[flat]];
         float4 dimensions [[flat]];
-        float4 appearance [[flat]];
-        float shade [[flat]];
+        float4 color [[flat]];
+        float3 normal [[flat]];
     };
     constant float2 corners[6] = {float2(0,0), float2(1,0), float2(1,1), float2(0,0), float2(1,1), float2(0,1)};
+    constant float3 warmLight = float3(1.0, 0.84, 0.62);
     float4 clip(float4 p) { p.z = (p.z + p.w) * 0.5; return p; }
+    uint hashCell(uint x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; return x ^ (x >> 16); }
+
+    // Słońce z południowego zachodu, jak MLNLight w MapLibreStyle.
+    float3 lit(float3 color, float3 normal, float4 lighting, float4 night) {
+        float sun = saturate(dot(normal, float3(-0.62, 0.62, 0.74)));
+        float3 base = mix(color, mix(night.rgb, color, night.w), lighting.x);
+        float3 tint = mix(float3(1.02, 1.0, 0.965), float3(0.80, 0.86, 0.94), lighting.x);
+        return base * tint * mix(mix(0.70, 0.80, lighting.x), 1.04, sun);
+    }
+    float presence(float detail, float4 lighting) { return smoothstep(0.02, 0.55, detail) * lighting.w; }
+
     vertex FacadeOut facadeVertex(uint v [[vertex_id]], uint i [[instance_id]],
                                   const device Wall *walls [[buffer(0)]], constant float4x4 &matrix [[buffer(1)]],
-                                  const device float4 *finishes [[buffer(2)]]) {
+                                  const device float4 *colors [[buffer(2)]]) {
         Wall wall = walls[i]; float2 uv = corners[v];
         FacadeOut out;
         float h = wall.origin.w - wall.origin.z;
@@ -550,150 +313,168 @@ final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
         out.meters = float2(uv.x * wall.edge.z, uv.y * h);
         out.dimensions = float4(wall.edge.z, wall.edge.w, h, wall.origin.z);
         out.layout = wall.layout; out.light = wall.light;
-        out.appearance = finishes[i];
-        out.shade = 0.88 + 0.12 * dot(wall.spill.xy, normalize(float2(-0.8, -0.6)));
+        out.color = colors[i];
+        out.normal = float3(wall.normal.xy, 0);
         return out;
     }
-    vertex float4 roofVertex(uint v [[vertex_id]], const device float4 *vertices [[buffer(0)]],
-                             constant float4x4 &matrix [[buffer(1)]]) {
-        return clip(matrix * vertices[v]);
-    }
-    vertex FacadeOut groundVertex(uint v [[vertex_id]], uint i [[instance_id]],
-                                  const device Wall *walls [[buffer(0)]], constant float4x4 &matrix [[buffer(1)]]) {
-        Wall wall = walls[i]; float2 uv = corners[v];
-        FacadeOut out;
-        out.position = clip(matrix * float4(wall.origin.xy + wall.edge.xy * uv.x + wall.spill.xy * uv.y * wall.spill.z, 0.03, 1));
-        out.meters = uv; out.dimensions = float4(1);
-        out.layout = wall.layout; out.light = wall.light;
-        out.appearance = float4(0); out.shade = 1;
-        out.light.w *= wall.spill.w;
-        return out;
-    }
-    fragment float4 groundFragment(FacadeOut in [[stage_in]], constant float4 &lighting [[buffer(0)]]) {
-        if (in.light.w < 0.5 || in.light.z < 0.2) discard_fragment();
-        float edgeFade = smoothstep(0.0, 0.12, in.meters.x) * smoothstep(0.0, 0.12, 1 - in.meters.x);
-        float alpha = pow(1 - in.meters.y, 3.0) * edgeFade * in.light.y * in.light.z
-            * lighting.y * lighting.z * 0.09;
-        return float4(float3(1.0, 0.847, 0.659) * alpha, alpha);
-    }
-    uint hashCell(uint x) { x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; return x ^ (x >> 16); }
-    float4 over(float3 color, float alpha, float4 under) {
-        return float4(color * alpha + under.rgb * (1 - alpha), alpha + under.a * (1 - alpha));
-    }
-    fragment float4 facadeFragment(FacadeOut in [[stage_in]], constant float4 &lighting [[buffer(0)]]) {
+    fragment float4 facadeFragment(FacadeOut in [[stage_in]], constant float4 &lighting [[buffer(0)]],
+                                   constant float4 &night [[buffer(1)]]) {
         if (abs(in.light.w) < 0.5) discard_fragment();
-        int profile = int(abs(in.light.w));
-        bool office = profile == 2, retail = profile == 4, industrial = profile == 6, landmark = profile == 7;
-        float fade = lighting.z * lighting.w * mix(0.45, 1.0, in.light.z);
-        float3 surface = mix(in.appearance.rgb, in.appearance.rgb * 0.24 + float3(0.018, 0.024, 0.032), lighting.x) * in.shade;
-        float4 result = float4(surface * 0.26, 0.26);
-        float aaY = max(0.025, fwidth(in.meters.y));
-        float floorDistance = min(fract(in.meters.y / in.dimensions.y), 1 - fract(in.meters.y / in.dimensions.y)) * in.dimensions.y;
-        float band = (industrial || landmark) ? 0 : 1 - smoothstep(office ? 0.10 : 0.045, (office ? 0.10 : 0.045) + aaY, floorDistance);
-        float top = 1 - smoothstep(0.12, 0.12 + aaY * 1.5, in.dimensions.z - in.meters.y);
-        float base = in.dimensions.w < 0.5 ? 1 - smoothstep(0.40, 0.40 + aaY, in.meters.y) : 0;
-        float bayPitch = industrial ? 1.15 : (office ? 5.2 : 7.5);
-        float bayDistance = abs(fract((in.meters.x + in.appearance.w * bayPitch) / bayPitch) - 0.5) * bayPitch;
-        float bay = 1 - smoothstep(industrial ? 0.035 : 0.065, (industrial ? 0.035 : 0.065) + max(0.025, fwidth(in.meters.x)), bayDistance);
-        float trim = max(max(top * 0.55, base * 0.42), max(band * 0.24, bay * (industrial ? 0.18 : 0.10)));
-        result = over(surface * mix(0.70, 0.52, lighting.x), trim, result);
-        if (in.light.w < 0 || in.layout.z < 1) return result * fade;
-        float pitchX = max(0.1, (in.dimensions.x - 1.4) / in.layout.z);
-        float2 grid = float2((in.meters.x - 0.7) / pitchX, in.meters.y / in.dimensions.y);
+        int profile = int(abs(in.light.w) + 0.5);
+        bool residential = profile == 1 || profile == 8, office = profile == 2, retail = profile == 4;
+        bool industrial = profile == 6, landmark = profile == 7;
+        float fade = presence(in.light.z, lighting);
+        float contrast = lighting.z;
+        float2 m = in.meters;
+        float span = in.dimensions.x, story = in.dimensions.y, height = in.dimensions.z;
+        float2 pixel = max(float2(0.02), fwidth(m));
+        bool grounded = in.dimensions.w < 0.5;
+        float3 wall = lit(in.color.rgb, in.normal, lighting, night);
+        // Odbite niebo rozjaśnia górę ściany, a przy gruncie zostaje cień.
+        wall *= mix(0.93, 1.03, saturate(m.y / max(6.0, height)));
+        if (grounded) wall *= mix(0.86, 1.0, smoothstep(0.0, 1.8, m.y));
+        float3 color = wall;
+        float cornice = smoothstep(height - 0.34 - pixel.y, height - 0.34, m.y);
+        color = mix(color, wall * 1.06, cornice * contrast);
+        if (grounded && !office) color = mix(color, wall * 0.84, (1 - smoothstep(0.5, 0.5 + pixel.y, m.y)) * contrast);
+        float fine = 1 - smoothstep(0.25, 1.1, max(pixel.x, pixel.y));
+        if (industrial) {
+            float rib = abs(fract(m.x / 0.9) - 0.5) * 2;
+            color *= 1 - 0.07 * smoothstep(0.55, 0.95, rib) * fine * contrast;
+        } else if (landmark) {
+            float pier = abs(fract(m.x / 4.2) - 0.5) * 4.2;
+            color = mix(color, wall * 1.05, smoothstep(1.55, 1.62 + pixel.x, pier) * fine * contrast);
+        }
+        if (in.light.w < 0 || in.layout.z < 1) return float4(color, 1) * fade;
+
+        float pitch = max(0.1, (span - 1.0) / in.layout.z);
+        float2 grid = float2((m.x - 0.5) / pitch, m.y / story);
         int2 cell = int2(floor(grid));
-        if (cell.x < 0 || cell.x >= int(in.layout.z) || cell.y < 0 || cell.y >= int(in.layout.w)) return result * fade;
-        float sill = retail && cell.y == 0 ? 0.25 : (office ? 0.45 : 0.65);
-        float windowHeight = min(in.layout.y, in.dimensions.y - sill - 0.25);
-        float2 relative = float2((fract(grid.x) - 0.5) * pitchX,
-                                 fract(grid.y) * in.dimensions.y - sill - windowHeight * 0.5);
-        float2 distance = abs(relative) - float2(in.layout.x, windowHeight) * 0.5;
-        float aa = max(0.025, max(fwidth(relative.x), fwidth(relative.y)));
-        float opening = 1 - smoothstep(-aa, aa, max(distance.x, distance.y));
-        float envelope = 1 - smoothstep(0.055 - aa, 0.055 + aa, max(distance.x, distance.y));
-        float frame = max(0.0, envelope - opening);
-        float3 frameColor = mix(surface * 0.72, float3(0.15, 0.20, 0.25), office ? 0.55 : 0.12);
-        result = over(frameColor, frame * 0.70, result);
+        if (cell.x < 0 || cell.x >= int(in.layout.z) || cell.y < 0 || cell.y >= int(in.layout.w)) return float4(color, 1) * fade;
+        uint wallSeed = hashCell(uint(in.light.x));
         uint seed = hashCell(uint(in.light.x) ^ (uint(cell.x) * 73856093u) ^ (uint(cell.y) * 19349663u));
-        bool lit = float(seed & 65535u) / 65535.0 < in.light.y * mix(0.6, 1.0, lighting.y) && lighting.y > 0;
-        float halo = lit ? exp(-dot(max(distance, float2(0)), max(distance, float2(0))) / 0.12) * 0.045 * lighting.y * in.light.z : 0;
-        float3 warm = float3(1.0, 0.847, 0.659);
-        float3 neutral = float3(0.953, 0.914, 0.824);
-        float3 cool = float3(0.867, 0.906, 1.0);
-        float3 lamp = (seed % 9u == 0u) ? cool : ((seed % 3u == 0u) ? neutral : warm);
-        float variation = 0.75 + float((seed >> 16) & 255u) / 1020.0;
-        float alpha = opening * (lit ? 0.65 * lighting.y * variation : (lighting.x > 0 ? 0.48 : 0.64));
-        float sky = clamp(relative.y / max(0.1, windowHeight) + 0.65, 0.0, 1.0);
-        float3 reflected = mix(float3(0.15, 0.25, 0.32), float3(0.46, 0.62, 0.70), sky) * variation;
-        float3 color = lit ? lamp : mix(reflected, float3(0.07, 0.11, 0.16), lighting.x);
-        result = over(color, alpha, result);
-        bool divided = office || profile == 5 || (seed % 4u == 0u && !retail);
-        float mullion = divided ? 1 - smoothstep(0.025, 0.025 + aa, abs(relative.x)) : 0;
-        float transom = office ? 1 - smoothstep(0.022, 0.022 + aa, abs(relative.y - windowHeight * 0.18)) : 0;
-        result = over(frameColor, max(mullion, transom) * opening * 0.55, result);
-        // A single, weak spill per wall aggregates its windows. No light cones.
-        float spill = lighting.x * lighting.y * in.light.y * in.light.z
-            * exp(-in.meters.y * 2.5) * 0.035;
-        result = over(lamp, min(0.12, halo + spill), result);
-        if (result.a * fade < 0.002) discard_fragment();
-        return result * fade;
+        float random = float((seed >> 16) & 255u) / 255.0;
+
+        bool shop = grounded && cell.y == 0 && in.layout.w > 1.5 && (retail || profile == 3 || office);
+        float2 local = float2((fract(grid.x) - 0.5) * pitch, fract(grid.y) * story);
+        float2 size = float2(in.layout.x, in.layout.y);
+        float sill = office ? 0.55 : 0.85;
+        if (office) size.x = pitch - 0.28;
+        if (shop) { size = float2(pitch - 0.45, story - 1.15); sill = 0.35; }
+        size.y = min(size.y, story - sill - 0.35);
+        // Wysokie bloki mieszkalne mają balkony w co trzeciej osi; portfenetr sięga podłogi.
+        bool balcony = residential && in.layout.w >= 4 && cell.y > 0 && span > 9 && (uint(cell.x) + wallSeed) % 3u == 0u;
+        if (balcony) { size.y += sill - 0.12; sill = 0.12; }
+        float2 center = float2(local.x, local.y - sill - size.y * 0.5);
+        float2 edge = abs(center) - size * 0.5;
+        float2 cover = 1 - smoothstep(-pixel * 0.7, pixel * 0.7, edge);
+        float opening = cover.x * cover.y;
+        float2 outer = 1 - smoothstep(0.11 - pixel * 0.7, 0.11 + pixel * 0.7, edge);
+        float frame = max(0.0, outer.x * outer.y - opening);
+
+        // Szyba odbija jaśniejsze niebo u góry i ciemniejszą ulicę u dołu.
+        float sky = saturate(0.30 + 0.45 * (center.y / size.y + 0.5) + 0.30 * m.y / max(12.0, height) + (random - 0.5) * 0.22);
+        float3 glass = mix(float3(0.27, 0.36, 0.43), float3(0.66, 0.77, 0.84), sky);
+        if (residential && !balcony && (seed % 5u) < 2u) {
+            // Zasłony i rolety w części mieszkań.
+            float drop = 0.35 + 0.45 * random;
+            glass = mix(glass, float3(0.86, 0.84, 0.79), 0.55 * step(1 - drop, center.y / size.y + 0.5));
+        }
+        glass *= mix(0.86, 1.0, saturate(dot(in.normal, float3(-0.62, 0.62, 0)) + 0.6));
+        glass = mix(glass, float3(0.075, 0.105, 0.15) + sky * 0.035, lighting.x);
+        bool isLit = lighting.y > 0 && float(seed & 65535u) / 65535.0 < (shop ? 0.75 : in.light.y) * mix(0.6, 1.0, lighting.y);
+        float3 lamp = (seed % 7u == 0u) ? float3(0.88, 0.92, 1.0) : mix(warmLight, float3(1.0, 0.92, 0.80), random);
+        if (isLit) glass = mix(glass, lamp * (0.72 + 0.28 * random), 0.88 * lighting.y);
+        // Głębokość ościeża: cień nadproża i lewego boku.
+        float reveal = max(smoothstep(size.y * 0.5 - 0.22, size.y * 0.5 - 0.08, center.y),
+                           smoothstep(size.x * 0.5 - 0.14, size.x * 0.5 - 0.05, -center.x));
+        glass *= 1 - 0.30 * reveal * (isLit ? 0.4 : 1.0);
+        float3 frameColor = office ? mix(wall * 0.62, float3(0.20, 0.25, 0.29), 0.35 * (1 - lighting.x)) : min(wall * 1.13, float3(1));
+        bool split = !shop && (office || size.x > 1.0);
+        float bar = split ? 1 - smoothstep(0.045 - pixel.x * 0.7, 0.045 + pixel.x * 0.7, abs(center.x)) : 0;
+        glass = mix(glass, frameColor, bar * 0.85 * opening);
+
+        float3 detailed = mix(color, frameColor, frame * 0.9);
+        float under = cover.x * smoothstep(-size.y * 0.5 - 0.42, -size.y * 0.5 - 0.10, center.y) * step(center.y, -size.y * 0.5);
+        detailed = mix(detailed, wall * 0.86, under * 0.55 * (1 - frame) * (office || balcony ? 0 : 1));
+        detailed = mix(detailed, glass, opening);
+        if (shop) {
+            float fascia = smoothstep(story - 0.62 - pixel.y, story - 0.62, local.y) * step(local.y, story - 0.12);
+            detailed = mix(detailed, wall * 0.70, fascia * 0.8);
+        }
+        if (balcony) {
+            float wide = 1 - smoothstep(pitch * 0.47 - pixel.x, pitch * 0.47, abs(local.x));
+            float rail = wide * (1 - smoothstep(1.02 - pixel.y, 1.02, local.y));
+            float slab = wide * (1 - smoothstep(0.16 - pixel.y, 0.16, local.y));
+            float post = smoothstep(0.35, 0.6, abs(fract(local.x / 0.42) - 0.5) * 2) * 0.10 * fine;
+            detailed = mix(detailed, wall * (0.90 - post), rail * 0.90);
+            detailed = mix(detailed, wall * 1.10, slab);
+        }
+        float shade = residential && in.layout.w >= 4 && cell.y < int(in.layout.w) - 1 && cell.y >= 0
+            && (uint(cell.x) + wallSeed) % 3u == 0u && span > 9 ? smoothstep(story - 0.7, story, local.y) : 0;
+        detailed *= 1 - 0.22 * shade;
+        // Z daleka siatka przechodzi w średnią barwę zamiast migotać.
+        float share = saturate(size.x * size.y / (pitch * story));
+        float3 mean = mix(color, mix(float3(0.50, 0.60, 0.67), float3(0.09, 0.12, 0.17), lighting.x), share * 0.75);
+        mean += warmLight * in.light.y * lighting.y * share * 0.45;
+        detailed = mix(mean, detailed, fine);
+        if (isLit) {
+            float2 away = max(edge, float2(0));
+            detailed += lamp * exp(-dot(away, away) / 0.12) * (1 - opening) * 0.10 * lighting.y;
+        }
+        return float4(mix(color, detailed, contrast), 1) * fade;
     }
-    struct RoofFinish { float4 color; float4 detail; float4 geometry; };
-    struct RoofOut { float4 position [[position]]; float2 meters; float2 shape; float4 color [[flat]]; float2 detail [[flat]]; };
+
+    struct RoofFinish { float4 color; float4 normal; };
+    struct RoofOut { float4 position [[position]]; float3 meters; float4 color [[flat]]; float4 normal [[flat]]; };
     vertex RoofOut roofFinishVertex(uint v [[vertex_id]], const device float4 *vertices [[buffer(0)]],
                                     constant float4x4 &matrix [[buffer(1)]], const device RoofFinish *finishes [[buffer(2)]]) {
-        RoofOut out; RoofFinish finish = finishes[v];
+        RoofOut out;
         out.position = clip(matrix * vertices[v]);
-        float2 relative = vertices[v].xy - finish.detail.xy;
-        float2 axis = finish.geometry.xy;
-        out.meters = float2(dot(relative, axis), dot(relative, float2(-axis.y, axis.x)));
-        out.shape = out.meters / max(float2(1), finish.geometry.zw);
-        out.color = finish.color; out.detail = finish.detail.zw;
+        out.meters = vertices[v].xyz;
+        out.color = finishes[v].color; out.normal = finishes[v].normal;
         return out;
     }
-    fragment float4 roofFinishFragment(RoofOut in [[stage_in]], constant float4 &lighting [[buffer(0)]]) {
-        if (in.detail.x < 0.03) discard_fragment();
-        float2 meters = in.detail.y < 0.5 ? in.meters : in.meters.yx;
-        float material = fmod(in.color.w, 4.0);
-        int shape = int(floor(in.color.w / 4));
+    fragment float4 roofFinishFragment(RoofOut in [[stage_in]], constant float4 &lighting [[buffer(0)]],
+                                       constant float4 &night [[buffer(1)]]) {
+        if (in.normal.w < 0.02) discard_fragment();
+        float3 normal = in.normal.xyz;
+        float3 color = lit(in.color.rgb, normal, lighting, night);
+        int material = int(in.color.w + 0.5);
+        float slope = length(normal.xy);
+        // Rzędy dachówek leżą na stałej wysokości, a rąbki blachy biegną w dół połaci.
+        float2 across = slope > 0.05 ? float2(-normal.y, normal.x) / slope : float2(1, 0);
+        float2 m = float2(dot(in.meters.xy, across), slope > 0.05 ? in.meters.z / slope : dot(in.meters.xy, float2(-across.y, across.x)));
+        float2 pixel = max(float2(0.02), fwidth(m));
         float pattern = 0;
-        if (material > 0.5 && material < 1.5) {
-            float seam = abs(fract(meters.x / 0.8) - 0.5) * 0.8;
-            pattern = 1 - smoothstep(0.02, 0.02 + max(0.015, fwidth(meters.x)), seam);
-        } else if (material > 1.5 && material < 2.5) {
-            float row = floor(meters.y / 0.38);
-            float2 tile = float2(fract(meters.x / 0.65 + fract(row * 0.5)), fract(meters.y / 0.38));
-            float edge = min(tile.x * 0.65, tile.y * 0.38);
-            pattern = 1 - smoothstep(0.012, 0.012 + max(0.012, fwidth(meters.y)), edge);
-        } else if (material > 2.5) {
-            float2 panel = abs(fract(meters / 3.0) - 0.5) * 3.0;
-            pattern = 1 - smoothstep(0.02, 0.02 + max(0.02, fwidth(meters.x)), min(panel.x, panel.y));
+        if (material == 1) {
+            float row = fract(m.y / 0.42);
+            pattern = smoothstep(0.55, 1.0, row) * 0.16 * (1 - smoothstep(0.12, 0.4, pixel.y));
+        } else if (material == 2) {
+            float seam = abs(fract(m.x / 0.7) - 0.5) * 0.7;
+            pattern = (1 - smoothstep(0.03, 0.03 + pixel.x, seam)) * 0.18 * (1 - smoothstep(0.2, 0.6, pixel.x));
+        } else if (material == 3) {
+            color *= 1.05;
         }
-        float3 color = mix(in.color.rgb, in.color.rgb * 0.24 + float3(0.012, 0.020, 0.028), lighting.x);
-        color *= 1 - pattern * 0.20;
-        // A cartographic lighting cue for a supplied roof_shape. The native roof
-        // outline and height stay exact; unknown slope/roof height is never invented.
-        float2 uv = in.shape;
-        float facet = 1, ridge = 0;
-        float aa = max(0.005, max(fwidth(uv.x), fwidth(uv.y)));
-        if (shape == 1) {
-            facet = uv.y < 0 ? 0.84 : 1.10;
-            ridge = 1 - smoothstep(0.005, 0.005 + aa, abs(uv.y));
-        } else if (shape == 2 || shape == 3) {
-            float endWeight = shape == 3 ? 1.0 : 0.62;
-            bool end = abs(uv.x) * endWeight > abs(uv.y);
-            facet = end ? (uv.x < 0 ? 0.92 : 1.02) : (uv.y < 0 ? 0.83 : 1.11);
-            ridge = 1 - smoothstep(0.006, 0.006 + aa, abs(abs(uv.x) * endWeight - abs(uv.y)));
-        } else if (shape == 4) {
-            facet = clamp(1.04 + uv.x * 0.05 - uv.y * 0.13 - dot(uv, uv) * 0.055, 0.78, 1.12);
-        } else if (shape == 5) {
-            facet = 0.94 + clamp(uv.y, -1.0, 1.0) * 0.13;
-        } else if (shape == 6) {
-            facet = 0.88 + fract(uv.y * 3) * 0.20;
-        }
-        color *= facet + ridge * 0.10;
-        float alpha = 0.68 * lighting.z * lighting.w * mix(0.45, 1.0, in.detail.x);
-        return float4(color * alpha, alpha);
+        color *= 1 - pattern * lighting.z;
+        return float4(color, 1) * presence(in.normal.w, lighting);
     }
+
+    struct GroundOut { float4 position [[position]]; float2 light; };
+    vertex GroundOut groundVertex(uint v [[vertex_id]], const device float4 *vertices [[buffer(0)]],
+                                  constant float4x4 &matrix [[buffer(1)]]) {
+        GroundOut out; float4 point = vertices[v];
+        out.position = clip(matrix * float4(point.xy, 0.03, 1));
+        out.light = point.zw;
+        return out;
+    }
+    fragment float4 groundFragment(GroundOut in [[stage_in]], constant float4 &lighting [[buffer(0)]]) {
+        float falloff = in.light.y * in.light.y * lighting.w;
+        float shadow = falloff * mix(0.20, 0.34, lighting.x);
+        float glow = falloff * in.light.x * lighting.y * 0.30;
+        return float4(warmLight * glow, shadow * (1 - glow));
+    }
+
     struct CompositeOut { float4 position [[position]]; float2 uv; };
     vertex CompositeOut compositeVertex(uint v [[vertex_id]]) {
         CompositeOut out;

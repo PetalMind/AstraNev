@@ -1,7 +1,6 @@
 # Otoczenie mapy iOS
 
-Od iOS **1.1.139 (141)** otoczenie zawiera 62 gotowe modele Kenney CC0:
-domy, bloki, wieżowce, obiekty przemysłowe, drzewa, dwie ławki, latarnię,
+Otoczenie zawiera 16 gotowych modeli Kenney CC0: drzewa, dwie ławki, latarnię,
 sygnalizator i słupek. Modele są dostępne od z15; podczas nawigacji mają niższe
 progi rozmiaru na ekranie, a dalszy plan wykorzystuje uproszczone siatki.
 Siatki są dołączone do aplikacji i zastępują tylko zgodne obiekty danych mapy.
@@ -55,21 +54,58 @@ Wypełnione wstęgi ścieżek mają szerokość kartograficzną zależną od zbl
 
 Przy skonfigurowanym MapTiler główne budynki pochodzą z zestawu Buildings i wykorzystują `height` i `height_min`, pomijając obiekty podziemne. Mapa bazowa kończy swoje budynki na z15, aby geometrie obu dostawców nie nakładały się. Bez konfiguracji Planet v4 pozostają `render_height`, `render_min_height` i `hide_3d` OpenFreeMap. Są to wysokości przybliżone dostawców, bez lokalnego zgadywania kondygnacji; nie jest to model fotogrametryczny. Brak dodatniej wysokości pozostawia obrys 2D. Dotychczasowe ustawienia 3D, elewacje, dachy i dekoracyjne oświetlenie korzystają z wybranego źródła budynków. Gdy szczegółowe kafle Buildings nie udostępniają widocznych budynków, pozostaje zastępcza geometria Planet v4. Oba zestawy nie są stale rysowane jeden na drugim. Dopasowanie zastępczego obrysu sprawdza rzeczywiste przecięcie powierzchni, wszystkie zajęte komórki przestrzenne i otwory dziedzińców, zamiast wyłącznie punktu środkowego. Raz zastąpiony obrys nie powraca wskutek przejściowego braku szczegółowego kafla, dopóki pozostaje w pamięci obserwacji.
 
-`BuildingVisualResolver` dobiera paletę wyłącznie z własnego `class/subclass` obrysu: handel, supermarket, hotel, biuro, medycyna, edukacja, religia, sport, przemysł i budynki publiczne mają odrębne, stonowane odcienie dnia i nocy. Nieznana i mieszkalna zabudowa zachowuje neutralne beże/szarości. `facade_color` jest domieszką rzeczywistych danych do tej palety; niepoprawny kolor wraca do palety funkcjonalnej. Dach i ściany należą do tej samej natywnej bryły i korzystają ze wspólnej palety oraz oświetlenia silnika mapy. Wysokości nie są zwiększane dla wyróżnienia atrakcji.
+### Wygląd budynków
 
-POI pojedynczego najemcy nie zmienia klasy ani koloru całego budynku. Galeria może mieć obrys handlowy i kilka niezależnych sklepów, aptek oraz restauracji. Nie wykonujemy przestrzennego przypisania POI do całego obrysu bez potwierdzenia w danych.
+Od iOS **1.1.198 (200)** cała zabudowa ma jedną paletę i jeden kierunek światła.
+Wcześniej bryła, elewacja i gotowe modele miały osobne kolory, więc budynek
+zmieniał wygląd przy zbliżaniu, a modele odstawały od sąsiadów.
 
-Okna są dekoracją proceduralną, a nie informacją o rzeczywistych oknach czy obecności mieszkańców. `MapBuildingFacadeLayer` rysuje je w osobnej warstwie Metal na ścianach obrysów używanego źródła budynków. Nie nakłada wzoru okien na dach. Własna maska głębokości uwzględnia ściany, dachy, wklęsłe obrysy i otwory dziedzińców, aby zasłonięte okna nie prześwitywały przez budynki.
+![Podgląd zabudowy: domy i miasto w dzień oraz w nocy](images/buildings-preview.png)
 
-Warstwa fasad znajduje się bezpośrednio nad ostatnią bryłą budynku, pod późniejszymi etykietami miejsc i nakładkami nawigacji. Nie jest kotwiczona do pierwszego symbolu: strzałki kierunku jazdy w stylu Liberty występują przed budynkami i takie zakotwiczenie pozwalałoby bryłom przykryć światła. Odświeżanie geometrii nie wymaga pełnego załadowania pozostałych źródeł mapy. Końcowe odświeżenie jest zaplanowane również wtedy, gdy mapa przestaje rysować kolejne klatki, z ograniczeniem do jednego odświeżenia na sekundę.
+Podgląd powstał poza aplikacją: produkcyjna geometria i shader na przykładowych
+obrysach. Nie jest zrzutem z iPhone'a.
 
-`BuildingVisualResolver` dobiera rozstaw i udział zapalonych okien dla zabudowy mieszkalnej, biur, hoteli, handlu i obiektów publicznych. Magazyny, hale, garaże, budynki gospodarcze i obiekty sakralne lub zabytkowe nie dostają standardowej siatki. Nieznane większe budynki mają oszczędny profil neutralny. Kondygnacje wynikają z dostępnych poziomów albo z dekoracyjnego podziału istniejącej wysokości; nie zwiększa to bryły budynku. Identyfikator budynku i pozycja ściany wyznaczają stały układ świateł.
+**Kolor.** `MapBuildingAppearance` ma po cztery odcienie tynku na rodzaj zabudowy.
+Rodzaj wynika wyłącznie z `subclass`/`class` obrysu, a odcień z identyfikatora
+budynku, więc jest stały. Ta sama barwa trafia do natywnej bryły, obrysu 2D
+i elewacji. Noc nie ma osobnej palety: barwa dzienna ustępuje granatowi `#101722`.
+`facade_color` i `roof_color` z danych są domieszką 60% do palety.
 
-Detal działa przy włączonych budynkach 3D, nachyleniu większym niż 35° i zoomie od 17,5. Do z18 obejmuje wybrane większe budynki; od z18 pojawia się pełniejsza siatka oraz minimalna poświata przy podstawie ścian. W dzień okna pozostają słabym rytmem fasady. Światła i miękkie halo działają wyłącznie na ciemnej mapie, a tryb automatyczny wykorzystuje istniejące obliczenie położenia Słońca. Detal maleje poza środkiem ekranu i podczas nawigacji. Mapa satelitarna oraz zatrzymane renderowanie wyłączają warstwę.
+**Dachy.** Powstają od z17 przy nachyleniu ponad 27°, razem z elewacjami.
 
-Geometria powstaje po zmianie widoku lub danych kafli, zamiast przy każdej klatce. Instancjonowanie obejmuje całe ściany; siatkę okien oblicza shader. Limity obejmują 240 budynków w masce, maksymalnie 90 budynków z detalem oraz prywatne tekstury o dłuższym boku do 2048 pikseli. Nie dodajemy fizycznego oświetlenia, animowanego migania, atlasu materiałów ani modelowania kształtu dachów nieobsługiwanego przez obecną bryłę MapLibre.
+| Dach | Kiedy |
+| --- | --- |
+| Dwuspadowy lub czterospadowy | `roof_shape` w danych albo niski dom: mieszkalny do 12 m i 420 m², bez podanego typu 3,5–10 m i 48–260 m² |
+| Płaski z attyką | Pozostałe budynki, dziedzińce i złożone obrysy |
+| Nadbudówka klatki lub windy | Prostokątne budynki od 12 m wysokości |
+| Płaski bez detalu | Budynki przecięte krawędzią kafla lub złożone z kilku części |
 
-Neutralny wariant koloru bryły wynika z wysokości dostawcy, bez identyfikatora obiektu w kaflu, który może zmieniać się przy zmianie zbliżenia lub źródła. Dach rysuje wyłącznie natywna bryła budynku. Dodatkowa ekstrudowana nakładka, odsunięta o 2 cm, powodowała konflikt głębokości i migotanie między kolorem bryły i dachu podczas ruchu kamery, dlatego została usunięta. Osobny `roof_color` nie jest obecnie nakładany. Bryły wszystkich źródeł mają stałe krycie 1, bez animacji krycia i bez wzoru. Omija to ścieżkę półprzezroczystych ekstrudowanych warstw z dodatkowym przebiegiem głębokości i maski stencil w Metal (znany problem MapLibre #1589). Budynki nie stają się półprzezroczyste podczas nawigacji; ich oświetlenie i kolory nadal wynikają z trybu mapy. Dawny powtarzany wzór okien oraz szwów dachów nie jest nakładany na bryłę. Okna i nocne oświetlenie pozostają dekoracją kartograficzną. Nie określają rzeczywistego materiału, kondygnacji, układu okien ani zamieszkania. `roof_shape` jest dostępne w źródle, ale obecne `MLNFillExtrusionStyleLayer` nie modeluje połaci ani kopuł. Nie zastępujemy ich zgadywaną geometrią.
+Dach skośny wystaje najwyżej 4,2 m ponad wysokość z danych, a okap 0,35 m poza
+obrys. **Bez `roof_shape` kształt dachu jest umowny.** Obrys i wysokość ścian
+pozostają zgodne z danymi.
+
+**Elewacje.** Shader rysuje cokół, gzyms, okna z ramą i cieniem ościeża, witryny
+w parterach oraz balkony na budynkach mieszkalnych od czterech kondygnacji.
+Biura mają pasy szkła, hale pionowe żebra, a obiekty sakralne i zabytkowe
+nie dostają siatki okien. Okna, balkony i nocne światła są dekoracją: nie
+informują o rzeczywistym układzie ani obecności mieszkańców. Przy podstawie
+ścian leży miękki cień.
+
+POI pojedynczego najemcy nie zmienia klasy ani koloru całego budynku.
+
+**Renderowanie.** `MapBuildingFacadeLayer` rysuje elewacje i dachy w osobnej
+warstwie Metal bezpośrednio nad bryłami, pod etykietami i trasą. Własna maska
+głębokości uwzględnia ściany, dachy i dziedzińce, więc zasłonięte okna nie
+prześwitują. Nie jest kotwiczona do pierwszego symbolu, bo strzałki kierunku
+jazdy w stylu Liberty występują przed budynkami. Natywne bryły mają stałe
+krycie 1, bez wzoru: omija to problem MapLibre #1589 z półprzezroczystymi bryłami.
+
+Geometria powstaje po zmianie widoku lub danych kafli, a nie w każdej klatce.
+Limity to 240 budynków w masce, 90 z detalem (48 w trybie ograniczonym),
+90 000 wierzchołków dachów i tekstury o boku do 2048 pikseli. Detal maleje poza
+środkiem ekranu i podczas nawigacji, a z daleka siatka okien przechodzi w średnią
+barwę zamiast migotać. Światła działają tylko na ciemnej mapie; tryb automatyczny
+korzysta z położenia Słońca. Satelita i zatrzymane renderowanie wyłączają warstwę.
 
 ## Funkcja i ważność POI
 
@@ -165,7 +201,10 @@ Warstwy bazowe korzystają z istniejących paczek offline. Źródło MapTiler do
 - `MapEnvironmentStyle.swift`: bazowe powierzchnie, kolej, woda i etykiety.
 - `MapTilerEnvironmentStyle.swift`: źródła Planet v4 i Buildings oraz ich warstwy.
 - `MapSurfaceNetworkRenderer.swift` i `MapSurfaceNetworkGeometry.swift`: automatyczne scalanie powierzchni pieszych i dopasowanie pasów przejść do dostępnej geometrii jezdni.
-- `MapBuildingAppearance.swift`: palety brył i dachów oraz `BuildingVisualResolver`.
+- `MapBuildingAppearance.swift`: wspólna paleta, rodzaje zabudowy i materiały dachów.
+- `MapBuildingMesh.swift`: ściany, maska głębokości i cień przy gruncie.
+- `MapBuildingRoof.swift`: kształty dachów, attyki i nadbudówki.
+- `MapBuildingFacadeLayer.swift`: warstwa Metal i shader elewacji.
 - `MapStreetFurnitureGeometry.swift`, `MapStreetFurnitureRenderer.swift`: umowne bryły ławek i latarni na rzeczywistych punktach mapy.
 - `MapPOIVisualRenderer.swift`: ważność, normalizacja, usuwanie duplikatów i podświetlenie POI.
 - `MapCrosswalkAppearance.swift`: pasy przejść, normalizacja kierunku względem jezdni, usuwanie duplikatów kafli, pochylenie, obrót, kolory i skala zależna od zbliżenia.

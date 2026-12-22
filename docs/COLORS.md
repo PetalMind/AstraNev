@@ -66,7 +66,7 @@ Szkło jest warstwą pływającą nad mapą, a płytki leżą na nim lub na tle 
 | Warstwa | Dzień | Noc |
 | --- | --- | --- |
 | Tło | `#F3F2EF` | `#171C24` |
-| Budynki bez znanego przeznaczenia | sześć jasnych, neutralnych odcieni od `#D8DFE3` do `#EDEAE4` | sześć ciemnych odcieni od `#26333F` do `#302F36` |
+| Budynki bez znanego przeznaczenia | cztery ciepłe odcienie od `#E2E2DD` do `#EBE5DA` | ta sama barwa ustępująca `#101722` (15% dnia) |
 | Parki | `#CFE6C3` | `#253D32` |
 | Lasy | `#BFDCB4` | `#21362B` |
 | Woda | `#A9D5E8` | `#1C3E52` |

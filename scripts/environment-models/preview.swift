@@ -26,12 +26,7 @@ context.setFillColor(CGColor(gray: 0.94, alpha: 1))
 context.fill(CGRect(x: 0, y: 0, width: width, height: height))
 
 func label(_ id: String) -> String {
-    if id.hasPrefix("house-") { return "Dom " + id.suffix(1).uppercased() }
-    if id.hasPrefix("block-") { return "Blok " + id.suffix(1).uppercased() }
-    if id.hasPrefix("tower-") { return "Wieżowiec " + id.suffix(1).uppercased() }
-    if id.hasPrefix("industrial-") { return "Obiekt przemysłowy " + id.suffix(1).uppercased() }
     let names = ["bench": "Ławka", "bench-park": "Ławka parkowa", "bollard-column": "Słupek",
-        "commercial-a": "Budynek usługowy A", "commercial-b": "Budynek usługowy B",
         "street-lamp": "Latarnia", "traffic-signal": "Sygnalizator", "tree-branched": "Drzewo rozłożyste",
         "tree-broad": "Drzewo z szeroką koroną", "tree-conifer": "Drzewo iglaste A",
         "tree-pineDefaultA": "Drzewo iglaste B", "tree-pineRoundA": "Drzewo iglaste C",
@@ -78,9 +73,6 @@ for (index, file) in files.enumerated() {
             if color.y >= color.x * 1.2 { color = color * 0.35 + SIMD3(0.30, 0.49, 0.25) * 0.65 }
             let z = face.prefix(3).map { vertices[$0].z }.reduce(0, +) / 3
             let q = max(0, min(1, z / 0.7)); shade *= 0.77 + 0.23 * q * q * (3 - 2 * q)
-        } else if ["house-", "commercial-", "block-", "tower-", "industrial-"].contains(where: id.hasPrefix),
-                  color.y > color.x * 1.35, color.y > color.z * 1.05, vertices[face[0]].z > 0.28 {
-            color = SIMD3(0.43, 0.39, 0.35)
         }
         context.setFillColor(CGColor(red: color.x * shade, green: color.y * shade, blue: color.z * shade, alpha: 1))
         let path = CGMutablePath()

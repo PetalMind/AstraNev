@@ -76,8 +76,6 @@ final class NaviAstraMapStyle {
     private var poiRouteFilter: MapPOIRouteFilter = .unrestricted
     private var configured = false
     private var buildingFacadeLayer: MapBuildingFacadeLayer?
-    private var buildingHeightKey = "render_height"
-    private var buildingBaseKey = "render_min_height"
 
     func reset() {
         suspendDetails()
@@ -97,8 +95,6 @@ final class NaviAstraMapStyle {
         poiRouteFilter = .unrestricted
         configured = false
         buildingFacadeLayer = nil
-        buildingHeightKey = "render_height"
-        buildingBaseKey = "render_min_height"
     }
 
     func updateSatelliteRecovery(on map: MLNMapView, enabled: Bool, renderingEnabled: Bool) {
@@ -221,25 +217,18 @@ final class NaviAstraMapStyle {
                 case "landuse":
                     layer.fillColor = MapEnvironmentStyle.landuseColor(dark: dark)
                     continue
-                case "building": fill = color(dark ? NaviAstraColorPalette.mapBuildingNight
-                                                   : NaviAstraColorPalette.mapBuildingDay)
+                case "building":
+                    MapBuildingAppearance.apply(to: layer, dark: dark, navigating: navigating)
+                    continue
                 case "aeroway": fill = color(dark ? 0x2B3C48 : 0xDCE4E8)
                 default: continue
                 }
                 layer.fillColor = NSExpression(forConstantValue: fill)
-                if source == "building" {
-                    layer.fillColor = MapBuildingAppearance.color(dark: dark, heightKey: "render_height")
-                    layer.fillOpacity = NSExpression(forConstantValue: navigating ? 0.50 : 0.88)
-                    layer.fillOutlineColor = MapBuildingAppearance.outline(dark: dark)
-                }
             }
             if let layer = layer as? MLNFillExtrusionStyleLayer,
                layer.sourceLayerIdentifier == "building" {
                 layer.isVisible = settings.overlays.buildings3D && settings.cameraMode == .threeD
-                layer.fillExtrusionColor = MapBuildingAppearance.color(dark: dark, heightKey: "render_height")
-                MapBuildingAppearance.applySolidRendering(to: layer)
-                layer.fillExtrusionHasVerticalGradient = NSExpression(forConstantValue: true)
-                layer.fillExtrusionRoundedCornerDistance = NSExpression(forConstantValue: MapBuildingAppearance.cornerDistance)
+                MapBuildingAppearance.apply(to: layer, dark: dark)
             }
             if let layer = layer as? MLNLineStyleLayer {
                 let source = layer.sourceLayerIdentifier ?? ""
@@ -483,22 +472,13 @@ final class NaviAstraMapStyle {
 
     private func installBuildingFacadeLayer(in style: MLNStyle) {
         guard style.layer(withIdentifier: MapBuildingFacadeLayer.layerID) == nil,
-              let building = (style.layer(withIdentifier: MapTilerEnvironmentStyle.buildingLayerID) as? MLNFillExtrusionStyleLayer)
-                ?? style.layers.compactMap({ $0 as? MLNFillExtrusionStyleLayer })
-                    .last(where: { $0.sourceLayerIdentifier == "building" }) else { return }
-        let planet = building.identifier == MapTilerEnvironmentStyle.buildingLayerID
-        buildingHeightKey = planet ? "height" : "render_height"
-        buildingBaseKey = planet ? "height_min" : "render_min_height"
-        // Keep one native body and its exact roof geometry. The existing facade
-        // pass tints the same triangulated roof inside its own depth-tested color
-        // target; it never adds a competing offset extrusion or changes its height.
-        let layer = MapBuildingFacadeLayer(identifier: MapBuildingFacadeLayer.layerID)
+              let topBuilding = style.layers.last(where: {
+                  ($0 as? MLNFillExtrusionStyleLayer)?.sourceLayerIdentifier == "building"
+              }) else { return }
         // Road-arrow symbols precede buildings in Liberty. Anchoring to the first
         // symbol puts the lights underneath the bodies that they decorate.
         // Use the last body instead; place labels and route overlays stay above.
-        let topBuilding = style.layers.last {
-            ($0 as? MLNFillExtrusionStyleLayer)?.sourceLayerIdentifier == "building"
-        } ?? building
+        let layer = MapBuildingFacadeLayer(identifier: MapBuildingFacadeLayer.layerID)
         style.insertLayer(layer, above: topBuilding)
         buildingFacadeLayer = layer
     }
@@ -512,13 +492,7 @@ final class NaviAstraMapStyle {
     func updateBuildingFacades(on map: MLNMapView, settings: MapSettings, dark: Bool) {
         updateBuildingFacadeVisibility(on: map, settings: settings, dark: dark, renderingEnabled: true)
         guard let style = map.style else { return }
-        let visibleBuildings = Set(style.layers.compactMap { layer -> String? in
-            guard let extrusion = layer as? MLNFillExtrusionStyleLayer,
-                  MapTilerEnvironmentStyle.isBuildingLayer(extrusion), extrusion.isVisible else { return nil }
-            return extrusion.identifier
-        })
-        buildingFacadeLayer?.updateGeometry(on: map, layerIDs: visibleBuildings,
-                                           heightKey: buildingHeightKey, baseKey: buildingBaseKey)
+        buildingFacadeLayer?.updateGeometry(on: map, layerIDs: MapTilerEnvironmentStyle.visibleBuildingBodies(in: style))
     }
 
     private func installVegetationPatternLayers(in style: MLNStyle) {

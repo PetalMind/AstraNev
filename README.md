@@ -20,10 +20,10 @@ Tryb „Satelitarna” łączy bezpłatne zdjęcia lotnicze GUGiK w Polsce z glo
 
 W iOS 1.1.148 (150) wyniki miejsc pojawiają się stopniowo, a czasy i odległości pochodzą z tras dla wybranego środka transportu. Brak danych pozostaje jawny. Zabudowa 3D ma zróżnicowane proceduralne elewacje na obrysach i wysokościach źródłowych; [zakres i ograniczenia](docs/OBIEKTY_MAPY_3D.md). Podczas prowadzenia osadzony widżet Live Activity pokazuje schemat trasy, pozycję i kolejny manewr na ekranie blokady oraz w Dynamic Island; [działanie w tle i ograniczenia urządzeń](docs/BACKGROUND_NAVIGATION.md).
 
-Mapa standardowa 3D wykorzystuje 62 gotowe modele Kenney CC0: domy, bloki,
-wieżowce, obiekty przemysłowe, drzewa i wyposażenie ulic. Modele są dołączone
-do aplikacji i dopasowywane do danych otoczenia. Działają od z15, z uproszczonymi
-siatkami i wcześniejszą widocznością podczas nawigacji.
+Mapa standardowa 3D wykorzystuje 16 gotowych modeli Kenney CC0: drzewa
+i wyposażenie ulic. Modele są dołączone do aplikacji i dopasowywane do danych
+otoczenia. Działają od z15, z uproszczonymi siatkami i wcześniejszą
+widocznością podczas nawigacji.
 [Katalog, źródła i ograniczenia](docs/ENVIRONMENT_MODELS.md).
 
 Kamera samochodowa „Nurt” dostosowuje widok do czasu do manewru, krzywizny trasy i miejsca między panelami. Utrzymuje wspólną pozycję ze znacznikiem, pokazuje drogę za skrętem i łagodnie przywraca szerszy widok. [Analiza, porównanie i zasady kamery](docs/NAVIGATION_CAMERA.md).
