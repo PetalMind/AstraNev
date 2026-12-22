@@ -412,7 +412,7 @@ struct OpenStreetMapPlaceDetailsProvider: PlaceDetailsProvider {
 
     private static func matchesFuelIdentity(_ details: PlaceDetails, identity: PlaceIdentity) -> Bool {
         guard let object = NominatimFuelStationLookup.object(for: identity), details.id == object.cacheKey,
-              PaliwoMapaFuelPriceProvider.isFuelStation(category: details.category),
+              FuelStationCategory.matches(details.category),
               let coordinate = details.coordinate, coordinate.distance(to: identity.coordinate) <= 150,
               !PlaceAddressMatching.hasStreetConflict(identity.address, actual: details.address) else { return false }
         if let expected = identity.address.flatMap(PhotonSearchProvider.houseNumber(in:)),
@@ -424,7 +424,7 @@ struct OpenStreetMapPlaceDetailsProvider: PlaceDetailsProvider {
     /// per card. Matching remains branch-specific before any schedule is cached.
     func fuelStationHoursDetails(for identities: [PlaceIdentity]) async throws -> [String: PlaceDetails] {
         let identities = Array(identities.filter {
-            PaliwoMapaFuelPriceProvider.isFuelStation(category: $0.category)
+            FuelStationCategory.matches($0.category)
         }.prefix(8))
         guard !identities.isEmpty else { return [:] }
         let selectors = Set(identities.map { identity in
@@ -451,7 +451,7 @@ struct OpenStreetMapPlaceDetailsProvider: PlaceDetailsProvider {
     }
 
     static func fuelStationMatch(in elements: [Element], for identity: PlaceIdentity) -> Element? {
-        guard PaliwoMapaFuelPriceProvider.isFuelStation(category: identity.category) else { return nil }
+        guard FuelStationCategory.matches(identity.category) else { return nil }
         let stations = elements.filter { $0.tags?["amenity"] == "fuel" }
         if identity.provider == .openStreetMap, let type = identity.osmType,
            let externalID = identity.externalID, let object = OpenStreetMapObjectID("\(type):\(externalID)") {

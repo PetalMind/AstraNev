@@ -180,7 +180,7 @@ enum SearchDeduplicator {
             // Category searches describe a type of place, not a person whose
             // contact name happens to contain the same words.
             if intent.intent == .category, result.isContact { continue }
-            if intent.photonTag == "amenity:fuel", !PaliwoMapaFuelPriceProvider.isFuelStation(category: result.category) {
+            if intent.photonTag == "amenity:fuel", !FuelStationCategory.matches(result.category) {
                 continue
             }
             if let parcelQuery = intent.parcelQuery {

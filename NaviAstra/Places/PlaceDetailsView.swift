@@ -139,14 +139,11 @@ struct PlaceDetailsView: View {
             }
 
             if presentation != .compact, result.isPOI,
-               PaliwoMapaFuelPriceProvider.isFuelStation(category: details?.category ?? result.category) {
-                if let onAddFuelEntry {
-                    AstraActionButton("Dodaj tankowanie", symbol: "fuelpump.fill", kind: .secondary) {
-                        onAddFuelEntry(fuelPriceIdentity)
-                    }
-                    .accessibilityHint("Zapisz tankowanie na wybranej stacji")
+               FuelStationCategory.matches(details?.category ?? result.category), let onAddFuelEntry {
+                AstraActionButton("Dodaj tankowanie", symbol: "fuelpump.fill", kind: .secondary) {
+                    onAddFuelEntry(fuelStationIdentity)
                 }
-                PlaceFuelPricesSection(identity: fuelPriceIdentity)
+                .accessibilityHint("Zapisz tankowanie na wybranej stacji")
             }
 
             if presentation == .full {
@@ -207,7 +204,7 @@ struct PlaceDetailsView: View {
             onRouteFromPlace: onRouteFromPlace)
     }
 
-    private var fuelPriceIdentity: PlaceIdentity {
+    private var fuelStationIdentity: PlaceIdentity {
         var identity = result.placeIdentity
         identity.brand = details?.brand ?? identity.brand
         identity.operatorName = details?.operatorName ?? identity.operatorName
