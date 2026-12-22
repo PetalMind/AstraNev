@@ -147,6 +147,10 @@ enum SearchRanking {
         if intent.intent == .category, !categoryFilter.isEmpty {
             score += category.contains(categoryFilter) ? 240 : 0
         }
+        // A town typed by name is the town itself, not a shop named after it.
+        if intent.intent == .place, name == query {
+            score += Double(SearchLocality.townRank(result)) * 100
+        }
         if let importance = result.photonImportance {
             score += min(1, max(0, importance)) * 80
         }
@@ -185,7 +189,11 @@ enum SearchDeduplicator {
                 let names = [result.destination.name, result.brand, result.operatorName]
                     .compactMap { $0 }.map(SearchRanking.normalizedIdentity)
                 let query = SearchRanking.normalizedIdentity(intent.text)
-                guard names.contains(where: { $0.contains(query) }) else { continue }
+                // Short brands need a whole word: "OBI" is not "Mobilis".
+                let titles = [result.destination.name, result.brand, result.operatorName].compactMap { $0 }
+                guard query.count >= 5 ? names.contains(where: { $0.contains(query) })
+                    : names.contains(query) || titles.contains(where: { SearchLocality.containsWords(of: intent.text, in: $0) })
+                else { continue }
             }
             if intent.alongRoute {
                 guard MapMatcher.project(result.destination.coordinate, onto: context.route)

@@ -148,7 +148,10 @@ extension NavigationSession {
             state.errorMessage = "Możesz dodać maksymalnie 8 przystanków pośrednich."
             return
         }
-        guard !state.waypoints.contains(where: { $0.coordinate == destination.coordinate }) else { return }
+        guard !state.waypoints.contains(where: { $0.coordinate == destination.coordinate }) else {
+            state.errorMessage = "Ten przystanek jest już na trasie."
+            return
+        }
         let isActiveTrip = state.status == .navigating || state.status == .rerouting
         let activeOrigin = isActiveTrip ? state.location?.coordinate : nil
         if isActiveTrip, activeOrigin == nil {
@@ -170,13 +173,32 @@ extension NavigationSession {
     }
 
     func removeWaypoint(_ id: UUID) async {
-        if state.waypoints.contains(where: { $0.id == id }) {
-            tripSession?.routeQuality.invalidateForPlanChange()
-        }
+        guard state.waypoints.contains(where: { $0.id == id }) else { return }
+        guard let activeOrigin = editingOriginDuringTrip() else { return }
+        tripSession?.routeQuality.invalidateForPlanChange()
         state.waypoints.removeAll { $0.id == id }
         state.pendingWaypointIDs.removeAll { $0 == id }
+        state.waypointNavigationTargets[id] = nil
+        if case .active(let origin) = activeOrigin {
+            tripSession?.waypoints.removeAll { $0.id == id }
+            await reroute(from: origin)
+            return
+        }
         state.evChargingStops = []
         if let final = state.destination { await preview(final) }
+    }
+
+    private enum EditingOrigin { case planning, active(Coordinate) }
+
+    /// Editing stops of an active trip recalculates the current route. A preview
+    /// would end the trip, so without a position the edit waits instead.
+    private func editingOriginDuringTrip() -> EditingOrigin? {
+        guard state.status == .navigating || state.status == .rerouting else { return .planning }
+        guard let origin = state.location?.coordinate else {
+            state.errorMessage = "Poczekaj na ustalenie pozycji GPS, aby zmienić przystanki aktywnej trasy."
+            return nil
+        }
+        return .active(origin)
     }
 
     func moveWaypoint(_ id: UUID, by offset: Int) async {
@@ -189,12 +211,17 @@ extension NavigationSession {
     func reorderWaypoint(_ id: UUID, to targetIndex: Int) async {
         guard let sourceIndex = state.waypoints.firstIndex(where: { $0.id == id }) else { return }
         let boundedTarget = min(max(0, targetIndex), state.waypoints.count - 1)
-        guard sourceIndex != boundedTarget else { return }
+        guard sourceIndex != boundedTarget, let activeOrigin = editingOriginDuringTrip() else { return }
         tripSession?.routeQuality.invalidateForPlanChange()
         let waypoint = state.waypoints.remove(at: sourceIndex)
         state.waypoints.insert(waypoint, at: boundedTarget)
         let pendingWaypointIDs = Set(state.pendingWaypointIDs)
         state.pendingWaypointIDs = state.waypoints.map(\.id).filter { pendingWaypointIDs.contains($0) }
+        if case .active(let origin) = activeOrigin {
+            tripSession?.waypoints = state.waypoints
+            await reroute(from: origin)
+            return
+        }
         state.evChargingStops = []
         if let final = state.destination { await preview(final) }
     }
@@ -238,7 +265,10 @@ extension NavigationSession {
 
     func optimizeWaypoints() async {
         guard state.waypoints.count >= 2, state.status != .navigating, state.status != .rerouting else { return }
+        // Starting the optimization cancels a preview that is still in flight.
+        let interruptsPreview = state.status == .routeCalculating
         requestGeneration += 1
+        let generation = requestGeneration
         roadPlanningCancellationToken?.cancel()
         let token = TransitPlanningCancellationToken()
         roadPlanningCancellationToken = token
@@ -246,11 +276,25 @@ extension NavigationSession {
             await performWaypointOptimization()
         }
         if roadPlanningCancellationToken === token { roadPlanningCancellationToken = nil }
+        // Without a new order nobody would finish the interrupted calculation.
+        if interruptsPreview, generation == requestGeneration, state.status == .routeCalculating,
+           let destination = state.destination {
+            let message = state.errorMessage
+            await preview(destination)
+            if state.status == .routePreview, state.errorMessage == nil { state.errorMessage = message }
+        }
     }
 
     private func performWaypointOptimization() async {
-        guard state.waypoints.count >= 2, let destination = state.destination,
-              let origin = await resolvedRouteOriginCoordinate(for: state.transportMode) else { return }
+        guard state.waypoints.count >= 2, let destination = state.destination else { return }
+        let startedGeneration = requestGeneration
+        guard let origin = await resolvedRouteOriginCoordinate(for: state.transportMode) else {
+            if startedGeneration == requestGeneration {
+                state.errorMessage = "Czekam na dokładną pozycję GPS."
+            }
+            return
+        }
+        guard startedGeneration == requestGeneration else { return }
         guard state.transportMode == .car || state.transportMode == .walking || state.transportMode == .bicycle else {
             state.errorMessage = "Optymalizacja przystanków jest dostępna dla tras samochodowych, pieszych i rowerowych."
             return
@@ -285,7 +329,7 @@ extension NavigationSession {
             await preview(destination)
         } catch {
             guard generation == requestGeneration, RoadRoutingContext.cancellationToken?.isCancelled != true else { return }
-            state.errorMessage = "Nie udało się zoptymalizować kolejności: \(error.localizedDescription)"
+            state.errorMessage = "Nie udało się zoptymalizować kolejności: \(RoutingErrorMessage.text(for: error))"
         }
     }
 

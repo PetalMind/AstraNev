@@ -24,7 +24,7 @@ enum WebsiteOpeningHoursProvider {
     static func enrich(_ original: PlaceDetails, for identity: PlaceIdentity,
                        forceRefresh: Bool = false) async -> PlaceDetails {
         guard original.openingHours == nil, identity.category != "parcel_pickup",
-              original.category != "parcel_pickup", let raw = original.website,
+              original.category != "parcel_pickup", let raw = original.websiteURL?.absoluteString,
               let url = safeURL(raw), let host = url.host else { return original }
         if !forceRefresh, let checked = original.websiteHoursCheckedAt,
            Date().timeIntervalSince(checked) < 6 * 3_600 { return original }

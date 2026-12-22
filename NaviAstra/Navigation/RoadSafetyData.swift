@@ -1067,7 +1067,9 @@ enum RoadDataError: LocalizedError {
         case .invalidRoute: "Nie ma geometrii trasy do pobrania danych drogowych."
         case .unavailable: "Usługa OpenStreetMap jest chwilowo niedostępna."
         case .invalidResponse: "Usługa OpenStreetMap zwróciła nieprawidłowe dane."
-        case .server(let status): "Usługa OpenStreetMap zwróciła błąd HTTP \(status)."
+        case .server(let status): status == 429
+            ? "Usługa OpenStreetMap ograniczyła liczbę zapytań. Dane drogowe pojawią się później."
+            : "Usługa OpenStreetMap jest chwilowo niedostępna."
         }
     }
 }

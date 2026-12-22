@@ -37,7 +37,9 @@ enum RoutingError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidEndpoint: "Nieprawidłowy adres serwera tras."
-        case .server(let code): "Serwer tras zwrócił błąd HTTP \(code)."
+        case .server(let code): code == 429
+            ? "Serwer tras osiągnął limit zapytań. Odczekaj chwilę i spróbuj ponownie."
+            : "Serwer tras jest chwilowo niedostępny. Spróbuj ponownie później."
         case .invalidResponse: "Serwer tras zwrócił nieprawidłową trasę."
         case .network: "Nie można połączyć się z serwerem tras. Sprawdź dostęp do internetu i spróbuj ponownie."
         }

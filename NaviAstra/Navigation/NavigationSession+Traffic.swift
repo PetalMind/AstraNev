@@ -60,7 +60,7 @@ extension NavigationSession {
             } catch {
                 guard generation == trafficGeneration else { return }
                 publishTrafficSnapshot()
-                state.trafficStatus = .unavailable(error.localizedDescription)
+                state.trafficStatus = .unavailable(RoutingErrorMessage.text(for: error))
             }
         }
     }
@@ -160,7 +160,7 @@ extension NavigationSession {
             if trafficError == nil || !flowSamples.isEmpty {
                 self.state.trafficStatus = .available
             } else if let trafficError {
-                self.state.trafficStatus = .unavailable(trafficError.localizedDescription)
+                self.state.trafficStatus = .unavailable(RoutingErrorMessage.text(for: trafficError))
             }
             if let published = self.state.traffic {
                 let closureAhead = self.confirmedClosureAhead(in: published, on: route,

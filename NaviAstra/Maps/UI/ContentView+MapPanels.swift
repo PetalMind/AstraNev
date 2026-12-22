@@ -716,7 +716,7 @@ extension ContentView {
                                 in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .buttonStyle(.plain)
-            .disabled(navigationStore.state.status != .routePreview)
+            .disabled(navigationStore.state.status != .routePreview && navigationStore.state.status != .navigating)
             .accessibilityLabel("Usuń przystanek \(index + 1)")
         }
         .frame(minHeight: 44)

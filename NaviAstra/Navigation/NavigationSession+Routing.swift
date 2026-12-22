@@ -78,7 +78,7 @@ extension NavigationSession {
             state.status = .navigating
             updateNavigationCameraState()
             if error is CancellationError { return }
-            state.errorMessage = "Nie udało się przeliczyć trasy: \(error.localizedDescription)"
+            state.errorMessage = "Nie udało się przeliczyć trasy: \(RoutingErrorMessage.text(for: error))"
         }
     }
 

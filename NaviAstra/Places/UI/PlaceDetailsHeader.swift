@@ -115,8 +115,8 @@ struct PlaceDetailsQuickContact: View {
             layout { contactLinks }
                 .font(.subheadline.weight(.semibold))
 
-            if showsPhoneNumber, details.phoneURL != nil, let phone = details.phone {
-                Text("Telefon: \(phone)")
+            if showsPhoneNumber, details.phoneURL != nil {
+                Text("Telefon: \(details.phoneNumbers.joined(separator: ", "))")
                     .font(.caption)
                     .foregroundStyle(Color.naviTextSecondary)
                     .textSelection(.enabled)
@@ -133,11 +133,19 @@ struct PlaceDetailsQuickContact: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
             }
-            .accessibilityLabel("Zadzwoń: \(details.phone ?? "")")
+            .accessibilityLabel("Zadzwoń: \(details.phoneNumbers.first ?? "")")
         }
         if let url = details.websiteURL {
             Link(destination: url) {
                 Label("Witryna", systemImage: "globe")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+            }
+        }
+        if let url = details.emailURL {
+            Link(destination: url) {
+                Label("E-mail", systemImage: "envelope.fill")
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
@@ -153,7 +161,38 @@ enum PlaceCategoryPresentation {
         let raw = category.split(separator: "=").last.map(String.init) ?? category
         let key = raw.lowercased().replacingOccurrences(of: "mkpoicategory", with: "")
             .filter { $0.isLetter || $0.isNumber }
-        return labels[key] ?? "Miejsce"
+        return labels[key] ?? genericTitle
+    }
+
+    nonisolated static let genericTitle = "Miejsce"
+
+    /// One symbol for OSM (`charging_station`) and Apple (`MKPOICategoryEVCharger`) names.
+    static func symbol(for category: String) -> String {
+        if PlacePOIMapMarkerKind(category: category) == .parcels { return "shippingbox.fill" }
+        let value = category.lowercased().replacingOccurrences(of: "mkpoicategory", with: "")
+            .filter { $0.isLetter || $0.isNumber }
+        func has(_ parts: String...) -> Bool { parts.contains { value.contains($0) } }
+        if has("fuel", "gasstation") { return "fuelpump.fill" }
+        if has("chargingstation", "evcharg") { return "bolt.car.fill" }
+        if has("parking") { return "parkingsign.circle.fill" }
+        if has("pharmacy") { return "cross.case.fill" }
+        if has("hospital", "clinic", "doctor", "dentist", "health") { return "stethoscope" }
+        if value == "atm" || value == "bank" || value == "bureaudechange" { return "banknote.fill" }
+        // Before "food": a food market is a shop, not a restaurant.
+        if has("market", "shop", "store", "convenience", "grocery", "bakery", "mall", "greengrocer") { return "cart.fill" }
+        if has("museum", "historic", "castle", "fortress", "monument") { return "building.columns.fill" }
+        if has("theatre", "theater", "cinema") { return "theatermasks.fill" }
+        if has("hotel", "hostel", "motel", "guesthouse") { return "bed.double.fill" }
+        if has("cafe", "coffee") { return "cup.and.saucer.fill" }
+        if has("restaurant", "food", "pizza") { return "fork.knife" }
+        if has("carrepair", "automotiverepair", "carwash") { return "car.fill" }
+        if has("toilet", "restroom") { return "toilet.fill" }
+        if has("busstation", "busstop") { return "bus.fill" }
+        if has("station", "railway", "publictransport", "halt") { return "tram.fill" }
+        if has("airport", "aerodrome") { return "airplane" }
+        if has("park", "garden", "playground", "forest") { return "tree.fill" }
+        if has("viewpoint", "attraction") { return "binoculars.fill" }
+        return "mappin.circle.fill"
     }
 
     nonisolated private static let labels: [String: String] = [
@@ -189,6 +228,14 @@ enum PlaceCategoryPresentation {
         "motorbikedealership": "Salon motocyklowy",
         "motorcycle": "Salon motocyklowy",
         "carwash": "Myjnia samochodowa",
+        "tyres": "Wulkanizacja",
+        "pizza": "Pizzeria",
+        "waterpark": "Basen",
+        "leisure": "Miejsce rekreacji",
+        "clothesrepair": "Naprawa odzieży",
+        "defibrillator": "Defibrylator",
+        "craft": "Zakład rzemieślniczy",
+        "emergency": "Punkt pomocy",
         "carparts": "Sklep z częściami samochodowymi",
         "restarea": "Miejsce obsługi podróżnych",
         "services": "Miejsce obsługi podróżnych",
@@ -200,7 +247,7 @@ enum PlaceCategoryPresentation {
         "mall": "Centrum handlowe",
         "shoppingcentre": "Centrum handlowe",
         "shoppingcenter": "Centrum handlowe",
-        "foodmarket": "Targ spożywczy",
+        "foodmarket": "Sklep spożywczy",
         "marketplace": "Targowisko",
         "clothes": "Sklep odzieżowy",
         "clothing": "Sklep odzieżowy",

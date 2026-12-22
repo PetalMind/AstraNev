@@ -43,6 +43,8 @@ Wyszukiwanie OSM używa tagów wynikających z rozpoznanej kategorii. Dla obszar
 
 Usługi publikują niepuste wyniki w miarę kończenia kolejnych żądań. Silnik scala najpierw identyczne identyfikatory OSM lub trwałe identyfikatory Apple Maps. Gdy nie ma wspólnego ID, porównuje nazwę, markę, operatora, kategorię, numer adresowy i odległość. Samo podobieństwo nazwy nie wystarcza do połączenia dwóch oddziałów; różne numery lokalu blokują takie dopasowanie. Do wyniku dopasowanego z innego źródła aplikacja może dołączyć brakujący adres, kontakt lub strefę czasową.
 
+Od wersji 1.1.188 (190) słowa po kategorii lub marce nie są z góry uznawane za miejscowość. „Hotel Europejski” najpierw szuka miejsca o tej nazwie, a „hotel Kraków” hoteli w Krakowie; rozstrzyga dopiero odpowiedź geokodera. Przyimek („w”, „przy”, „na”) albo przecinek jednoznacznie wskazuje lokalizację. Do geokoderów trafia pisownia użytkownika z polskimi znakami, a nazwa miejscowości także w mianowniku. Współrzędne można wpisać dziesiętnie (z kropką lub przecinkiem), z literami N/S/E/W, w stopniach, minutach i sekundach albo wkleić jako łącze `geo:`, Apple Maps, Google Maps lub OpenStreetMap.
+
 Zapytanie o markę lub kategorię z dopisaną lokalizacją, np. „BP, Rzgowska”, trafia do Photon i MapKit razem z ulicą lub miejscowością. Obszar dla Overpass jest ustalany na podstawie odpowiedzi obu geokoderów; przy powtarzającej się nazwie preferowana jest pasująca lokalizacja blisko użytkownika lub wybranego obszaru mapy.
 
 Dla marek i kategorii ranking najpierw porównuje zgodność wyniku z dopisaną ulicą lub miejscowością, a następnie odległość od użytkownika albo wybranego obszaru mapy. Bogatsze metadane późniejszej odpowiedzi nie mają pierwszeństwa przed pobliskim oddziałem. Ta sama kolejność obowiązuje dla podpowiedzi i wyników końcowych; uzupełnianie ETA nie zmienia priorytetu pobliskich miejsc. Przy zwykłym wyszukiwaniu nazwy nadal uwzględniana jest trafność tekstowa. Dla wyszukiwania po trasie silnik porównuje czas objazdu macierzą Valhalla; do obliczenia zachowuje szerszą pulę kandydatów, a następnie pokazuje do 8 wyników. Szacowanie może być niedostępne, gdy router nie zwróci czasu.
@@ -87,11 +89,14 @@ Z tagów OSM budowany jest model `PlaceDetails`:
 | Nazwa | `name`, z fallbackiem do `brand` lub nazwy już widocznej w karcie |
 | Marka i operator | `brand`, `operator` |
 | Kategoria | pierwszy dostępny z `amenity`, `shop`, `tourism`, `leisure`, `office`, `craft`, `historic` |
-| Adres | `addr:full` albo złożenie ulicy, numeru, dzielnicy, kodu pocztowego i miejscowości |
+| Adres | `addr:full` albo złożenie ulicy, numeru, dzielnicy, kodu pocztowego i miejscowości; we wsi bez ulic „Miejscowość numer” z `addr:place` lub `addr:city` |
 | Godziny otwarcia | `opening_hours` |
-| Telefon i strona | `contact:phone` / `phone` oraz `contact:website` / `website` |
+| Telefon, strona i e-mail | `contact:phone` / `phone` / `contact:mobile` / `mobile`, `contact:website` / `website` / `url` / `contact:url`, `contact:email` / `email`; z kilku numerów lub adresów przycisk używa pierwszego |
+| Kuchnia, płatność, złącza ładowania, toaleta | `cuisine`, `payment:*`, `socket:*`, `toilets` |
 | Zdjęcie lub logo | `image` z `image:attribution` (deklarowana licencja musi być rozpoznana i dopuszczalna; NC/ND są odrzucane; bez deklaracji karta pokazuje brak informacji o licencji); potem `wikimedia_commons` lub `wikidata` → `P18`; logo marki z `brand:wikidata` / `operator:wikidata` → `P154` |
 | Dostępność i udogodnienia | `wheelchair`, `parking`, `drive_through`; dla parkingów także dedykowane tagi opłat, dostępu, godzin, limitu postoju, pojemności i stron ulicy |
+
+Wartości techniczne OSM są tłumaczone w `OSMValueText`; nieznana wartość rodzaju, nawierzchni lub dostępu nie jest pokazywana. Obiekt zmapowany dwukrotnie (punkt i budynek do 25 m od siebie, ta sama nazwa i kategoria, bez sprzecznych danych) jest traktowany jako jedno miejsce; wybierany jest wpis z większą liczbą tagów.
 
 Pola nieobecne w OSM pozostają puste. Zdjęcia mają osobny resolver opisany niżej; zdjęcia nie są dopasowywane wyłącznie po nazwie. Przy brakujących godzinach karta może odczytać dane strukturalne ze strony placówki, zgodnie z zasadami poniżej.
 

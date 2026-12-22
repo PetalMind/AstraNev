@@ -348,7 +348,12 @@ final class NavigationSession {
         if let data = try? JSONEncoder().encode(preferences) {
             UserDefaults.standard.set(data, forKey: "routingPreferences")
         }
-        if state.status == .routePreview, let destination = state.destination { await preview(destination) }
+        // A plan in progress used the previous settings, and a failed plan may
+        // succeed with the new ones. Neither should wait for another tap.
+        guard state.status == .routePreview || (previous != preferences
+            && (state.status == .routeCalculating || state.status == .error)),
+              let destination = state.destination else { return }
+        await preview(destination)
     }
     func selectTransportMode(_ mode: TransportMode) async {
         guard state.status != .navigating && state.status != .rerouting else { return }
@@ -970,7 +975,7 @@ final class NavigationSession {
                 self.roadDataSnapshot = nil
                 self.state.roadSafetyAlerts = []
                 self.state.roadAlertRoadSegments = nil
-                self.state.roadSafetyStatus = .unavailable(error.localizedDescription)
+                self.state.roadSafetyStatus = .unavailable(RoutingErrorMessage.text(for: error))
             }
         }
     }

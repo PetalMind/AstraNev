@@ -24,7 +24,7 @@ struct VoiceDestinationResolver {
         // spoken building suffix, before selecting providers or matching results.
         let query = VoiceAddressQuery.normalized(query)
         let intent = QueryClassifier().classify(query)
-        if intent.intent == .place || intent.intent == .unknown {
+        if intent.intent == .place || intent.intent == .unknown || intent.namedPlaceText != nil {
             let contact = try await contacts(query, context.origin)
             try Task.checkCancellation()
             switch contact {
@@ -39,7 +39,7 @@ struct VoiceDestinationResolver {
             case .noMatch: break
             }
         }
-        if (intent.intent == .brand || intent.intent == .category),
+        if (intent.intent == .brand || intent.intent == .category), intent.namedPlaceText == nil,
            intent.parcelQuery?.reference == nil, currentOrigin == nil {
             return .unavailable("Czekam na aktualną lokalizację, żeby wybrać najbliższe miejsce. Włącz lokalizację i powtórz polecenie.")
         }

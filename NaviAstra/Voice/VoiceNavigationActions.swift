@@ -66,6 +66,7 @@ final class VoiceNavigationActions {
         try Task.checkCancellation()
         let intent = QueryClassifier().classify(query)
         if case .direct = result, intent.intent == .brand || intent.intent == .category,
+           intent.namedPlaceText == nil,
            intent.parcelQuery?.reference == nil {
             guard let origin, let latest = currentOrigin, origin.distance(to: latest) < 500 else {
                 return .unavailable("Pozycja zmieniła się podczas wyszukiwania. Powtórz polecenie, żebym wybrała najbliższe miejsce z aktualnej lokalizacji.")
