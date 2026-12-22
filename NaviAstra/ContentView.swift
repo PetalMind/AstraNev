@@ -99,6 +99,7 @@ struct ContentView: View {
     @State var isNavigationPanelTrackingFinger = false
     @State var drivingRoadAlertsHeight: CGFloat = 0
     @State var drivingMapDockHeight: CGFloat = 0
+    @State var routeCongestionCache = RouteCongestionCache()
 #endif
     @State var routePlanningDetailsExpanded = false
     @State var expandedTransitStopsLegID: UUID?

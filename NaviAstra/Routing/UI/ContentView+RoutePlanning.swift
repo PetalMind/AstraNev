@@ -418,6 +418,7 @@ extension ContentView {
 
     private var routePlanningPeek: some View {
         Button {
+            guard !isMapBottomSheetDragging else { return }
             routePreviewDetent = .medium
         } label: {
             AstraRow(navigationStore.state.destination?.name ?? "Podgląd trasy",

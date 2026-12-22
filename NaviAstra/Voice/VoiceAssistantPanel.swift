@@ -13,7 +13,7 @@ struct VoiceAssistantButton: View {
     var body: some View {
         Button { assistant.isPresented ? assistant.close() : assistant.open() } label: {
             Image(systemName: assistant.isCapturingSpeech ? "waveform" : "mic.fill")
-                .font(.system(size: 18, weight: .semibold))
+                .font(.system(size: max(18, controlSize * 0.36), weight: .semibold))
                 .foregroundStyle(assistant.isPresented ? Color.accentColor : Color.naviTextPrimary)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(minWidth: max(44, controlSize), minHeight: max(44, controlSize))

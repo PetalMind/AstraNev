@@ -9,14 +9,16 @@ struct QuickRoadReportFeedback: Identifiable {
 }
 
 extension ContentView {
-    var quickRoadReportButton: some View {
-        Menu {
-            ForEach(RoadReportKind.allCases) { kind in
-                Button(kind.title, systemImage: kind.symbol) {
-                    saveQuickRoadReport(kind)
-                }
+    var quickRoadReportMenuItems: some View {
+        ForEach(RoadReportKind.allCases) { kind in
+            Button(kind.title, systemImage: kind.symbol) {
+                saveQuickRoadReport(kind)
             }
-        } label: {
+        }
+    }
+
+    var quickRoadReportButton: some View {
+        Menu { quickRoadReportMenuItems } label: {
             AstraTileLabel(title: "Zgłoś zdarzenie", symbol: "exclamationmark.bubble.fill", tint: .astraWarning)
         }
         .accessibilityLabel("Zgłoś zdarzenie drogowe")

@@ -27,6 +27,45 @@ Kod znajduje się w `NaviAstra/App/UI/Glass/`.
 
 `NaviAstra/Navigation/UI/ManeuverLens.swift` rysuje soczewkę manewru na panelu prowadzenia. Widżet jest osobnym celem i ma własne odpowiedniki stylu w `NaviAstraWidgets/NavigationLiveActivityWidget.swift`.
 
+## Dolny panel mapy
+
+`NavigationBottomSheet` w `NaviAstra/App/UI/NavigationChrome.swift` ma trzy wysokości: zwinięty, średni i rozwinięty.
+
+- Zwinięty panel można unieść za całą powierzchnię. Szybki ruch prowadzi do najbliższej wysokości w jego kierunku, licząc od położenia pod palcem.
+- Gest przerwany przez system kończy się na najbliższej wysokości w każdym panelu, nie tylko podczas jazdy.
+- `fitsPeekContent` dopasowuje zwinięty panel do treści, więc dwuwierszowa nazwa miejsca i duży tekst nie są ucinane. Treść sama rezerwuje miejsce na dolną krawędź systemową.
+- Podsumowanie jazdy pokazuje przyjazd, pozostały czas i dystans. Kolumna przyjazdu zajmuje tylko swoją szerokość. Przy opóźnieniu od 1 minuty podpis czasu zmienia się na „+6 min korki”, a przy zamknięciu na „Zamknięcie”.
+- Pieszo, rowerem i w komunikacji „Zakończ nawigację” jest widoczne od średniej wysokości. Panel komunikacji nie ma już krzyżyka, który bez pytania kończył podróż.
+- Panel planowania zostaje na miejscu podczas liczenia trasy, np. po zmianie środka transportu.
+- Lista manewrów przewija się razem z panelem, bez osobnego przewijania w środku.
+- Podsumowanie korków jest zapamiętywane w `RouteCongestionCache`, żeby przeciąganie panelu nie liczyło całej trasy przy każdej klatce.
+
+W poziomym układzie telefonu miejsca nad mapą jest mało, więc trzy wysokości panelu jazdy prawie się nie różnią.
+
+## Przyciski podczas jazdy
+
+Układ opisuje `DrivingControlsLayout` w `NaviAstra/Maps/iOS/MapControls.swift`.
+
+- W pionie telefonu przyciski stoją w kolumnie przy prawej krawędzi, a prędkość i limit po lewej. W poziomie zostaje jeden rząd, bo kolumna nie mieści się między kartą manewru i panelem.
+- Od góry: komunikaty głosowe, zgłoszenie zdarzenia, asystent Astra, a najniżej osobny przycisk mapy. Wygląd i warstwy są w panelu podróży.
+- Przycisk mapy pokazuje całą trasę, gdy kamera śledzi auto. Po przesunięciu mapy zmienia się w wypełniony kolorem powrót do prowadzenia.
+- Cel dotyku ma 56 pt, a na niskich telefonach 48 pt. W dawnym rzędzie obok licznika mieściły się przyciski 44 pt.
+- Pełna kolumna jest widoczna nad zwiniętym panelem. Gdy panel jest wyżej lub przesuwa go palec, zostaje sam przycisk mapy, więc kolumna nie zasłania karty manewru.
+- Ostrzeżenia drogowe stoją obok kolumny i nie zmieniają położenia przycisków. Kolumna nie wpływa na dolny margines kamery.
+
+Podstawa decyzji:
+
+| Źródło | Co z niego wynika |
+| --- | --- |
+| [Android for Cars: map action strip](https://developer.android.com/design/ui/cars/guides/components/map-action-strip) | Do 4 przycisków mapy w prawym dolnym rogu; przykład wymienia je od góry do dołu. |
+| [Apple CarPlay: mapButtons](https://developer.apple.com/documentation/carplay/cpmaptemplate/mapbuttons) | Najwyżej 3 widoczne przyciski w dolnym rogu po stronie końcowej. Kierunek ułożenia nie jest opisany. |
+| [Mapbox Navigation iOS](https://github.com/mapbox/mapbox-navigation-ios/pull/981) | Pływające przyciski prowadzenia zaprojektowano jako pionowy stos; domyślnie stoją po stronie końcowej, u góry. |
+| [Google Navigation SDK](https://developers.google.com/maps/documentation/navigation/ios-sdk/controls) | Zgłaszanie zdarzeń w prawym dolnym rogu; powrót do auta pojawia się po przesunięciu mapy. |
+| [Kujala i Saariluoma, 2011](https://jyx.jyu.fi/jyx/Record/jyx_123456789_57930/Details) | W symulatorze jazdy lista dawała bardziej równe i krótsze najdłuższe spojrzenia niż siatka. |
+| [Apple HIG: przyciski](https://developer.apple.com/design/human-interface-guidelines/buttons) | Obszar dotyku co najmniej 44 × 44 pt. |
+
+Strony Mapbox, Google i badanie poznano z wyników wyszukiwania, bez otwarcia pełnych dokumentów. Nie znaleziono badania porównującego wprost kolumnę i rząd przycisków w telefonie podczas jazdy, więc wybór opiera się na praktyce platform, pokrewnych badaniach i dostępnym miejscu.
+
 ## Dostępność
 
 - „Zmniejsz przezroczystość” i „Zwiększ kontrast” zamieniają szkło i płytki na nieprzezroczyste powierzchnie z wyraźną krawędzią.

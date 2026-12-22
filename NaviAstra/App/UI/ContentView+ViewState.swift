@@ -341,8 +341,8 @@ extension ContentView {
 
     var isIOSRoutePlanningPreview: Bool {
         #if os(iOS)
-        navigationStore.state.destination != nil &&
-            (navigationStore.state.status == .routePreview || navigationStore.state.status == .error)
+        // Panel zostaje na miejscu także podczas liczenia trasy, np. po zmianie transportu.
+        hasRoutePreviewContext
         #else
         false
         #endif
