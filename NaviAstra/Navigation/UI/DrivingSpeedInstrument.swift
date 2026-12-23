@@ -15,13 +15,7 @@ struct DrivingSpeedInstrument: View {
 
     static func remainingDistanceLabel(_ meters: Double?) -> String? {
         guard let meters, meters.isFinite, meters > 0 else { return nil }
-        let locale = PolishRegionalFormat.locale
-        if meters < 1_000 {
-            let value = max(1, meters.rounded()).formatted(.number.precision(.fractionLength(0)).locale(locale))
-            return "\(value) m"
-        }
-        let value = (meters / 1_000).formatted(.number.precision(.fractionLength(0...1)).locale(locale))
-        return "\(value) km"
+        return PolishRegionalFormat.distance(max(1, meters))
     }
 
     var body: some View {

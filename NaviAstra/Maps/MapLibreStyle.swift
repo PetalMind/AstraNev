@@ -348,17 +348,18 @@ final class NaviAstraMapStyle {
             geometry.coordinate(at: $0)?.cl
         }
         var polygons: [[[[Double]]]] = []
+        var centers: [CLLocationCoordinate2D] = []
         for distance in stride(from: start, through: end, by: 100.0) {
             guard let center = geometry.coordinate(at: distance) else { continue }
-            let dy = 125.0 / 111_320
-            let dx = dy / max(0.1, cos(center.latitude * .pi / 180))
+            centers.append(center.cl)
+            let (dy, dx) = MapPOICorridor.margins(at: center.cl)
             let x = center.longitude, y = center.latitude
             polygons.append([[[x - dx, y - dy], [x + dx, y - dy], [x + dx, y + dy],
                               [x - dx, y + dy], [x - dx, y - dy]]])
         }
         poiRouteFilter = polygons.isEmpty ? .hidden : .corridor(NSPredicate(mglJSONObject: [
             "within", ["type": "MultiPolygon", "coordinates": polygons]
-        ]))
+        ]), MapPOICorridor(centers: centers))
     }
 
     private func densityLevel(for zoom: Double) -> Int {
@@ -699,7 +700,10 @@ final class NaviAstraMapStyle {
             return .init(coordinate: place.destination.coordinate.cl, kind: kind, category: kind == .charger ? .charging : .shopping,
                          identity: place.osmID ?? "", label: place.destination.name, priority: 3)
         }
+        let pinned = places.filter(\.isPOI)
+        poiVisualRenderer.pinnedPlaces = pinned.map { ($0.destination.name, $0.destination.coordinate.cl) }
         var hasher = Hasher()
+        for place in pinned { hasher.combine(place.destination.name); hasher.combine(place.destination.coordinate.latitude) }
         for point in points {
             hasher.combine(point.identity); hasher.combine(point.kind); hasher.combine(point.label)
             hasher.combine(point.coordinate.latitude); hasher.combine(point.coordinate.longitude)
@@ -780,7 +784,7 @@ final class NaviAstraMapStyle {
         case 3: sportSurfaceRenderer.refresh(on: map, settings: settings, dark: poiDark, enabled: true)
         case 4: streetFurnitureRenderer.refresh(on: map, settings: settings, enabled: true,
                     focus: detailFocus, route: detailRoute, routeFilter: poiRouteFilter)
-        default: poiVisualRenderer.refresh(on: map, settings: settings, selected: detailSelected)
+        default: poiVisualRenderer.refresh(on: map, settings: settings, selected: detailSelected, routeFilter: poiRouteFilter)
         }
         detailLongestStage = max(detailLongestStage, Date().timeIntervalSince(started) * 1_000)
         guard detailStage >= 5 else {

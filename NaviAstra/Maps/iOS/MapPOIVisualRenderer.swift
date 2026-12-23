@@ -4,10 +4,15 @@ import UIKit
 
 /// Visibility is separate from the native filter. Bare Boolean predicates are not filters.
 enum MapPOIRouteFilter {
-    case unrestricted, hidden, corridor(NSPredicate)
+    case unrestricted, hidden, corridor(NSPredicate, MapPOICorridor)
 
     var predicate: NSPredicate? {
-        if case .corridor(let predicate) = self { return predicate }
+        if case .corridor(let predicate, _) = self { return predicate }
+        return nil
+    }
+
+    var corridor: MapPOICorridor? {
+        if case .corridor(_, let corridor) = self { return corridor }
         return nil
     }
 
@@ -17,17 +22,37 @@ enum MapPOIRouteFilter {
     }
 }
 
+/// Kwadraty wokół trasy. Punkty spoza nich nie mogą zabierać miejsca tym przy drodze.
+struct MapPOICorridor {
+    static let reach = 125.0
+    let centers: [CLLocationCoordinate2D]
+
+    static func margins(at center: CLLocationCoordinate2D) -> (latitude: Double, longitude: Double) {
+        let latitude = reach / 111_320
+        return (latitude, latitude / max(0.1, cos(center.latitude * .pi / 180)))
+    }
+
+    func contains(_ point: CLLocationCoordinate2D) -> Bool {
+        guard let first = centers.first else { return false }
+        let margin = Self.margins(at: first)
+        return centers.contains {
+            abs($0.latitude - point.latitude) <= margin.latitude && abs($0.longitude - point.longitude) <= margin.longitude
+        }
+    }
+}
+
 /// Cartographic importance, derived from provider rank or the documented category.
 /// Planet's POI layers do not supply rank; no popularity is inferred from a brand/name.
 enum POIVisualImportance: Int {
     case landmark, major, normal, minor
 
+    /// Najwcześniejsze zbliżenie. W gęstej zabudowie punkt czeka dłużej, zob. `MapPOISpacing`.
     var minimumZoom: Double {
         switch self {
-        case .landmark: 13.5
-        case .major: 15
-        case .normal: 16.5
-        case .minor: 18
+        case .landmark: 13
+        case .major: 13.5
+        case .normal: 14
+        case .minor: 16
         }
     }
 
@@ -39,7 +64,7 @@ enum POIVisualImportance: Int {
         if ["mall", "hospital", "university", "stadium", "station", "bus_station", "airport", "aerodrome"].contains(category) {
             return .major
         }
-        if ["supermarket", "hotel", "museum", "attraction", "restaurant", "theatre", "theater", "zoo", "theme_park", "aquarium"].contains(category) {
+        if ["supermarket", "hotel", "museum", "attraction", "restaurant", "theatre", "theater", "zoo", "theme_park", "aquarium", "fuel", "pharmacy"].contains(category) {
             return .normal
         }
         return .minor
@@ -73,6 +98,7 @@ final class MapPOIVisualRenderer {
         let duplicateKey: String
         /// Bez nazwy łączymy tylko punkty w tym samym miejscu, na przykład z sąsiednich kafli.
         let duplicateRadius: Double
+        let minimumZoom: Double
         let identity: String
         let contentHash: Int
     }
@@ -80,8 +106,13 @@ final class MapPOIVisualRenderer {
 
     /// `nil` w środku oznacza obiekt, którego nie pokazujemy; jego też nie trzeba czytać ponownie.
     private var prepared: [TileKey: Entry?] = [:]
+    /// Miejsca z własną pinezką, na przykład wyniki wyszukiwania. Nie potrzebują drugiej ikony pod spodem.
+    var pinnedPlaces: [(name: String, coordinate: CLLocationCoordinate2D)] = []
     private let observations = MapDetailObservations<Entry>()
     private var contentKey: Int?
+    /// Progi z poprzedniego doboru. Równie ważny punkt, który już widać, ma pierwszeństwo przed nowym.
+    private var thresholds: [String: Double] = [:]
+    private var thresholdsAlongRoute = false
     private var selectionKey = ""
     private var appearanceDark: Bool?
     private var logoNames: [String: String] = [:]
@@ -123,6 +154,7 @@ final class MapPOIVisualRenderer {
     func configure(in style: MLNStyle) {
         guard style.source(withIdentifier: Self.sourceID) == nil else { return }
         contentKey = nil
+        thresholds = [:]
         selectionKey = ""
         appearanceDark = nil
         logoNames = [:]
@@ -245,7 +277,7 @@ final class MapPOIVisualRenderer {
     // MARK: Dane
 
     /// Tempo wyznacza wspólna kolejka szczegółów w `NaviAstraMapStyle`.
-    func refresh(on map: MLNMapView, settings: MapSettings, selected: SearchResult?) {
+    func refresh(on map: MLNMapView, settings: MapSettings, selected: SearchResult?, routeFilter: MapPOIRouteFilter) {
         guard let style = map.style else { return }
         updateSelection(in: style, selected: selected)
         let visible = settings.visiblePOICategories
@@ -253,10 +285,11 @@ final class MapPOIVisualRenderer {
               let output = style.source(withIdentifier: Self.sourceID) as? MLNShapeSource else { return }
         if prepared.count > 6_000 { prepared.removeAll(keepingCapacity: true) }
 
-        let viewport = map.bounds.insetBy(dx: -48, dy: -48)
+        // Sąsiedzi tuż za krawędzią też zajmują miejsce, więc ikony przy brzegu nie migają.
+        let viewport = map.bounds.insetBy(dx: -128, dy: -128)
         let bounds = map.visibleCoordinateBounds
-        let latitudeMargin = (bounds.ne.latitude - bounds.sw.latitude) * 0.2
-        let longitudeMargin = (bounds.ne.longitude - bounds.sw.longitude) * 0.2
+        let latitudeMargin = (bounds.ne.latitude - bounds.sw.latitude) * 0.35
+        let longitudeMargin = (bounds.ne.longitude - bounds.sw.longitude) * 0.35
         var found: [Entry] = []
         func collect(_ source: MLNVectorTileSource, layer: String, planet: Bool) {
             for feature in source.features(sourceLayerIdentifiers: [layer], predicate: Self.accessible) {
@@ -284,15 +317,49 @@ final class MapPOIVisualRenderer {
         if found.count > Self.limit { found = Self.withoutDuplicates(found) }
         // Chwilowy brak kafla nie usuwa punktu. Duplikaty rozstrzygamy po połączeniu z zapamiętanymi.
         let retained = observations.merge(found.map { ($0.identity, $0, $0.point.coordinate) }, on: map, limit: Self.limit * 2)
-        let entries = Self.withoutDuplicates(retained.values.filter { visible.contains($0.category) })
+        let corridor = routeFilter.corridor
+        var entries = Self.withoutDuplicates(retained.values.filter {
+            visible.contains($0.category) && !isPinned($0) && corridor?.contains($0.point.coordinate) != false
+        })
 
         // Stable content avoids a render -> source update -> render feedback loop.
+        let alongRoute = settings.context == .routePreview || settings.context == .driving
+            || settings.context == .approachingDestination
         var hasher = Hasher()
+        hasher.combine(alongRoute)
         for entry in entries { hasher.combine(entry.contentHash) }
         let nextKey = hasher.finalize()
         guard nextKey != contentKey else { return }
         contentKey = nextKey
+        if thresholdsAlongRoute != alongRoute { thresholdsAlongRoute = alongRoute; thresholds = [:] }
+        let previous = entries.map { thresholds[$0.identity] ?? .infinity }
+        entries = entries.indices.sorted {
+            let left = entries[$0].sort / 1_000, right = entries[$1].sort / 1_000
+            if left != right { return left < right }
+            return previous[$0] != previous[$1] ? previous[$0] < previous[$1] : $0 < $1
+        }.map { entries[$0] }
+        let levels = MapPOISpacing.thresholds(for: entries.map { entry in
+            MapPOISpacing.Candidate(latitude: entry.point.coordinate.latitude, longitude: entry.point.coordinate.longitude,
+                                    floor: alongRoute ? Double(MapDisplayPriorityEngine.minimumZoom(for: entry.category))
+                                        : entry.minimumZoom,
+                                    kind: entry.category.rawValue)
+        })
+        thresholds = Dictionary(zip(entries.map(\.identity), levels), uniquingKeysWith: min)
+        for (entry, threshold) in zip(entries, levels) where entry.point.attributes["_minimumZoom"] as? Double != threshold {
+            entry.point.attributes["_minimumZoom"] = threshold
+        }
         output.shape = MLNShapeCollectionFeature(shapes: entries.map(\.point))
+    }
+
+    private func isPinned(_ entry: Entry) -> Bool {
+        pinnedPlaces.contains { place in
+            let coordinate = entry.point.coordinate
+            let east = 111_320 * cos(coordinate.latitude * .pi / 180)
+            let distance = hypot((place.coordinate.latitude - coordinate.latitude) * 111_320,
+                                 (place.coordinate.longitude - coordinate.longitude) * east)
+            return distance < 6 || (distance < 40 && !entry.name.isEmpty
+                && entry.name.compare(place.name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame)
+        }
     }
 
     private static func withoutDuplicates(_ entries: [Entry]) -> [Entry] {
@@ -342,11 +409,10 @@ final class MapPOIVisualRenderer {
         let rank = (source["rank"] as? NSNumber)?.intValue
         let importance = [category, tileClass].map { POIVisualImportance.resolve(category: $0, rank: rank) }
             .min { $0.rawValue < $1.rawValue } ?? .minor
-        // Road service POIs retain their existing route presentation thresholds.
-        let minimumZoom = [.fuel, .parking, .charging].contains(resolved.category)
-            ? Double(MapDisplayPriorityEngine.minimumZoom(for: resolved.category))
-            : (sport == nil ? importance.minimumZoom : min(17, importance.minimumZoom))
-        let sort = importance.rawValue * 1_000 + min(999, rank ?? 999)
+        // Bezimienny drobiazg, na przykład parking przed blokiem, czeka na bliskie zbliżenie i ustępuje nazwanym.
+        let unnamed = name.isEmpty && importance == .minor
+        let minimumZoom = importance.minimumZoom + (unnamed ? 1 : 0)
+        let sort = importance.rawValue * 1_000 + min(999, rank ?? 999) + (unnamed ? 1_000 : 0)
         let label = sport.map { name.isEmpty ? $0.title : "\(name) · \($0.title)" } ?? name
         let icon = sport.map(spriteName(for:)) ?? resolved.kind.rawValue
         // Without a name, keep a useful icon and Polish category in the place sheet.
@@ -364,7 +430,6 @@ final class MapPOIVisualRenderer {
         attributes["_category"] = resolved.category.rawValue
         attributes["_planet"] = planet
         attributes["_importance"] = importance.rawValue
-        attributes["_minimumZoom"] = minimumZoom
         attributes["_sort"] = sort
         attributes["_selectionCategory"] = selection
         let coordinate = point.coordinate
@@ -381,6 +446,7 @@ final class MapPOIVisualRenderer {
         for value in [identity, label, selection, "\(minimumZoom):\(sort)", point.identifier.map { "\($0)" } ?? ""] { hasher.combine(value) }
         return Entry(point: copy, category: resolved.category, planet: planet, sort: sort, name: name,
                      duplicateKey: "\(family):\(folded)", duplicateRadius: label.isEmpty ? 2 : 25,
+                     minimumZoom: minimumZoom,
                      identity: identity, contentHash: hasher.finalize())
     }
 

@@ -191,10 +191,7 @@ struct RoadSafetyAlert: Identifiable, Codable, Equatable, Sendable {
     }
 
     func distanceText(from routeDistance: Double) -> String {
-        let remaining = max(0, (distanceAlongRoute ?? routeDistance) - routeDistance)
-        return remaining >= 1_000
-            ? String(format: "%.1f km", remaining / 1_000)
-            : "\(Int(remaining.rounded())) m"
+        PolishRegionalFormat.distance(max(0, (distanceAlongRoute ?? routeDistance) - routeDistance))
     }
 
     func mapSubtitle(from routeDistance: Double) -> String {

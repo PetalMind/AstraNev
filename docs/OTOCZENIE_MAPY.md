@@ -130,14 +130,39 @@ korzysta z położenia Słońca. Satelita i zatrzymane renderowanie wyłączają
 
 `MapPOIVisualRenderer` łączy rzeczywiste punkty z Planet v4 (`poi_shopping`, `poi_food`, `poi_tourism`, `poi_culture`, `poi_healthcare`, `poi_accommodation`, `poi_education`, `poi_sport`, usługi `poi_public` oraz lotniska `poi_station`) z zapasowymi punktami OpenMapTiles. Usuwa pobliskie duplikaty tej samej kategorii i nazwy, preferując Planet. Warstwy o pustym filtrze służą wyłącznie ładowaniu kafli źródłowych. Punkty źródłowe nie są wyświetlane drugi raz. Przystanki i stacje pozostają w istniejącym `TransitStopRenderer`.
 
-| Ważność | Minimalne zbliżenie | Przykłady |
+| Ważność | Najwcześniejsze zbliżenie | Przykłady |
 | --- | --- | --- |
-| `landmark` | 13,5 | Zamki, pałace, pomniki, stanowiska archeologiczne; atrakcje o jawnie wysokiej randze dostawcy |
-| `major` | 15 | Centra handlowe, szpitale, uniwersytety, stadiony, lotniska |
-| `normal` | 16,5 | Supermarkety, hotele, muzea, restauracje, atrakcje |
-| `minor` | 18 | Małe sklepy, kawiarnie, apteki, usługi i pozostałe lokalne detale |
+| `landmark` | 13 | Zamki, pałace, pomniki, stanowiska archeologiczne; atrakcje o jawnie wysokiej randze dostawcy |
+| `major` | 13,5 | Centra handlowe, szpitale, uniwersytety, stadiony, lotniska |
+| `normal` | 14 | Supermarkety, hotele, muzea, restauracje, atrakcje, apteki, stacje paliw |
+| `minor` | 16, bez nazwy 17 | Małe sklepy, kawiarnie, usługi, parkingi, ładowarki, boiska i pozostałe detale |
 
-To ważność kartograficzna oparta na klasie i dostępnej randze, a nie pomiar popularności. Tematyczne warstwy Planet nie mają pola `rank`, więc nie otrzymują sztucznej rangi na podstawie nazwy lub marki. Istniejące progi stacji paliw, parkingów i ładowarek oraz filtr istotności względem trasy pozostają zachowane.
+To ważność kartograficzna oparta na klasie i dostępnej randze, a nie pomiar popularności. Tematyczne warstwy Planet nie mają pola `rank`, więc nie otrzymują sztucznej rangi na podstawie nazwy lub marki. Podczas podglądu trasy i jazdy stacje paliw i ładowarki są widoczne od z12, a parkingi od z13.
+
+### Odstępy i liczba miejsc
+
+Od iOS **1.1.204 (206)** zbliżenie z tabeli jest tylko dolną granicą. O pokazaniu punktu decyduje
+wolne miejsce wokół niego (`MapPOISpacing`): punkty zajmują mapę od najważniejszego, a kolejny
+czeka na zbliżenie, przy którym zmieści się w odstępie.
+
+![Liczba miejsc: wcześniej i teraz, w śródmieściu i na wsi](images/poi-spacing-preview.png)
+
+Podgląd powstał poza aplikacją. Dobór punktów wykonał kod Swift na wymyślonych danych, a kolizje
+odtworzono w uproszczeniu, z symbolami Maki (CC0). Nie jest to zrzut z iPhone'a.
+
+| Zbliżenie | Odstęp między ikonami |
+| --- | --- |
+| do z15 | 92 pkt |
+| z16 | 80 pkt |
+| z17 | 60 pkt |
+| z18 | 42 pkt |
+| od z19 | Bez odstępu, decydują kolizje symboli |
+
+- Miejsca tej samej kategorii potrzebują odstępu 1,6 raza większego, więc parkingi nie tworzą ściany ikon.
+- Punkt raz pokazany zostaje przy dalszym zbliżaniu. Przy przesuwaniu mapy widoczny punkt ma
+  pierwszeństwo przed równie ważnym nowym, dlatego ikony rzadko się podmieniają.
+- Przy trasie o miejsce konkurują tylko punkty z jej korytarza.
+- Miejsce z własną pinezką, na przykład wynik wyszukiwania, nie ma pod nią drugiej ikony.
 
 Wspólna warstwa symboli rozstrzyga kolizje, daje pierwszeństwo ważniejszym obiektom, zachowuje kolor kategorii, polską nazwę (jeżeli dostawca ją podaje), kliknięcia i istniejące logotypy sklepów. Brak nazwy pozostawia ikonę z polską nazwą kategorii w szczegółach miejsca. Identyfikatory Planet nie są dekodowane jak identyfikatory OSM z OpenMapTiles.
 
@@ -180,7 +205,7 @@ nowe zapytanie sieciowe o każdy POI; kafle i cache obsługuje MapLibre.
 
 Planet v4 rozróżnia dyscypliny w polu `class` warstwy punktowej `poi_sport` (m.in. `soccer`, `basketball`, `tennis`). Obrysy `leisure` mają tylko ogólną klasę `pitch`, bez pola dyscypliny. Dlatego sam prostokątny obrys ani nazwa obiektu nie służą do rozpoznawania sportu. Źródło: [oficjalny schemat Planet v4](https://docs.maptiler.com/schema/planet-v4/#poi_sport).
 
-`MapSportKind` definiuje odrębne symbole, polskie podpisy i barwy nawierzchni dla piłki nożnej, koszykówki, tenisa, siatkówki, piłki ręcznej oraz pozostałych rozpoznawanych dyscyplin. Znaczniki wszystkich dyscyplin mają jeden kolor sportu. Sportowe punkty pojawiają się od z17 lub wcześniej, jeżeli obiekt ma wyższą ważność. Obiekty bez nazwy otrzymują podpis dyscypliny. Sporty nieobsługiwane i brak informacji zachowują ogólne oznaczenie; `multi` i kilka sportów rozdzielonych średnikami oznaczają obiekt wielofunkcyjny. Istniejące przełączniki POI, filtr atrakcji, kolizje i kliknięcia pozostają wspólne z pozostałymi miejscami.
+`MapSportKind` definiuje odrębne symbole, polskie podpisy i barwy nawierzchni dla piłki nożnej, koszykówki, tenisa, siatkówki, piłki ręcznej oraz pozostałych rozpoznawanych dyscyplin. Znaczniki wszystkich dyscyplin mają jeden kolor sportu. Sportowe punkty z nazwą pojawiają się od z16, a bez nazwy od z17, lub wcześniej, jeżeli obiekt ma wyższą ważność. Obiekty bez nazwy otrzymują podpis dyscypliny. Sporty nieobsługiwane i brak informacji zachowują ogólne oznaczenie; `multi` i kilka sportów rozdzielonych średnikami oznaczają obiekt wielofunkcyjny. Istniejące przełączniki POI, filtr atrakcji, kolizje i kliknięcia pozostają wspólne z pozostałymi miejscami.
 
 Od iOS **1.1.199 (201)** `MapSportCourt` rysuje boiska w metrach, a nie w proporcjach
 obrysu. Koła pozostają kołami, a pola karne i linie mają przepisowe wymiary;

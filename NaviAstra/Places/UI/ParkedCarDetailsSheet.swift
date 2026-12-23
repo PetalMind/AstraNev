@@ -426,7 +426,7 @@ struct ParkedCarDetailsSheet: View {
                     title: estimate.travelTime < 60 ? "Mniej niż minuta pieszo" : "\(TravelDurationFormatter.string(minutes: minutes)) pieszo",
                     symbol: "figure.walk", showsPOIIcon: true,
                     categoryTitle: nil,
-                    travelSummary: "\(routeDistanceLabel(estimate.distanceMeters)) · na miejscu o \(arrival)")
+                    travelSummary: "\(PolishRegionalFormat.distance(estimate.distanceMeters)) · na miejscu o \(arrival)")
             } else {
                 PlaceDetailsHeroSummary(
                     title: "Powrót do samochodu", symbol: "figure.walk", showsPOIIcon: true,
@@ -435,13 +435,6 @@ struct ParkedCarDetailsSheet: View {
                     travelSummary: nil)
             }
         }
-    }
-
-    private func routeDistanceLabel(_ meters: Double) -> String {
-        if meters < 1_000 {
-            return meters.formatted(.number.precision(.fractionLength(0)).locale(PolishRegionalFormat.locale)) + " m"
-        }
-        return (meters / 1_000).formatted(.number.precision(.fractionLength(1)).locale(PolishRegionalFormat.locale)) + " km"
     }
 
     private var removalButton: some View {

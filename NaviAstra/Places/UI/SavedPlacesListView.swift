@@ -116,22 +116,12 @@ private struct SavedPlaceLibraryRow: View {
     @ViewBuilder
     private var travelSummary: some View {
         if let estimate {
-            Label("\(TravelDurationFormatter.string(minutes: estimate.minutes)) · \(distance(estimate.distanceMeters))",
+            Label("\(TravelDurationFormatter.string(minutes: estimate.minutes)) · \(PolishRegionalFormat.distance(estimate.distanceMeters))",
                   systemImage: "arrow.triangle.turn.up.right.diamond.fill")
                 .font(.footnote.weight(.semibold).monospacedDigit())
                 .foregroundStyle(Color.accentColor)
         } else {
             AstraFootnote(isCalculating ? "Obliczanie trasy…" : "Trasa niedostępna")
         }
-    }
-
-    private func distance(_ meters: Double) -> String {
-        guard meters.isFinite, meters >= 0 else { return "—" }
-        if meters >= 1_000 {
-            return (meters / 1_000).formatted(.number.precision(.fractionLength(1))
-                .locale(PolishRegionalFormat.locale)) + " km"
-        }
-        return meters.formatted(.number.precision(.fractionLength(0))
-            .locale(PolishRegionalFormat.locale)) + " m"
     }
 }

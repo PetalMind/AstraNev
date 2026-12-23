@@ -700,7 +700,7 @@ struct DestinationSearchSheet: View {
         } label: {
             quickPlaceTile(title: place.displayName,
                            subtitle: quickEstimates[place.id.uuidString].map {
-                               "\(TravelDurationFormatter.string(minutes: $0.minutes)) · \(formattedRouteDistance($0.distanceMeters))"
+                               "\(TravelDurationFormatter.string(minutes: $0.minutes)) · \(PolishRegionalFormat.distance($0.distanceMeters))"
                            } ?? place.destination.address ?? "Zapisane miejsce",
                            symbol: place.icon.symbol, filled: true)
         }
@@ -790,14 +790,6 @@ struct DestinationSearchSheet: View {
                 showSaveAlert = true
             }
         }
-    }
-
-    private func formattedRouteDistance(_ meters: Double) -> String {
-        let kilometers = NumberFormatter()
-        kilometers.locale = Locale(identifier: "pl_PL")
-        kilometers.minimumFractionDigits = 1
-        kilometers.maximumFractionDigits = 1
-        return "\(kilometers.string(from: NSNumber(value: meters / 1_000)) ?? "—") km"
     }
 
     @ViewBuilder

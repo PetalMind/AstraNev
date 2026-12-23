@@ -603,14 +603,7 @@ extension ContentView {
     }
 
     func distance(_ meters: Double) -> String {
-        guard meters.isFinite, meters >= 0 else { return "Odległość niedostępna" }
-        guard meters >= 1000 else { return "\(Int(meters)) m" }
-        let formatter = NumberFormatter()
-        formatter.locale = Locale(identifier: "pl_PL")
-        formatter.minimumFractionDigits = 1
-        formatter.maximumFractionDigits = 1
-        let kilometers = formatter.string(from: NSNumber(value: meters / 1000)) ?? String(meters / 1000)
-        return "\(kilometers) km"
+        PolishRegionalFormat.distance(meters)
     }
 
     func time(_ seconds: TimeInterval) -> String {

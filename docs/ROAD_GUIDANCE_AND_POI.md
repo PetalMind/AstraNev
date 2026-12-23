@@ -26,12 +26,12 @@ Oznaczenia podczas jazdy nie tworzą stosu ikon w jednym miejscu. Wygrywa priory
 
 | Tryb | Zasada |
 | --- | --- |
-| Przeglądanie | Kategorie użytkownika, widoczność według zoomu, grupowanie ważnych POI przy zoomie 10–12 |
+| Przeglądanie | Kategorie użytkownika, widoczność według ważności i wolnego miejsca |
 | Podgląd trasy | Paliwo, ładowanie i parkingi w początkowym korytarzu trasy, do 20 km |
 | Prowadzenie samochodu | Paliwo, ładowanie i parkingi w najbliższych 5 km korytarza trasy; ważne ostrzeżenia przed pojazdem |
 | Dojazd do celu | Parkingi i ładowarki według istniejącego kontekstu dojazdu |
 
-Przy zoomie poniżej 10 zwykłe POI są ukryte. Przy 10–12 pozostają ważne atrakcje i lotniska, od 12 paliwo i ładowarki, od 13 parkingi i noclegi, od 14 gastronomia, sklepy i zdrowie. Ranga dostawcy ogranicza liczbę obiektów przy oddaleniu. Grupę POI rozwija dotknięcie; przy dalszym zbliżeniu powracają pojedyncze symbole. Logotypy sklepów pojawiają się od zoomu 17. Kolizje zwykłych symboli uwzględniają priorytet kategorii.
+W przeglądaniu pierwsze miejsca pojawiają się od zoomu 13, a ich liczba zależy od wolnego miejsca na ekranie: [odstępy i liczba miejsc](OTOCZENIE_MAPY.md#odstępy-i-liczba-miejsc). Przy trasie paliwo i ładowarki są widoczne od zoomu 12, a parkingi od 13. Logotypy sklepów pojawiają się od zoomu 17.
 
 Korytarz POI służy prezentacji. Dostępność wjazdu i koszt objazdu ustala router z rzeczywistymi punktami dostępu. Dotychczasowy panel miejsca zachowuje dostępne szczegóły, zapisywanie miejsca i dodawanie postoju. Brak godzin otwarcia, oceny lub innej informacji nie jest uzupełniany fikcyjną wartością.
 
@@ -67,6 +67,10 @@ Nie jest to zrzut z iPhone'a.
 - Piktogramy są uproszczone, aby pozostały czytelne przy 24–30 punktach. Nie są wzorem z rozporządzenia.
 - Znaki z jednego miejsca stoją jeden pod drugim: najwyżej dwa, od najważniejszego dla kierowcy.
   Licznik „+N” oznacza pozostałe punkty grupy, a dymek wymienia nazwy znaków.
+- Znaki łączą się tylko wtedy, gdy ich tarcze by się zasłaniały (`MapMarkerGrouping`). Grupa stoi w miejscu
+  najważniejszego znaku, a nie w średniej pozycji. Fotoradary i zdarzenia nie znikają pod licznikiem znaków;
+  rodzaje łączą się dopiero w przeglądzie poniżej zoomu 13,2.
+- Odległości mają jeden zapis (`PolishRegionalFormat.distance`): do 100 m co metr, dalej co 10 m, od kilometra „1,2 km”.
 - Obraz znaku powstaje raz i jest współdzielony (`RoadSignImages`).
 - Sygnalizator oznacza położenie świateł, a nie ich aktualny kolor.
 

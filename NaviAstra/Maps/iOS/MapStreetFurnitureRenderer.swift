@@ -305,7 +305,7 @@ final class MapStreetFurnitureRenderer {
         switch routeFilter {
         case .unrestricted: predicate = physical
         case .hidden: predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [physical, street])
-        case .corridor(let corridor):
+        case .corridor(let corridor, _):
             predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [physical,
                 NSCompoundPredicate(orPredicateWithSubpredicates: [street, corridor])])
         }

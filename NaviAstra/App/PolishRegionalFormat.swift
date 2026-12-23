@@ -17,6 +17,16 @@ nonisolated enum PolishRegionalFormat {
         dateTime(date, dateStyle: .omitted, timeZone: timeZone)
     }
 
+    /// Jedna zasada dla mapy, trasy i miejsc: do 100 m co metr, dalej co 10 m, od kilometra „1,2 km”.
+    static func distance(_ meters: Double) -> String {
+        guard meters.isFinite, meters >= 0 else { return "Odległość niedostępna" }
+        let rounded = meters < 100 ? meters.rounded() : (meters / 10).rounded() * 10
+        let kilometers = rounded >= 1_000
+        let digits = kilometers && meters < 99_950 ? 1 : 0
+        return (kilometers ? meters / 1_000 : rounded)
+            .formatted(.number.precision(.fractionLength(digits)).locale(locale)) + (kilometers ? " km" : " m")
+    }
+
     static func weekday(_ day: Int) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.locale = locale

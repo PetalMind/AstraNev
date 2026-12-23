@@ -279,10 +279,7 @@ struct ARNavigationView: View {
 
     private func distanceText(_ meters: Double) -> String {
         guard meters.isFinite, meters >= 0 else { return "Dystans niedostępny" }
-        if meters >= 1000 {
-            return "Za \((meters / 1000).formatted(.number.precision(.fractionLength(1)).locale(PolishRegionalFormat.locale))) km"
-        }
-        return "Za \(Int(meters.rounded())) m"
+        return "Za \(PolishRegionalFormat.distance(meters))"
     }
 }
 

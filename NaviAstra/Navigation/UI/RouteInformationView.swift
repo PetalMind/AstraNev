@@ -76,7 +76,7 @@ struct RouteInformationView: View {
                         }
                         ForEach(["Tunel", "Most", "Opłaty", "Nawierzchnia nieutwardzona lub nierówna"], id: \.self) { title in
                             let length = details.sections.filter { section in section.attributes.contains { $0.title == title && $0.value == "Tak" } }.reduce(0) { $0 + $1.lengthMeters }
-                            if length > 0 { row(title, formatDistance(length)) }
+                            if length > 0 { row(title, PolishRegionalFormat.distance(length)) }
                         }
                     }
                 }
@@ -89,7 +89,7 @@ struct RouteInformationView: View {
                         ForEach(details.sections) { section in
                             DisclosureGroup {
                                 VStack(alignment: .leading, spacing: 6) {
-                                    row("Długość", formatDistance(section.lengthMeters))
+                                    row("Długość", PolishRegionalFormat.distance(section.lengthMeters))
                                     ForEach(roadInformationItems(section.attributes)) { item in row(item.title, item.value) }
                                 }.padding(.top, 6)
                             } label: {
@@ -97,7 +97,7 @@ struct RouteInformationView: View {
                                     Text(section.names.isEmpty ? "Droga bez nazwy" : section.names.joined(separator: " · "))
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(Color.naviTextPrimary)
-                                    AstraFootnote("Od \(formatDistance(section.startMeters)) · \(formatDistance(section.lengthMeters))")
+                                    AstraFootnote("Od \(PolishRegionalFormat.distance(section.startMeters)) · \(PolishRegionalFormat.distance(section.lengthMeters))")
                                 }
                                 .multilineTextAlignment(.leading)
                             }
@@ -165,7 +165,7 @@ struct RouteInformationView: View {
             ForEach(groups.keys.sorted { (groups[$0] ?? 0) > (groups[$1] ?? 0) }, id: \.self) { value in
                 let length = groups[value] ?? 0
                 VStack(spacing: 4) {
-                    row(value, formatDistance(length))
+                    row(value, PolishRegionalFormat.distance(length))
                     Gauge(value: length, in: 0...total) { EmptyView() }
                         .gaugeStyle(.accessoryLinearCapacity)
                         .tint(value == "Brak danych" ? Color.naviTextInactive : Color.accentColor)
@@ -199,12 +199,6 @@ struct RouteInformationView: View {
 
     private func flag(_ value: Bool?) -> String {
         value.map { $0 ? "Występują" : "Nie wykryto w danych" } ?? "Brak danych"
-    }
-
-    private func formatDistance(_ value: Double) -> String {
-        value >= 1000
-            ? (value / 1000).formatted(.number.locale(PolishRegionalFormat.locale).precision(.fractionLength(1))) + " km"
-            : "\(Int(value.rounded())) m"
     }
 
     @MainActor private func load(_ source: RouteInformationSource?) async {
@@ -253,7 +247,7 @@ struct ManeuverInformationView: View {
     private func stage(_ info: ManeuverInformation) -> String {
         var parts: [String] = []
         if let length = info.distanceMeters {
-            parts.append(length >= 1000 ? (length / 1000).formatted(.number.precision(.fractionLength(1)).locale(PolishRegionalFormat.locale)) + " km" : "\(Int(length.rounded())) m")
+            parts.append(PolishRegionalFormat.distance(length))
         }
         if let duration = info.duration { parts.append(duration < 60 ? "\(Int(duration.rounded())) s" : "około \(Int((duration / 60).rounded())) min") }
         return "Odcinek: " + parts.joined(separator: " · ")

@@ -47,6 +47,7 @@ private struct TrafficMapEvent {
     let isMapPOI: Bool
     let displayPriority: Int
     let compactIncident: Bool
+    let family: MapMarkerGrouping.Family
 
     init?(_ incident: TrafficIncident, navigating: Bool, routeDistance: Double?) {
         guard let alert = incident.mapAlert(showsCongestion: navigating) else { return nil }
@@ -54,10 +55,7 @@ private struct TrafficMapEvent {
         coordinate = incident.coordinate
         title = alert.title
         if let routeDistance, let ahead = incident.distanceAlongRoute.map({ $0 - routeDistance }), ahead >= 0 {
-            let distance = ahead >= 1_000
-                ? (ahead / 1_000).formatted(.number.precision(.fractionLength(1)).locale(PolishRegionalFormat.locale)) + " km"
-                : ahead.formatted(.number.precision(.fractionLength(0)).locale(PolishRegionalFormat.locale)) + " m"
-            subtitle = "\(distance) przed Tobą. \(incident.mapSubtitle)"
+            subtitle = "\(PolishRegionalFormat.distance(ahead)) przed Tobą. \(incident.mapSubtitle)"
         } else {
             subtitle = incident.mapSubtitle
         }
@@ -66,6 +64,7 @@ private struct TrafficMapEvent {
         isMapPOI = false
         compactIncident = navigating
         displayPriority = incident.isRoadClosure ? 950 : 850
+        family = .incident
     }
 
     init(_ alert: RoadSafetyAlert, routeDistance: Double, navigating: Bool) {
@@ -78,6 +77,7 @@ private struct TrafficMapEvent {
         isMapPOI = false
         compactIncident = navigating && alert.type.isTrafficIncident
         displayPriority = MapDisplayPriorityEngine.priority(of: alert)
+        family = alert.type.isTrafficIncident ? .incident : alert.type.isEnforcement ? .camera : .roadDetail
     }
 
     init(_ poi: MapRoadPOI) {
@@ -90,6 +90,7 @@ private struct TrafficMapEvent {
         isMapPOI = true
         compactIncident = false
         displayPriority = poi.category == .speedCameras ? 700 : 300
+        family = poi.category == .speedCameras ? .camera : .roadDetail
     }
 }
 
@@ -990,15 +991,6 @@ struct MapLibreView: UIViewRepresentable {
             }
         }
 
-        private func roadAlertSubtitle(_ alert: RoadSafetyAlert, routeDistance: Double) -> String {
-            guard let distance = alert.distanceAlongRoute else { return "" }
-            let remaining = max(0, distance - routeDistance)
-            let distanceText = remaining >= 1_000
-                ? String(format: "%.1f km", remaining / 1_000)
-                : "\(Int(remaining.rounded())) m"
-            return distanceText
-        }
-
         private var transitRouteStopIDs: Set<String> {
             let journeyStopIDs = parent.state.route?.journey?.legs.reduce(into: Set<String>()) { result, leg in
                 result.formUnion(leg.transitStops.map(\.stopID))
@@ -1886,7 +1878,7 @@ struct MapLibreView: UIViewRepresentable {
             shownTrafficEventGroupIDs = groupIDs
             shownTrafficEventGroups = groups
             for (group, pin) in zip(groups, pins) {
-                let coordinate = trafficEventCenter(group)
+                guard let coordinate = group.first?.coordinate else { continue }
                 if pin.coordinate.latitude != coordinate.latitude || pin.coordinate.longitude != coordinate.longitude {
                     pin.coordinate = coordinate.cl
                 }
@@ -1947,64 +1939,23 @@ struct MapLibreView: UIViewRepresentable {
                 }
                 return visible
             }
-            let overviewClustering = map.zoomLevel < 13.2 && !isNavigating
-            let groupingDistance: CGFloat = overviewClustering ? 44 : 22
             let visibleArea = map.bounds.insetBy(dx: -64, dy: -64)
             // Keep downloaded data, but group/display only points near the viewport.
             let visible = events.compactMap { event -> (event: TrafficMapEvent, point: CGPoint)? in
                 let point = map.convert(event.coordinate.cl, toPointTo: map)
                 guard point.x.isFinite, point.y.isFinite, visibleArea.contains(point) else { return nil }
                 return (event, point)
+            }.sorted {
+                let left = $0.event, right = $1.event
+                if left.displayPriority != right.displayPriority { return left.displayPriority > right.displayPriority }
+                let prominence = (left.presentation.roadSign?.prominence ?? 0, right.presentation.roadSign?.prominence ?? 0)
+                if prominence.0 != prominence.1 { return prominence.0 > prominence.1 }
+                return left.id < right.id
             }
-            struct Cell: Hashable {
-                let x: Int
-                let y: Int
+            let markers = visible.map {
+                MapMarkerGrouping.Marker(point: $0.point, size: CGFloat($0.event.presentation.markerSize), family: $0.event.family)
             }
-            func cell(for point: CGPoint) -> Cell {
-                Cell(x: Int(floor(point.x / groupingDistance)), y: Int(floor(point.y / groupingDistance)))
-            }
-            var buckets: [Cell: Set<Int>] = [:]
-            for index in visible.indices {
-                buckets[cell(for: visible[index].point), default: []].insert(index)
-            }
-            var remaining = Set(visible.indices)
-            var groups: [[TrafficMapEvent]] = []
-            // Preserve deterministic order without repeatedly scanning remaining.min().
-            for first in visible.indices where remaining.contains(first) {
-                remaining.remove(first)
-                buckets[cell(for: visible[first].point)]?.remove(first)
-                var component = [first]
-                var frontier = [first]
-                while let current = frontier.popLast() {
-                    let origin = cell(for: visible[current].point)
-                    for dx in -1...1 {
-                        for dy in -1...1 {
-                            let neighbor = Cell(x: origin.x + dx, y: origin.y + dy)
-                            let candidates = (buckets[neighbor] ?? []).sorted()
-                            for candidate in candidates {
-                                let a = visible[current]
-                                let b = visible[candidate]
-                                let areNearbySigns = a.event.presentation.roadSign != nil && b.event.presentation.roadSign != nil
-                                let areNearbyPOIs = a.event.isMapPOI && b.event.isMapPOI
-                                guard overviewClustering || areNearbySigns || areNearbyPOIs,
-                                      hypot(a.point.x - b.point.x, a.point.y - b.point.y) < groupingDistance else { continue }
-                                buckets[neighbor]?.remove(candidate)
-                                remaining.remove(candidate)
-                                frontier.append(candidate)
-                                component.append(candidate)
-                            }
-                        }
-                    }
-                }
-                groups.append(component.sorted().map { visible[$0].event })
-            }
-            return groups
-        }
-
-        private func trafficEventCenter(_ group: [TrafficMapEvent]) -> Coordinate {
-            guard group.count > 1 else { return group.first?.coordinate ?? Coordinate(latitude: 0, longitude: 0) }
-            return Coordinate(latitude: group.map(\.coordinate.latitude).reduce(0, +) / Double(group.count),
-                              longitude: group.map(\.coordinate.longitude).reduce(0, +) / Double(group.count))
+            return MapMarkerGrouping.groups(markers, overview: map.zoomLevel < 13.2).map { $0.map { visible[$0].event } }
         }
 
         private func trafficEventClusterSubtitle(_ group: [TrafficMapEvent]) -> String {
