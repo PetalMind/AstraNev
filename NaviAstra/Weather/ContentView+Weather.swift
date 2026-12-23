@@ -197,12 +197,6 @@ extension ContentView {
                 Toggle("Prognoza na trasie", isOn: $weatherRouteForecast)
                 Text(weatherStore.status).font(.footnote).foregroundStyle(.secondary)
                 Link("Dane pogodowe: Open-Meteo", destination: URL(string: "https://open-meteo.com/")!)
-                Link("Ikony: Meteocons · Bas Milius · MIT",
-                     destination: URL(string: "https://github.com/basmilius/meteocons")!)
-                DisclosureGroup("Licencja ikon pogodowych") {
-                    Text(WeatherIconLicense.text)
-                        .font(.caption).textSelection(.enabled)
-                }
             }
         } header: { Text("Efekty pogodowe · automatyczne")
         } footer: {

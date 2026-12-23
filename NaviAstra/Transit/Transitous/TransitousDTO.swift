@@ -70,8 +70,6 @@ nonisolated struct TransitousGeocodeMatchDTO: Decodable, Sendable {
 nonisolated struct TransitousStopTimesResponseDTO: Decodable, Sendable {
     let stopTimes: [TransitousStopTimeDTO]
     let place: TransitousPlaceDTO
-    let previousPageCursor: String?
-    let nextPageCursor: String?
 }
 
 nonisolated struct TransitousStopTimeDTO: Decodable, Sendable {
@@ -99,5 +97,4 @@ nonisolated struct TransitousEncodedPolylineDTO: Decodable, Sendable {
 
 nonisolated struct TransitousAlertDTO: Decodable, Sendable {
     let headerText: String
-    let descriptionText: String
 }

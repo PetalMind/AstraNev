@@ -102,7 +102,6 @@ struct NavigationRoute: Identifiable, Sendable {
     var chargingStops: [EVChargingStop] = []
     var travelSegments: [RouteTravelSegment] = []
     var information: RouteInformation?
-    var trafficSignalCount: Int? = nil
     var trafficPreviewEstimate: TrafficPreviewEstimate? = nil
 
     var previewTravelTime: TimeInterval { previewTravelTime(at: Date()) }

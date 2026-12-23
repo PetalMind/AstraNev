@@ -224,12 +224,12 @@ struct RoutingCriticalTests {
         #expect(snapshot.matchedAlerts(on: Array(road.reversed())).map(\.id) == ["stop-1"])
     }
 
-    @Test func carSelectionHonorsDistanceAndDoesNotInventSignalDelays() {
+    @Test func carSelectionHonorsDistanceAndDoesNotInventDelays() {
         let points = [Coordinate(latitude: 52, longitude: 21), Coordinate(latitude: 52.01, longitude: 21)]
         let short = NavigationRoute(coordinates: points, distance: 1_112, expectedTravelTime: 1_000,
-                                    maneuvers: [], trafficSignalCount: 10)
+                                    maneuvers: [])
         let fast = NavigationRoute(coordinates: points, distance: 1_300, expectedTravelTime: 660,
-                                   maneuvers: [], trafficSignalCount: nil)
+                                   maneuvers: [])
         #expect(RouteScoringEngine.ranked([short, fast], preference: .fastest).first?.id == fast.id)
         #expect(RouteScoringEngine.ranked([fast, short], preference: .shortest).first?.id == short.id)
         #expect(RouteScoringEngine.score(short).travelTime == short.expectedTravelTime)

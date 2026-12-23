@@ -39,6 +39,5 @@ actor TransitRepository {
     var vehiclesSnapshot: [GTFSRealtimeVehicle] = []
     var vehiclesUpdatedAt: Date?
     var vehiclesLoadedAt: Date?
-    var loadedDatabaseFingerprint: String?
 
 }

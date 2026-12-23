@@ -83,16 +83,6 @@ nonisolated enum GTFSZipArchive {
         return Reader(archive: archive, entries: entries)
     }
 
-    static func extract(_ archive: Data) throws -> [String: Data] {
-        let reader = try open(archive)
-        var files: [String: Data] = [:]
-        files.reserveCapacity(reader.entries.count)
-        for name in reader.entries.keys {
-            if let file = try reader.file(named: name) { files[name] = file }
-        }
-        return files
-    }
-
     private static func inflateRaw(_ compressed: Data, expectedSize: Int) throws -> Data {
         guard expectedSize >= 0, expectedSize <= 150_000_000 else {
             throw TransitRoutingError.invalidResponse

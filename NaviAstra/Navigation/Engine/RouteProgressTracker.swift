@@ -67,11 +67,6 @@ struct RouteProgressTracker {
             etaProgressDistance: progressProjection.alongRoute)
     }
 
-    mutating func projectRoadCoordinate(route: NavigationRoute, coordinate: Coordinate,
-                                        within searchRadius: Double = 500) -> RouteProjection? {
-        roadGeometry(for: route).project(coordinate, within: searchRadius)
-    }
-
     mutating func cameraGeometry(for route: NavigationRoute) -> RouteProgressGeometry {
         roadGeometry(for: route)
     }
