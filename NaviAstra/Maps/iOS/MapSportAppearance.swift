@@ -1,5 +1,5 @@
 #if os(iOS)
-import UIKit
+import Foundation
 
 /// A discipline comes from a provider tag, never from a name or the shape of a pitch.
 enum MapSportKind: String, CaseIterable {
@@ -80,21 +80,22 @@ enum MapSportKind: String, CaseIterable {
         }
     }
 
-    func colorHex(dark: Bool) -> UInt32 {
+    /// Barwa nawierzchni. Znaczniki wszystkich dyscyplin mają wspólny, kontrastowy kolor sportu
+    /// z `PlacePOIMapMarkerKind.sport`, bo pastele boisk nie nadają się na tło symbolu i napis.
+    private func fieldHex(dark: Bool) -> UInt32 {
         switch self {
         case .soccer: dark ? 0x4C8063 : 0x81B284
         case .basketball: dark ? 0x946B50 : 0xCF9974
         case .tennis, .padel: dark ? 0x4B7C88 : 0x77AFBB
         case .volleyball: dark ? 0x94845A : 0xCCB881
-        case .handball: dark ? 0x79648C : 0xAC96BE
+        case .handball: dark ? 0x586985 : 0x9DAFCB
         default: dark ? 0x62816A : 0x91AF8D
         }
     }
 
-    /// Nawierzchnia pod liniami; ikona punktu zachowuje `colorHex`.
+    /// Nawierzchnia pod liniami.
     func surfaceHex(_ tone: MapSportCourt.Tone, dark: Bool) -> UInt32 {
-        // Fiolet znacznika piłki ręcznej jest zbyt mocny dla dużej powierzchni.
-        let field = self == .handball ? (dark ? 0x586985 : 0x9DAFCB) : colorHex(dark: dark)
+        let field = fieldHex(dark: dark)
         switch tone {
         case .field: return field
         case .stripe: return Self.blend(field, 0xFFFFFF, dark ? 0.05 : 0.12)
@@ -109,20 +110,6 @@ enum MapSportKind: String, CaseIterable {
         [16, 8, 0].reduce(UInt32(0)) { result, shift in
             let a = Double((from >> UInt32(shift)) & 255), b = Double((to >> UInt32(shift)) & 255)
             return result | UInt32((a + (b - a) * amount).rounded()) << UInt32(shift)
-        }
-    }
-
-    func imageName(dark: Bool) -> String { "naviastra-sport-\(rawValue)-\(dark)" }
-
-    @MainActor func image(dark: Bool) -> UIImage {
-        UIGraphicsImageRenderer(size: CGSize(width: 36, height: 36)).image { context in
-            context.cgContext.setFillColor(UIColor(naviHex: colorHex(dark: dark)).cgColor)
-            context.cgContext.fillEllipse(in: CGRect(x: 2, y: 2, width: 32, height: 32))
-            let glyph = UIImage(systemName: symbol,
-                withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold))
-                ?? UIImage(systemName: "sportscourt.fill")
-            glyph?.withTintColor(.white, renderingMode: .alwaysOriginal)
-                .draw(in: CGRect(x: 9, y: 9, width: 18, height: 18))
         }
     }
 }

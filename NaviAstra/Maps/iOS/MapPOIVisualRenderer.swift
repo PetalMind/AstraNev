@@ -46,87 +46,89 @@ enum POIVisualImportance: Int {
     }
 }
 
-/// One collision-aware presentation of actual tile POIs. Planet points take precedence
-/// over nearby duplicates from OpenMapTiles, which also provides the offline fallback.
+/// Jedna prezentacja punktów z kafli, z kolizjami. Punkty Planet zastępują pobliskie
+/// duplikaty z OpenMapTiles, które są też zapasem przy braku Planet i bez internetu.
 @MainActor
 final class MapPOIVisualRenderer {
-    static let sourceID = "naviastra-poi-visual-source"
     static let pointsID = "naviastra-poi-visual-points"
+    /// Klucz logotypu zapisany w punkcie, wspólny dla wyszukiwania sklepów i wyrażenia ikony.
+    static let logoKey = "_logoKey"
+    private static let sourceID = "naviastra-poi-visual-source"
     private static let selectionSourceID = "naviastra-poi-selection-source"
     private static let haloID = "naviastra-poi-selection-halo"
     private static let ringID = "naviastra-poi-selection-ring"
     private static let planetLayers = ["poi_shopping", "poi_food", "poi_tourism", "poi_culture",
         "poi_healthcare", "poi_accommodation", "poi_education", "poi_sport", "poi_public", "poi_station", "poi_transport"]
-    private var refreshedAt = Date.distantPast
-    private var refreshKey = ""
-    private let observations = MapDetailObservations<MLNPointFeature>()
-    private var observationContext = ""
-    private var contentKey = ""
-    private var selectionKey = ""
-    private var refreshTask: Task<Void, Never>?
+    private static let limit = 1_200
+    private static let usedAttributes: Set = ["name", "name:pl", "brand", "operator", "class", "subclass", "osm_id"]
+    private static let accessible = NSPredicate(format: "access == nil OR access != %@", "no")
 
-    private static let images = NSCache<NSString, UIImage>()
-    private static let imageFactories: [String: @MainActor () -> UIImage] = {
-        var factories: [String: @MainActor () -> UIImage] = [:]
-        for dark in [false, true] {
-            for kind in PlacePOIMapMarkerKind.allCases {
-                factories[imageName(for: kind, dark: dark)] = { kind.makeMapStyleImage(dark: dark) }
-            }
-            for sport in MapSportKind.allCases {
-                factories[sport.imageName(dark: dark)] = { sport.image(dark: dark) }
-            }
-            for (layer, symbol) in [("poi_education", "graduationcap.fill"), ("poi_sport", "sportscourt.fill"), ("landmark", "star.fill")] {
-                factories["naviastra-poi-special-\(layer)-\(dark)"] = {
-                    specialImage(layer: layer, symbol: symbol, dark: dark)
-                }
-            }
+    /// Punkt przygotowany raz dla danego obiektu z kafla. Nie zależy od motywu ani zbliżenia.
+    private struct Entry {
+        let point: MLNPointFeature
+        let category: MapPOICategory
+        let planet: Bool
+        let sort: Int
+        let name: String
+        let duplicateKey: String
+        /// Bez nazwy łączymy tylko punkty w tym samym miejscu, na przykład z sąsiednich kafli.
+        let duplicateRadius: Double
+        let identity: String
+        let contentHash: Int
+    }
+    private struct TileKey: Hashable { let layer: String; let id: UInt64; let latitude, longitude: Double }
+
+    /// `nil` w środku oznacza obiekt, którego nie pokazujemy; jego też nie trzeba czytać ponownie.
+    private var prepared: [TileKey: Entry?] = [:]
+    private let observations = MapDetailObservations<Entry>()
+    private var contentKey: Int?
+    private var selectionKey = ""
+    private var appearanceDark: Bool?
+    private var logoNames: [String: String] = [:]
+    private var logoImages: [String: UIImage] = [:]
+
+    // MARK: Obrazy
+
+    private static let markers: [String: MapMarkerAppearance.Marker] = {
+        let kinds = PlacePOIMapMarkerKind.allCases.map {
+            MapMarkerAppearance.Marker(name: $0.rawValue, symbol: $0.symbolName,
+                                       day: $0.colorHex(dark: false), night: $0.colorHex(dark: true))
         }
-        return factories
+        let sport = PlacePOIMapMarkerKind.sport
+        let sports = MapSportKind.allCases.map {
+            MapMarkerAppearance.Marker(name: spriteName(for: $0), symbol: $0.symbol,
+                                       day: sport.colorHex(dark: false), night: sport.colorHex(dark: true))
+        }
+        return Dictionary(uniqueKeysWithValues: (kinds + sports).map { ($0.name, $0) })
     }()
 
-    static func imageName(for kind: PlacePOIMapMarkerKind, dark: Bool) -> String {
-        "naviastra-poi-\(kind.rawValue)-\(dark ? "dark" : "light")"
+    private static func spriteName(for sport: MapSportKind) -> String { "sport-\(sport.rawValue)" }
+    private static func suffix(dark: Bool) -> String { dark ? "-dark" : "-light" }
+    private static let imagePrefix = "naviastra-poi-"
+
+    static func image(for kind: PlacePOIMapMarkerKind, dark: Bool) -> UIImage {
+        MapMarkerAppearance.badge(symbol: kind.symbolName, hex: kind.colorHex(dark: dark), dark: dark)
     }
 
-    /// MapLibre asks for the resolved sprite of a visible feature. Reuse the
-    /// raster across styles and map views, including switches back to a theme.
+    /// MapLibre pyta o obraz dopiero dla widocznego punktu. Raz narysowany służy wszystkim stylom.
     static func image(for name: String) -> UIImage? {
-        guard name.hasPrefix("naviastra-poi-") || name.hasPrefix("naviastra-sport-") else { return nil }
-        let key = name as NSString
-        if let cached = images.object(forKey: key) { return cached }
-        guard let makeImage = imageFactories[name] else { return nil }
-        let result = makeImage()
-        images.setObject(result, forKey: key)
-        return result
+        guard name.hasPrefix(imagePrefix) else { return nil }
+        let dark = name.hasSuffix(suffix(dark: true))
+        guard let marker = markers[String(name.dropFirst(imagePrefix.count).dropLast(suffix(dark: dark).count))] else { return nil }
+        return MapMarkerAppearance.badge(symbol: marker.symbol, hex: marker.hex(dark: dark), dark: dark)
     }
 
-    private static func specialImage(layer: String, symbol: String, dark: Bool) -> UIImage {
-        UIGraphicsImageRenderer(size: CGSize(width: 36, height: 36)).image { renderer in
-            let rect = CGRect(x: 2, y: 2, width: 32, height: 32)
-            let color = UIColor(naviHex: layer == "landmark" ? PlacePOIMapMarkerKind.culture.colorHex(dark: dark)
-                : (dark ? 0xA5BFAD : 0x53795E))
-            renderer.cgContext.setFillColor(color.cgColor)
-            renderer.cgContext.fillEllipse(in: rect)
-            let glyph = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold))?
-                .withTintColor(.white, renderingMode: .alwaysOriginal)
-            glyph?.draw(in: CGRect(x: 9, y: 9, width: 18, height: 18))
-        }
-    }
-
-    static func isPOILayer(_ layer: MLNSymbolStyleLayer) -> Bool {
-        layer.sourceLayerIdentifier == "poi" || layer.identifier == pointsID
-    }
+    // MARK: Warstwy
 
     func configure(in style: MLNStyle) {
         guard style.source(withIdentifier: Self.sourceID) == nil else { return }
-        refreshTask?.cancel()
-        refreshTask = nil
-        refreshedAt = .distantPast
-        refreshKey = ""
-        contentKey = ""
-        observations.reset()
-        observationContext = ""
+        contentKey = nil
         selectionKey = ""
+        appearanceDark = nil
+        logoNames = [:]
+        logoImages = [:]
+        prepared.removeAll()
+        observations.reset()
         if let planet = style.source(withIdentifier: MapTilerEnvironmentStyle.sourceID) {
             for name in Self.planetLayers {
                 // Keep source tiles loaded for normalization, without visible probe markers.
@@ -144,15 +146,24 @@ final class MapPOIVisualRenderer {
         style.addSource(source)
         let symbols = MLNSymbolStyleLayer(identifier: Self.pointsID, source: source)
         symbols.minimumZoomLevel = 12
-        symbols.text = NSExpression(forKeyPath: "_label")
-        symbols.textFontNames = NSExpression(forConstantValue: ["Noto Sans Regular"])
-        symbols.textFontSize = NSExpression(mglJSONObject: ["match", ["get", "_importance"], 0, 14, 1, 13, 12])
-        symbols.textAnchor = NSExpression(forConstantValue: "top")
-        symbols.textOffset = NSExpression(forConstantValue: [0, 1.25])
-        symbols.textOptional = NSExpression(forConstantValue: true)
-        symbols.textAllowsOverlap = NSExpression(forConstantValue: false)
+        // Ważniejsze miejsca są większe, więc hierarchię widać bez czytania nazw.
+        symbols.iconScale = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"],
+            12, Self.byImportance(0.76, 0.70, 0.62, 0.58),
+            17, Self.byImportance(0.98, 0.90, 0.82, 0.76),
+            20, Self.byImportance(1.06, 0.98, 0.92, 0.88)])
         symbols.iconAllowsOverlap = NSExpression(forConstantValue: false)
         symbols.iconIgnoresPlacement = NSExpression(forConstantValue: false)
+        symbols.text = NSExpression(forKeyPath: "_label")
+        symbols.textFontNames = NSExpression(forConstantValue: ["Noto Sans Regular"])
+        symbols.textFontSize = NSExpression(mglJSONObject: Self.byImportance(14, 13, 12, 12))
+        symbols.maximumTextWidth = NSExpression(forConstantValue: 9)
+        // Zajęte miejsce pod ikoną przenosi nazwę obok, zamiast od razu ją ukrywać.
+        symbols.textVariableAnchor = NSExpression(forConstantValue: ["top", "left", "right"])
+        symbols.textRadialOffset = NSExpression(forConstantValue: 1.4)
+        symbols.textJustification = NSExpression(forConstantValue: "auto")
+        symbols.textOptional = NSExpression(forConstantValue: true)
+        symbols.textAllowsOverlap = NSExpression(forConstantValue: false)
+        symbols.textHaloWidth = NSExpression(forConstantValue: 1.5)
         symbols.symbolSortKey = NSExpression(forKeyPath: "_sort")
         style.addLayer(symbols)
         let selection = MLNShapeSource(identifier: Self.selectionSourceID, shape: nil, options: nil)
@@ -160,203 +171,221 @@ final class MapPOIVisualRenderer {
         for id in [Self.haloID, Self.ringID] {
             let circle = MLNCircleStyleLayer(identifier: id, source: selection)
             let halo = id == Self.haloID
-            circle.circleRadius = NSExpression(forConstantValue: halo ? 24 : 18)
-            circle.circleOpacity = NSExpression(forConstantValue: halo ? 0.16 : 0)
+            let extra = halo ? 7.0 : 0
+            circle.circleRadius = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"],
+                12, 14 + extra, 17, 18 + extra, 20, 20 + extra])
+            circle.circleOpacity = NSExpression(forConstantValue: halo ? 0.22 : 0)
             circle.circleStrokeWidth = NSExpression(forConstantValue: halo ? 0 : 2.5)
-            circle.circleBlur = NSExpression(forConstantValue: halo ? 0.6 : 0)
+            circle.circleBlur = NSExpression(forConstantValue: halo ? 0.5 : 0)
             style.insertLayer(circle, below: symbols)
         }
     }
 
-    func apply(to style: MLNStyle, settings: MapSettings, zoom: Double, dark: Bool, routeFilter: MapPOIRouteFilter) {
-        guard let points = style.layer(withIdentifier: Self.pointsID) as? MLNSymbolStyleLayer else { return }
-        points.isVisible = settings.overlays.poi && routeFilter.allowsDisplay
-        let categories = settings.visiblePOICategories.map(\.rawValue)
-        points.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
-            NSPredicate(format: "_minimumZoom <= %f AND _category IN %@", zoom, categories), routeFilter.predicate
-        ].compactMap { $0 })
-        points.textHaloColor = NSExpression(forConstantValue: UIColor(naviHex: dark ? 0x222B35 : 0xFFFFFF))
-        points.textHaloWidth = NSExpression(forConstantValue: 1.5)
-        // Category color and images are assigned by the existing common POI style.
+    private static func byImportance(_ landmark: Double, _ major: Double, _ normal: Double, _ minor: Double) -> [Any] {
+        ["match", ["get", "_importance"], POIVisualImportance.landmark.rawValue, landmark,
+         POIVisualImportance.major.rawValue, major, POIVisualImportance.normal.rawValue, normal, minor]
     }
 
-    func suspend() { refreshTask?.cancel(); refreshTask = nil }
+    /// `zoom` jest progiem gęstości, a nie bieżącym położeniem kamery.
+    func apply(to style: MLNStyle, settings: MapSettings, zoom: Double, dark: Bool, routeFilter: MapPOIRouteFilter) {
+        guard let points = style.layer(withIdentifier: Self.pointsID) as? MLNSymbolStyleLayer else { return }
+        let categories = settings.visiblePOICategories.map(\.rawValue)
+        points.isVisible = !categories.isEmpty && routeFilter.allowsDisplay
+        if points.isVisible {
+            points.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+                NSPredicate(format: "_minimumZoom <= %f AND _category IN %@", zoom, categories), routeFilter.predicate
+            ].compactMap { $0 })
+        }
+        guard appearanceDark != dark else { return }
+        appearanceDark = dark
+        points.iconImageName = iconExpression(dark: dark)
+        points.textColor = NSExpression(mglJSONObject: ["to-color", ["get", dark ? "_night" : "_day"]])
+        points.textHaloColor = NSExpression(forConstantValue: UIColor(naviHex: dark ? 0x222B35 : 0xFFFFFF))
+        let accent = NSExpression(forConstantValue: UIColor(naviHex: dark
+            ? NaviAstraColorPalette.brandPrimaryNight : NaviAstraColorPalette.brandPrimaryDay))
+        for id in [Self.haloID, Self.ringID] {
+            let circle = style.layer(withIdentifier: id) as? MLNCircleStyleLayer
+            circle?.circleColor = accent
+            circle?.circleStrokeColor = accent
+        }
+    }
 
-    func refresh(on map: MLNMapView, settings: MapSettings, dark: Bool, selected: SearchResult?, updatesSelection: Bool = true) {
+    /// Zmiana motywu wymienia wyłącznie końcówkę nazwy obrazu, bez przebudowy punktów.
+    private func iconExpression(dark: Bool) -> NSExpression {
+        let icon: [Any] = ["concat", Self.imagePrefix, ["get", "_icon"], Self.suffix(dark: dark)]
+        guard !logoNames.isEmpty else { return NSExpression(mglJSONObject: icon) }
+        var logos: [Any] = ["match", ["get", Self.logoKey]]
+        for key in logoNames.keys.sorted() { logos += [key, logoNames[key]!] }
+        logos.append(icon)
+        return NSExpression(mglJSONObject: logos)
+    }
+
+    /// Logotypy zachowują nazwy, dopóki obraz się nie zmieni, a zwolnione nazwy wracają do puli.
+    func setShopLogos(_ images: [String: UIImage], on style: MLNStyle) {
+        guard images.count != logoImages.count
+                || images.contains(where: { logoImages[$0.key] !== $0.value }) else { return }
+        let previous = Set(logoNames.values)
+        logoNames = logoNames.filter { images[$0.key] != nil && images[$0.key] === logoImages[$0.key] }
+        logoImages = images
+        var used = Set(logoNames.values)
+        var index = 0
+        for key in images.keys.sorted() where logoNames[key] == nil {
+            while used.contains("naviastra-shop-logo-\(index)") { index += 1 }
+            let name = "naviastra-shop-logo-\(index)"
+            used.insert(name)
+            logoNames[key] = name
+            style.setImage(MapMarkerAppearance.badge(logo: images[key]!), forName: name)
+        }
+        if let dark = appearanceDark {
+            (style.layer(withIdentifier: Self.pointsID) as? MLNSymbolStyleLayer)?.iconImageName = iconExpression(dark: dark)
+        }
+        for name in previous.subtracting(used) { style.removeImage(forName: name) }
+    }
+
+    // MARK: Dane
+
+    /// Tempo wyznacza wspólna kolejka szczegółów w `NaviAstraMapStyle`.
+    func refresh(on map: MLNMapView, settings: MapSettings, selected: SearchResult?) {
         guard let style = map.style else { return }
-        if updatesSelection { updateSelection(in: style, selected: selected, dark: dark) }
-        guard settings.overlays.poi, map.zoomLevel >= 12 else {
-            refreshTask?.cancel()
-            refreshTask = nil
-            return
-        }
-        let center = map.centerCoordinate
-        let key = "\(Int(center.latitude * 10_000)):\(Int(center.longitude * 10_000)):\(Int(map.zoomLevel * 2)):\(dark):\(settings.context):\(settings.visiblePOICategories.map(\.rawValue).sorted())"
-        let elapsed = Date().timeIntervalSince(refreshedAt)
-        if elapsed < MapDetailPolicy.stageInterval {
-            if refreshTask == nil {
-                refreshTask = Task { [weak self, weak map] in
-                    do { try await Task.sleep(for: .seconds(MapDetailPolicy.stageInterval - elapsed)) } catch { return }
-                    guard let self, let map else { return }
-                    self.refreshTask = nil
-                    self.refresh(on: map, settings: settings, dark: dark, selected: nil, updatesSelection: false)
-                }
-            }
-            return
-        }
-        refreshTask?.cancel()
-        refreshTask = nil
-        refreshKey = key
-        refreshedAt = .now
-        guard let output = style.source(withIdentifier: Self.sourceID) as? MLNShapeSource else { return }
-        struct Candidate {
-            let point: MLNPointFeature
-            let name: String
-            let kind: PlacePOIMapMarkerKind
-            let category: MapPOICategory
-            let importance: POIVisualImportance
-            let planet: Bool
-        }
-        var candidates: [Candidate] = []
+        updateSelection(in: style, selected: selected)
+        let visible = settings.visiblePOICategories
+        guard !visible.isEmpty, map.zoomLevel >= 12,
+              let output = style.source(withIdentifier: Self.sourceID) as? MLNShapeSource else { return }
+        if prepared.count > 6_000 { prepared.removeAll(keepingCapacity: true) }
+
         let viewport = map.bounds.insetBy(dx: -48, dy: -48)
-        func append(source: MLNVectorTileSource, layer: String, planet: Bool) {
-            let predicate = NSPredicate(format: "access == nil OR access != %@", "no")
-            for feature in source.features(sourceLayerIdentifiers: [layer], predicate: predicate) {
+        let bounds = map.visibleCoordinateBounds
+        let latitudeMargin = (bounds.ne.latitude - bounds.sw.latitude) * 0.2
+        let longitudeMargin = (bounds.ne.longitude - bounds.sw.longitude) * 0.2
+        var found: [Entry] = []
+        func collect(_ source: MLNVectorTileSource, layer: String, planet: Bool) {
+            for feature in source.features(sourceLayerIdentifiers: [layer], predicate: Self.accessible) {
                 guard let point = feature as? MLNPointFeature else { continue }
-                let screen = map.convert(point.coordinate, toPointTo: map)
-                guard screen.x.isFinite, screen.y.isFinite, viewport.contains(screen) else { continue }
-                let attributes = point.attributes
-                guard let resolved = Self.resolve(layer: layer, attributes: attributes) else { continue }
-                let sport = MapSportKind.resolve(layer: layer, attributes: attributes)
-                let rawName = attributes["name:pl"] as? String ?? attributes["name"] as? String
-                    ?? attributes["brand"] as? String ?? attributes["operator"] as? String ?? ""
-                let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
-                let category = attributes["subclass"] as? String ?? attributes["class"] as? String ?? ""
-                let tileClass = attributes["class"] as? String ?? ""
-                let rank = (attributes["rank"] as? NSNumber)?.intValue
-                let specific = POIVisualImportance.resolve(category: category, rank: rank)
-                let broad = POIVisualImportance.resolve(category: tileClass, rank: rank)
-                let importance = POIVisualImportance(rawValue: min(specific.rawValue, broad.rawValue)) ?? .minor
-                let minimumZoom = [.fuel, .parking, .charging].contains(resolved.category)
-                    ? Double(MapDisplayPriorityEngine.minimumZoom(for: resolved.category))
-                    : (sport == nil ? importance.minimumZoom : min(17, importance.minimumZoom))
-                // Populate future zoom levels too; a gesture can then reveal points
-                // by changing the native filter without waiting for another tile query.
-                guard settings.visiblePOICategories.contains(resolved.category) else { continue }
-                let copy = MLNPointFeature()
-                copy.coordinate = point.coordinate
-                copy.identifier = point.identifier
-                copy.attributes = attributes
-                copy.attributes["_label"] = sport.map { name.isEmpty ? $0.title : "\(name) · \($0.title)" } ?? name
-                copy.attributes["_kind"] = resolved.kind.rawValue
-                copy.attributes["_fallbackName"] = sport?.title ?? (layer == "poi_education" ? "Placówka edukacyjna"
-                    : (layer == "poi_sport" ? "Obiekt sportowy" : resolved.kind.accessibilityName)
-                )
-                if let sport {
-                    copy.attributes["_sport"] = sport.rawValue
-                    copy.attributes["_sprite"] = sport.imageName(dark: dark)
-                } else if importance == .landmark {
-                    copy.attributes["_sprite"] = "naviastra-poi-special-landmark-\(dark)"
-                } else if layer == "poi_education" || layer == "poi_sport" {
-                    copy.attributes["_sprite"] = "naviastra-poi-special-\(layer)-\(dark)"
-                }
-                copy.attributes["_category"] = resolved.category.rawValue
-                copy.attributes["_planet"] = planet
-                copy.attributes["_importance"] = importance.rawValue
-                // Road service POIs retain their existing route presentation thresholds.
-                copy.attributes["_minimumZoom"] = minimumZoom
-                copy.attributes["_sort"] = importance.rawValue * 1_000 + min(999, rank ?? 999)
-                copy.attributes["_color"] = String(format: "#%06X", sport?.colorHex(dark: dark) ?? resolved.kind.colorHex(dark: dark))
-                // Without a name, keep a useful icon and Polish category in the place sheet.
-                let specificCategory = ["unknown", "yes", ""].contains(category) ? tileClass : category
-                copy.attributes["_selectionCategory"] = resolved.category == .shopping && layer != "poi_public"
-                    ? "shop=\(specificCategory)" : specificCategory
-                candidates.append(Candidate(point: copy, name: name, kind: resolved.kind, category: resolved.category, importance: importance, planet: planet))
+                // Tani zakres współrzędnych odrzuca większość kafla przed projekcją na ekran.
+                let coordinate = point.coordinate
+                guard coordinate.latitude >= bounds.sw.latitude - latitudeMargin,
+                      coordinate.latitude <= bounds.ne.latitude + latitudeMargin,
+                      coordinate.longitude >= bounds.sw.longitude - longitudeMargin,
+                      coordinate.longitude <= bounds.ne.longitude + longitudeMargin else { continue }
+                let screen = map.convert(coordinate, toPointTo: map)
+                guard screen.x.isFinite, screen.y.isFinite, viewport.contains(screen),
+                      let entry = entry(for: point, layer: layer, planet: planet),
+                      visible.contains(entry.category) else { continue }
+                found.append(entry)
             }
         }
         if let planet = style.source(withIdentifier: MapTilerEnvironmentStyle.sourceID) as? MLNVectorTileSource {
-            for layer in Self.planetLayers { append(source: planet, layer: layer, planet: true) }
+            for layer in Self.planetLayers { collect(planet, layer: layer, planet: true) }
         }
         if let base = style.source(withIdentifier: "openmaptiles") as? MLNVectorTileSource {
-            append(source: base, layer: "poi", planet: false)
+            collect(base, layer: "poi", planet: false)
         }
-        candidates.sort {
-            if $0.planet != $1.planet { return $0.planet }
-            if $0.importance != $1.importance { return $0.importance.rawValue < $1.importance.rawValue }
-            if $0.name != $1.name { return $0.name < $1.name }
-            if $0.point.coordinate.latitude != $1.point.coordinate.latitude {
-                return $0.point.coordinate.latitude < $1.point.coordinate.latitude
-            }
-            return $0.point.coordinate.longitude < $1.point.coordinate.longitude
-        }
-        var points: [MLNPointFeature] = []
-        var byName: [String: [CLLocation]] = [:]
-        for candidate in candidates {
-            let location = CLLocation(latitude: candidate.point.coordinate.latitude, longitude: candidate.point.coordinate.longitude)
-            let normalized = candidate.name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "pl_PL"))
-            let family = (candidate.point.attributes["_sport"] as? String).map { "sport:\($0)" }
-                ?? (candidate.name.isEmpty ? candidate.kind.rawValue : String(candidate.category.rawValue))
-            let identity = "\(family):\(normalized)"
-            let distance = candidate.name.isEmpty ? 2.0 : 25.0
-            guard !(byName[identity] ?? []).contains(where: { $0.distance(from: location) < distance }) else { continue }
-            byName[identity, default: []].append(location)
-            points.append(candidate.point)
-        }
-        points.sort {
-            let left = $0.attributes["_sort"] as? Int ?? 0
-            let right = $1.attributes["_sort"] as? Int ?? 0
-            if left != right { return left < right }
-            if $0.coordinate.latitude != $1.coordinate.latitude { return $0.coordinate.latitude < $1.coordinate.latitude }
-            return $0.coordinate.longitude < $1.coordinate.longitude
-        }
-        let context = "\(dark):\(settings.context):\(settings.visiblePOICategories.map(\.rawValue).sorted())"
-        if context != observationContext { observations.reset(); observationContext = context }
-        points = Array(points.prefix(1_200))
-        points = Array(observations.merge(points.map { point in
-            let identity = "\(point.attributes["_planet"] ?? false):\(point.attributes["_kind"] ?? ""):\(point.coordinate.latitude):\(point.coordinate.longitude)"
-            return (identity, point, point.coordinate)
-        }, on: map, limit: 1_200).values).sorted {
-            let left = $0.attributes["_sort"] as? Int ?? 0
-            let right = $1.attributes["_sort"] as? Int ?? 0
-            if left != right { return left < right }
-            if $0.coordinate.latitude != $1.coordinate.latitude { return $0.coordinate.latitude < $1.coordinate.latitude }
-            return $0.coordinate.longitude < $1.coordinate.longitude
-        }
-        // A newly loaded Planet point also supersedes a retained base-map copy.
-        var emitted: [String: [CLLocation]] = [:]
-        points = points.sorted {
-            let a = $0.attributes["_planet"] as? Bool == true
-            let b = $1.attributes["_planet"] as? Bool == true
-            if a != b { return a }
-            return ($0.attributes["_sort"] as? Int ?? 0) < ($1.attributes["_sort"] as? Int ?? 0)
-        }.filter { point in
-            let label = (point.attributes["_label"] as? String ?? "").folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "pl_PL"))
-            let family = String(describing: point.attributes["_sport"] ?? point.attributes["_kind"] ?? "")
-            let id = family + ":" + label
-            let location = CLLocation(latitude: point.coordinate.latitude, longitude: point.coordinate.longitude)
-            guard !(emitted[id] ?? []).contains(where: { $0.distance(from: location) < (label.isEmpty ? 2 : 25) }) else { return false }
-            emitted[id, default: []].append(location)
-            return true
-        }.sorted {
-            let a = $0.attributes["_sort"] as? Int ?? 0, b = $1.attributes["_sort"] as? Int ?? 0
-            if a != b { return a < b }
-            if $0.coordinate.latitude != $1.coordinate.latitude { return $0.coordinate.latitude < $1.coordinate.latitude }
-            return $0.coordinate.longitude < $1.coordinate.longitude
-        }
+        // Stały wybór najważniejszych punktów, zanim zapamiętane obserwacje osiągną swój limit.
+        if found.count > Self.limit { found = Self.withoutDuplicates(found) }
+        // Chwilowy brak kafla nie usuwa punktu. Duplikaty rozstrzygamy po połączeniu z zapamiętanymi.
+        let retained = observations.merge(found.map { ($0.identity, $0, $0.point.coordinate) }, on: map, limit: Self.limit * 2)
+        let entries = Self.withoutDuplicates(retained.values.filter { visible.contains($0.category) })
+
         // Stable content avoids a render -> source update -> render feedback loop.
-        let nextKey = points.map { point in
-            let attributes = point.attributes
-            let fields = ["_label", "_sprite", "_kind", "_color", "_selectionCategory", "_minimumZoom", "_sort", "osm_id", "brand"]
-                .map { String(describing: attributes[$0] ?? "") }.joined(separator: ":")
-            return "\(point.identifier.map { String(describing: $0) } ?? ""):\(point.coordinate.latitude):\(point.coordinate.longitude):\(fields)"
-        }.joined(separator: "|")
+        var hasher = Hasher()
+        for entry in entries { hasher.combine(entry.contentHash) }
+        let nextKey = hasher.finalize()
         guard nextKey != contentKey else { return }
         contentKey = nextKey
-        output.shape = MLNShapeCollectionFeature(shapes: points)
+        output.shape = MLNShapeCollectionFeature(shapes: entries.map(\.point))
     }
 
-    private func updateSelection(in style: MLNStyle, selected: SearchResult?, dark: Bool) {
-        let nextKey = "\(selected?.placeIdentity.cacheKey ?? ""):\(dark)"
+    private static func withoutDuplicates(_ entries: [Entry]) -> [Entry] {
+        func position(_ left: Entry, _ right: Entry) -> Bool {
+            let a = left.point.coordinate, b = right.point.coordinate
+            return (a.latitude, a.longitude, left.identity) < (b.latitude, b.longitude, right.identity)
+        }
+        let ordered = entries.sorted {
+            if $0.planet != $1.planet { return $0.planet }
+            if $0.sort != $1.sort { return $0.sort < $1.sort }
+            if $0.name != $1.name { return $0.name < $1.name }
+            return position($0, $1)
+        }
+        var kept: [String: [CLLocationCoordinate2D]] = [:]
+        return Array(ordered.filter { entry in
+            let coordinate = entry.point.coordinate
+            let east = 111_320 * cos(coordinate.latitude * .pi / 180)
+            guard !(kept[entry.duplicateKey] ?? []).contains(where: {
+                hypot(($0.latitude - coordinate.latitude) * 111_320, ($0.longitude - coordinate.longitude) * east)
+                    < entry.duplicateRadius
+            }) else { return false }
+            kept[entry.duplicateKey, default: []].append(coordinate)
+            return true
+        }.sorted { $0.sort != $1.sort ? $0.sort < $1.sort : position($0, $1) }.prefix(limit))
+    }
+
+    private func entry(for point: MLNPointFeature, layer: String, planet: Bool) -> Entry? {
+        guard let id = (point.identifier as? NSNumber)?.uint64Value, id != 0 else {
+            return Self.makeEntry(point, layer: layer, planet: planet)
+        }
+        let key = TileKey(layer: layer, id: id, latitude: point.coordinate.latitude, longitude: point.coordinate.longitude)
+        if let known = prepared[key] { return known }
+        let entry = Self.makeEntry(point, layer: layer, planet: planet)
+        prepared[key] = .some(entry)
+        return entry
+    }
+
+    private static func makeEntry(_ point: MLNPointFeature, layer: String, planet: Bool) -> Entry? {
+        let source = point.attributes
+        guard let resolved = resolve(layer: layer, attributes: source) else { return nil }
+        let sport = MapSportKind.resolve(layer: layer, attributes: source)
+        let name = (source["name:pl"] as? String ?? source["name"] as? String
+            ?? source["brand"] as? String ?? source["operator"] as? String ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let tileClass = source["class"] as? String ?? ""
+        let category = source["subclass"] as? String ?? tileClass
+        let rank = (source["rank"] as? NSNumber)?.intValue
+        let importance = [category, tileClass].map { POIVisualImportance.resolve(category: $0, rank: rank) }
+            .min { $0.rawValue < $1.rawValue } ?? .minor
+        // Road service POIs retain their existing route presentation thresholds.
+        let minimumZoom = [.fuel, .parking, .charging].contains(resolved.category)
+            ? Double(MapDisplayPriorityEngine.minimumZoom(for: resolved.category))
+            : (sport == nil ? importance.minimumZoom : min(17, importance.minimumZoom))
+        let sort = importance.rawValue * 1_000 + min(999, rank ?? 999)
+        let label = sport.map { name.isEmpty ? $0.title : "\(name) · \($0.title)" } ?? name
+        let icon = sport.map(spriteName(for:)) ?? resolved.kind.rawValue
+        // Without a name, keep a useful icon and Polish category in the place sheet.
+        let specific = ["unknown", "yes", ""].contains(category) ? tileClass : category
+        let selection = resolved.category == .shopping && layer != "poi_public" ? "shop=\(specific)" : specific
+
+        // Kafel Planet ma nazwy w kilkudziesięciu językach. Do warstwy trafia tylko to, co ktoś odczytuje.
+        var attributes = source.filter { usedAttributes.contains($0.key) }
+        attributes["_label"] = label
+        attributes["_icon"] = icon
+        attributes["_kind"] = resolved.kind.rawValue
+        attributes["_day"] = String(format: "#%06X", resolved.kind.colorHex(dark: false))
+        attributes["_night"] = String(format: "#%06X", resolved.kind.colorHex(dark: true))
+        attributes["_fallbackName"] = sport?.title ?? resolved.kind.accessibilityName
+        attributes["_category"] = resolved.category.rawValue
+        attributes["_planet"] = planet
+        attributes["_importance"] = importance.rawValue
+        attributes["_minimumZoom"] = minimumZoom
+        attributes["_sort"] = sort
+        attributes["_selectionCategory"] = selection
+        let coordinate = point.coordinate
+        let identity = "\(planet):\(icon):\(coordinate.latitude):\(coordinate.longitude)"
+        if resolved.kind == .shopping, !name.isEmpty { attributes[logoKey] = "\(identity):\(name)" }
+
+        let copy = MLNPointFeature()
+        copy.coordinate = coordinate
+        copy.identifier = point.identifier
+        copy.attributes = attributes
+        let family = sport.map(spriteName(for:)) ?? (name.isEmpty ? resolved.kind.rawValue : "category-\(resolved.category.rawValue)")
+        let folded = name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "pl_PL"))
+        var hasher = Hasher()
+        for value in [identity, label, selection, "\(minimumZoom):\(sort)", point.identifier.map { "\($0)" } ?? ""] { hasher.combine(value) }
+        return Entry(point: copy, category: resolved.category, planet: planet, sort: sort, name: name,
+                     duplicateKey: "\(family):\(folded)", duplicateRadius: label.isEmpty ? 2 : 25,
+                     identity: identity, contentHash: hasher.finalize())
+    }
+
+    private func updateSelection(in style: MLNStyle, selected: SearchResult?) {
+        let nextKey = selected.map { $0.isPOI ? $0.placeIdentity.cacheKey : "" } ?? ""
         guard nextKey != selectionKey else { return }
         selectionKey = nextKey
         let source = style.source(withIdentifier: Self.selectionSourceID) as? MLNShapeSource
@@ -364,14 +393,6 @@ final class MapPOIVisualRenderer {
         let point = MLNPointFeature()
         point.coordinate = selected.destination.coordinate.cl
         source?.shape = point
-        let kind = PlacePOIMapMarkerKind(category: selected.category) ?? .generic
-        let sport = MapSportKind.resolve(layer: "poi", attributes: ["subclass": selected.category ?? ""])
-        let color = NSExpression(forConstantValue: UIColor(naviHex: sport?.colorHex(dark: dark) ?? kind.colorHex(dark: dark)))
-        for id in [Self.haloID, Self.ringID] {
-            let circle = style.layer(withIdentifier: id) as? MLNCircleStyleLayer
-            circle?.circleColor = color
-            circle?.circleStrokeColor = color
-        }
     }
 
     private static func resolve(layer: String, attributes: [String: Any]) -> (category: MapPOICategory, kind: PlacePOIMapMarkerKind)? {
@@ -382,7 +403,8 @@ final class MapPOIVisualRenderer {
         case "poi_culture": return (.attractions, .culture)
         case "poi_healthcare": return (.health, .health)
         case "poi_accommodation": return (.lodging, .lodging)
-        case "poi_education", "poi_sport": return (.attractions, .generic)
+        case "poi_education": return (.attractions, .education)
+        case "poi_sport": return (.attractions, .sport)
         case "poi_public":
             if attributes["subclass"] as? String == "parcel_locker" { return (.shopping, .parcels) }
             guard attributes["class"] as? String == "service" else { return nil }
@@ -395,7 +417,7 @@ final class MapPOIVisualRenderer {
             guard attributes["class"] as? String == "aerodrome" else { return nil }
             return (.transit, .airport)
         default:
-            if MapSportKind.resolve(layer: layer, attributes: attributes) != nil { return (.attractions, .generic) }
+            if MapSportKind.resolve(layer: layer, attributes: attributes) != nil { return (.attractions, .sport) }
             let specific = attributes["subclass"] as? String
             let broad = attributes["class"] as? String
             guard let category = MapPOICategory.allCases.first(where: { $0.tileValues.contains(specific ?? "") })
@@ -405,6 +427,5 @@ final class MapPOIVisualRenderer {
             return (category, kind)
         }
     }
-
 }
 #endif

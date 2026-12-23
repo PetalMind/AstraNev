@@ -6,8 +6,9 @@ Wyłączenie przywraca standardowe symbole sklepów bez zmiany kategorii POI.
 
 Na iOS logotyp zastępuje ikonę dokładnego obiektu w istniejącej warstwie
 OpenMapTiles, zachowując jego etykietę, położenie i obsługę wyboru. Klucz
-obejmuje `osm_id` (lub identyfikator feature w standardowym schemacie OpenMapTiles), nazwę, klasę i podklasę. Pobierane są maksymalnie 32 widoczne
-sklepy od poziomu zbliżenia 14, z pierwszeństwem punktów blisko środka mapy.
+(`_logoKey`) powstaje razem z punktem i obejmuje jego położenie oraz nazwę.
+Pobierane są maksymalnie 32 widoczne sklepy od poziomu zbliżenia 17,
+z pierwszeństwem punktów blisko środka mapy.
 Wyniki wyszukiwania również korzystają z logotypów. Przy identyfikatorach feature
 odwracamy kodowanie OpenMapTiles (node × 10, way × 10 + 1, relation × 10 + 4),
 a dostawca szczegółów weryfikuje obiekt przez położenie i nazwę/kategorię.

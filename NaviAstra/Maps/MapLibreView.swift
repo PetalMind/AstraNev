@@ -622,7 +622,7 @@ struct MapLibreView: UIViewRepresentable {
             let presentation = NavigationMarkerPresentation.resolve(
                 state: parent.state, settings: parent.settings, bearing: bearing,
                 cameraHeading: map.camera.heading, pitch: map.camera.pitch, zoom: map.zoomLevel,
-                night: parent.colorScheme == .dark,
+                night: usesDarkMapAppearance,
                 increasedContrast: UIAccessibility.isDarkerSystemColorsEnabled)
             marker.update(presentation)
             if vehicleAnnotationView?.frame.size != marker.frame.size {
@@ -680,12 +680,8 @@ struct MapLibreView: UIViewRepresentable {
                 return
             }
             guard let style = map.style else { return }
-            let layerIDs = Set(style.layers.compactMap { layer -> String? in
-                guard let symbolLayer = layer as? MLNSymbolStyleLayer,
-                      MapPOIVisualRenderer.isPOILayer(symbolLayer) else { return nil }
-                return symbolLayer.identifier
-            })
-            guard !layerIDs.isEmpty else { return }
+            guard style.layer(withIdentifier: MapPOIVisualRenderer.pointsID) != nil else { return }
+            let layerIDs: Set = [MapPOIVisualRenderer.pointsID]
             let touchRect = CGRect(origin: point, size: .zero).insetBy(dx: -22, dy: -22)
             var candidates: [String: (result: SearchResult, distance: CLLocationDistance)] = [:]
             for feature in map.visibleFeatures(in: touchRect, styleLayerIdentifiers: layerIDs).compactMap({ $0 as? MLNPointFeature }) {
@@ -794,7 +790,7 @@ struct MapLibreView: UIViewRepresentable {
 
         private func updateStreetLabels(on map: MLNMapView) {
             streetLabels.update(on: map, state: parent.state, padding: parent.viewportPadding,
-                                dark: parent.colorScheme == .dark,
+                                dark: usesDarkMapAppearance,
                                 enabled: parent.scene.energyPolicy.mapRenderingEnabled
                                     && parent.state.transportMode == .car
                                     && (parent.state.status == .navigating || parent.state.status == .rerouting))
@@ -1149,7 +1145,8 @@ struct MapLibreView: UIViewRepresentable {
                 isTransitRoutePreview: isTransitRoutePreview,
                 routeStopIDs: transitRouteStopIDs,
                 userCoordinate: parent.state.location?.coordinate,
-                routeEndpointCoordinates: transitRouteEndpointCoordinates
+                routeEndpointCoordinates: transitRouteEndpointCoordinates,
+                dark: usesDarkMapAppearance
             )
             transitStopRenderer.update(on: map, stops: parent.transitStops, context: context)
         }
@@ -1250,34 +1247,31 @@ struct MapLibreView: UIViewRepresentable {
 
         private func updateShopLogos(on map: MLNMapView, force: Bool = false) {
             guard let style = map.style else { return }
-            let layerIDs = Set(style.layers.compactMap { layer -> String? in
-                guard let symbol = layer as? MLNSymbolStyleLayer,
-                      MapPOIVisualRenderer.isPOILayer(symbol), symbol.isVisible else { return nil }
-                return symbol.identifier
-            })
             let wantsTiles = parent.settings.shopLogosEnabled && parent.settings.visiblePOICategories.contains(.shopping)
-                && map.zoomLevel >= 17 && !layerIDs.isEmpty
+                && map.zoomLevel >= 17
+                && style.layer(withIdentifier: MapPOIVisualRenderer.pointsID)?.isVisible == true
             if force || lastShopTileEnabled != wantsTiles || Date().timeIntervalSince(lastShopTileQuery) >= 1 {
                 lastShopTileEnabled = wantsTiles
                 lastShopTileQuery = Date()
                 tileShopIdentities = [:]
                 if wantsTiles {
-                    let features = map.visibleFeatures(in: map.bounds, styleLayerIdentifiers: layerIDs)
-                        .compactMap { $0 as? MLNPointFeature }
-                        .sorted { lhs, rhs in
-                            let center = CLLocation(latitude: map.centerCoordinate.latitude, longitude: map.centerCoordinate.longitude)
-                            return CLLocation(latitude: lhs.coordinate.latitude, longitude: lhs.coordinate.longitude).distance(from: center)
-                                < CLLocation(latitude: rhs.coordinate.latitude, longitude: rhs.coordinate.longitude).distance(from: center)
+                    let center = map.centerCoordinate
+                    let east = cos(center.latitude * .pi / 180)
+                    // Klucz logotypu mają wyłącznie nazwane sklepy.
+                    let shops = map.visibleFeatures(in: map.bounds, styleLayerIdentifiers: [MapPOIVisualRenderer.pointsID])
+                        .compactMap { feature -> (point: MLNPointFeature, key: String, distance: Double)? in
+                            guard let point = feature as? MLNPointFeature,
+                                  let key = point.attributes[MapPOIVisualRenderer.logoKey] as? String else { return nil }
+                            return (point, key, hypot(point.coordinate.latitude - center.latitude,
+                                                      (point.coordinate.longitude - center.longitude) * east))
                         }
-                    for feature in features {
+                        .sorted { $0.distance < $1.distance }
+                    for (feature, key, _) in shops {
                         let attributes = feature.attributes
                         let isPlanet = attributes["_planet"] as? Bool == true
                         let subclass = attributes["subclass"] as? String
                         let tileClass = attributes["class"] as? String
-                        guard attributes["_kind"] as? String == "shopping"
-                                || PlacePOIMapMarkerKind(category: subclass) == .shopping
-                                || PlacePOIMapMarkerKind(category: tileClass) == .shopping,
-                              let name = attributes["name"] as? String, !name.isEmpty else { continue }
+                        guard let name = attributes["name"] as? String, !name.isEmpty else { continue }
                         let category = subclass.map { "shop=\($0)" } ?? tileClass
                         let attributeID = (attributes["osm_id"] as? NSNumber)?.stringValue ?? (attributes["osm_id"] as? String)
                         let featureID = (feature.identifier as? NSNumber)?.stringValue ?? (feature.identifier as? String)
@@ -1295,7 +1289,6 @@ struct MapLibreView: UIViewRepresentable {
                         } else {
                             originalID = nil
                         }
-                        let key = [tileID, name, attributes["class"] as? String ?? "", attributes["subclass"] as? String ?? ""].joined(separator: "|")
                         tileShopIdentities[key] = PlaceIdentity(provider: isPlanet ? .openStreetMap : .openFreeMap, externalID: originalID, osmType: nil,
                             coordinate: Coordinate(latitude: feature.coordinate.latitude, longitude: feature.coordinate.longitude),
                             name: name, category: category, address: nil)
@@ -1309,12 +1302,12 @@ struct MapLibreView: UIViewRepresentable {
                                   enabled: parent.settings.shopLogosEnabled) { [weak self, weak map] in
                 guard let self, let map, let style = map.style else { return }
                 let images = self.tileShopIdentities.compactMapValues { self.shopLogoLoader.images[$0.cacheKey] }
-                self.navigationStyle.setShopLogos(images, on: style, dark: self.usesDarkMapAppearance)
+                self.navigationStyle.setShopLogos(images, on: style)
                 self.lastPOIMarkerDark = nil
                 self.updatePOIMarkerAppearance(on: map)
             }
             let images = tileShopIdentities.compactMapValues { shopLogoLoader.images[$0.cacheKey] }
-            navigationStyle.setShopLogos(images, on: style, dark: usesDarkMapAppearance)
+            navigationStyle.setShopLogos(images, on: style)
         }
 
         private func updatePOIZoomDensity(on map: MLNMapView) {
@@ -1339,11 +1332,12 @@ struct MapLibreView: UIViewRepresentable {
             lastShopLogosEnabled = parent.settings.shopLogosEnabled
             for (index, pin) in searchPins.enumerated()
                 where shownPlaceResults.indices.contains(index) {
-                guard shownPlaceResults[index].isPOI,
-                      let kind = PlacePOIMapMarkerKind(category: shownPlaceResults[index].category),
-                      let marker = map.view(for: pin) else { continue }
-                stylePlacePOIMarker(marker, annotation: pin, kind: kind, dark: dark)
+                (map.view(for: pin) as? MapMarkerAnnotationView)?.show(searchBadge(at: index, dark: dark))
             }
+            if let routeOriginPin {
+                (map.view(for: routeOriginPin) as? MapMarkerAnnotationView)?.show(routeOriginBadge(dark: dark))
+            }
+            updateDestinationMarker(on: map)
         }
 
         private func deferDetailsForNavigationStart() {
@@ -1657,28 +1651,20 @@ struct MapLibreView: UIViewRepresentable {
             }
 
             if let closurePin, annotation === closurePin {
-                return trafficMarkerView(for: annotation,
-                                         reuseIdentifier: "traffic-road-closure",
-                                         symbolName: "nosign",
-                                         color: UIColor(naviHex: NaviAstraColorPalette.closure))
+                // Ciemny burgund potrzebuje białej obwódki także na nocnej mapie.
+                let marker = markerView("traffic-road-closure", for: annotation, on: mapView)
+                marker.show(MapMarkerAppearance.badge(symbol: "nosign", hex: NaviAstraColorPalette.closure, dark: false))
+                marker.accessibilityLabel = annotation.title ?? "Informacja o ruchu"
+                marker.accessibilityHint = annotation.subtitle.flatMap { $0 }
+                return marker
             }
 
             if let index = searchPins.firstIndex(where: { $0 === annotation }) {
-                if shownPlaceResults.indices.contains(index),
-                   shownPlaceResults[index].isPOI,
-                   let kind = PlacePOIMapMarkerKind(category: shownPlaceResults[index].category) {
-                    return placePOIMarkerView(for: annotation, kind: kind, dark: usesDarkMapAppearance)
-                }
-                let marker = MLNAnnotationView(reuseIdentifier: nil)
-                marker.frame = CGRect(x: 0, y: 0, width: 32, height: 32)
-                marker.backgroundColor = PlacePOIMapPalette.accentColor(dark: usesDarkMapAppearance)
-                marker.layer.cornerRadius = 16
-                let label = UILabel(frame: marker.bounds)
-                label.text = String(index + 1)
-                label.textAlignment = .center
-                label.textColor = .white
-                label.font = .boldSystemFont(ofSize: 15)
-                marker.addSubview(label)
+                let marker = markerView("search-result", for: annotation, on: mapView)
+                marker.show(searchBadge(at: index, dark: usesDarkMapAppearance))
+                let title = annotation.title.flatMap { $0 } ?? ""
+                marker.accessibilityLabel = searchMarkerKind(at: index).map { "\($0.accessibilityName): \(title)" } ?? title
+                marker.accessibilityHint = annotation.subtitle.flatMap { $0 }
                 return marker
             }
 
@@ -1692,15 +1678,12 @@ struct MapLibreView: UIViewRepresentable {
                                                   green: CGFloat((vehicle.colorHex >> 8) & 0xff) / 255,
                                                   blue: CGFloat(vehicle.colorHex & 0xff) / 255, alpha: 1)
                 marker.layer.cornerRadius = 8
-                marker.layer.borderWidth = 1.5
-                marker.layer.borderColor = UIColor.white.cgColor
-                marker.layer.shadowColor = UIColor.black.cgColor
-                marker.layer.shadowOpacity = 0.25
-                marker.layer.shadowRadius = 3
+                MapMarkerAppearance.frame(marker.layer)
                 let label = UILabel(frame: marker.bounds)
                 label.text = vehicle.line
                 label.textAlignment = .center
-                label.textColor = .white
+                // Przewoźnik może podać jasny kolor linii, na którym biały numer znika.
+                label.textColor = MapMarkerAppearance.contentColor(on: vehicle.colorHex)
                 label.font = .boldSystemFont(ofSize: 12)
                 marker.addSubview(label)
                 return marker
@@ -1726,88 +1709,64 @@ struct MapLibreView: UIViewRepresentable {
                 return view
             }
             if let routeOriginPin, annotation === routeOriginPin {
-                let identifier = "route-origin"
-                let view = mapView.dequeueReusableAnnotationView(withIdentifier: identifier)
-                    ?? MLNAnnotationView(reuseIdentifier: identifier)
-                if view.subviews.isEmpty {
-                    let marker = UIImageView(image: UIImage(systemName: "a.circle.fill"))
-                    marker.tintColor = UIColor(naviHex: parent.colorScheme == .dark
-                        ? NaviAstraColorPalette.textPrimaryNight : NaviAstraColorPalette.textPrimaryDay)
-                    marker.contentMode = .scaleAspectFit
-                    marker.frame = CGRect(x: 0, y: 0, width: 34, height: 34)
-                    view.addSubview(marker)
-                    view.frame = marker.frame
-                }
-                view.annotation = annotation
-                view.isAccessibilityElement = true
+                let view = markerView("route-origin", for: annotation, on: mapView)
+                view.show(routeOriginBadge(dark: usesDarkMapAppearance))
                 view.accessibilityLabel = annotation.title.flatMap { $0 } ?? "Punkt startowy"
                 view.accessibilityHint = annotation.subtitle.flatMap { $0 }
                 return view
             }
             guard let pin = destinationPin, annotation === pin else { return nil }
-            let identifier = "destination"
-            let view = mapView.dequeueReusableAnnotationView(withIdentifier: identifier) ?? MLNAnnotationView(reuseIdentifier: identifier)
-            if view.subviews.isEmpty {
-                let marker = UIImageView()
-                marker.contentMode = .scaleAspectFit
-                marker.frame = CGRect(x: 0, y: 0, width: 30, height: 36)
-                view.addSubview(marker)
-                view.frame = marker.frame
-                view.transform = CGAffineTransform(scaleX: 0.7, y: 0.7)
-                view.alpha = 0
-            }
+            let view = markerView("destination", for: annotation, on: mapView)
             destinationMarkerIsArrived = nil
             updateDestinationMarker(on: mapView, for: view)
-            if view.alpha == 0 {
-                UIView.animate(withDuration: 0.28, delay: 0, options: .curveEaseOut) {
-                    view.transform = .identity
-                    view.alpha = 1
-                }
-            }
+            view.accessibilityLabel = annotation.title.flatMap { $0 }.map { "Cel: \($0)" } ?? "Cel"
             return view
         }
 
-        private func updateDestinationMarker(on map: MLNMapView, for annotationView: MLNAnnotationView? = nil) {
+        private func updateDestinationMarker(on map: MLNMapView, for annotationView: MapMarkerAnnotationView? = nil) {
             guard let pin = destinationPin,
-                  let view = annotationView ?? map.view(for: pin),
-                  let marker = view.subviews.compactMap({ $0 as? UIImageView }).first else { return }
+                  let view = annotationView ?? map.view(for: pin) as? MapMarkerAnnotationView else { return }
             let arrived = parent.state.status == .arrived
-            guard destinationMarkerIsArrived != arrived else { return }
-            marker.image = UIImage(systemName: arrived ? "checkmark.circle.fill" : "flag.fill")
-            marker.tintColor = UIColor(naviHex: arrived ? NaviAstraColorPalette.success :
-                (parent.colorScheme == .dark ? NaviAstraColorPalette.textPrimaryNight : NaviAstraColorPalette.textPrimaryDay))
+            let dark = usesDarkMapAppearance
+            view.show(arrived
+                ? MapMarkerAppearance.badge(symbol: "checkmark", hex: NaviAstraColorPalette.success, dark: dark)
+                : MapMarkerAppearance.badge(symbol: "flag.fill", hex: Self.endpointHex(dark: dark), dark: dark))
+            if destinationMarkerIsArrived != arrived, arrived || annotationView != nil { view.pulse() }
             destinationMarkerIsArrived = arrived
-            if arrived {
-                marker.transform = CGAffineTransform(scaleX: 0.78, y: 0.78)
-                UIView.animate(withDuration: 0.32, delay: 0, usingSpringWithDamping: 0.72,
-                               initialSpringVelocity: 0.4, options: [.beginFromCurrentState]) {
-                    marker.transform = .identity
-                }
-            }
         }
 
-        private func trafficMarkerView(for annotation: MLNAnnotation,
-                                       reuseIdentifier: String,
-                                       symbolName: String,
-                                       color: UIColor) -> MLNAnnotationView {
-            let marker = MLNAnnotationView(reuseIdentifier: reuseIdentifier)
-            marker.frame = CGRect(x: 0, y: 0, width: 32, height: 32)
-            marker.backgroundColor = color
-            marker.layer.cornerRadius = 16
-            marker.layer.borderWidth = 1.5
-            marker.layer.borderColor = UIColor.white.cgColor
-            marker.layer.shadowColor = UIColor.black.cgColor
-            marker.layer.shadowOpacity = 0.24
-            marker.layer.shadowRadius = 3
-            marker.isAccessibilityElement = true
-            marker.accessibilityLabel = annotation.title ?? "Informacja o ruchu"
-            marker.accessibilityHint = annotation.subtitle.flatMap { $0 }
-            let image = UIImageView(image: UIImage(systemName: symbolName))
-            image.tintColor = .white
-            image.contentMode = .scaleAspectFit
-            image.frame = CGRect(x: 7, y: 7, width: 18, height: 18)
-            marker.addSubview(image)
-            return marker
+        private func markerView(_ identifier: String, for annotation: MLNAnnotation, on map: MLNMapView) -> MapMarkerAnnotationView {
+            let view = map.dequeueReusableAnnotationView(withIdentifier: identifier) as? MapMarkerAnnotationView
+                ?? MapMarkerAnnotationView(reuseIdentifier: identifier)
+            view.annotation = annotation
+            return view
+        }
+
+        /// Początek i cel trasy mają neutralną tarczę, a odróżnia je litera i flaga.
+        private static func endpointHex(dark: Bool) -> UInt32 {
+            dark ? NaviAstraColorPalette.textPrimaryNight : NaviAstraColorPalette.textPrimaryDay
+        }
+
+        private func routeOriginBadge(dark: Bool) -> UIImage {
+            MapMarkerAppearance.badge(text: "A", hex: Self.endpointHex(dark: dark), dark: dark)
+        }
+
+        private func searchMarkerKind(at index: Int) -> PlacePOIMapMarkerKind? {
+            guard shownPlaceResults.indices.contains(index), shownPlaceResults[index].isPOI else { return nil }
+            return PlacePOIMapMarkerKind(category: shownPlaceResults[index].category)
+        }
+
+        /// Logotyp, symbol kategorii albo numer wyniku, zawsze na tej samej tarczy co punkty mapy.
+        private func searchBadge(at index: Int, dark: Bool) -> UIImage {
+            guard let kind = searchMarkerKind(at: index) else {
+                return MapMarkerAppearance.badge(text: String(index + 1), hex: dark
+                    ? NaviAstraColorPalette.brandPrimaryNight : NaviAstraColorPalette.brandPrimaryDay, dark: dark)
+            }
+            if kind == .shopping, parent.settings.shopLogosEnabled,
+               let logo = shopLogoLoader.images[shownPlaceResults[index].placeIdentity.cacheKey] {
+                return MapMarkerAppearance.badge(logo: logo)
+            }
+            return MapPOIVisualRenderer.image(for: kind, dark: dark)
         }
 
         private func trafficMarkerView(for annotation: MLNAnnotation,
@@ -1839,17 +1798,17 @@ struct MapLibreView: UIViewRepresentable {
             } else {
                 face = marker
             }
-            face.backgroundColor = UIColor(
-                red: CGFloat((presentation.colorHex >> 16) & 0xff) / 255,
-                green: CGFloat((presentation.colorHex >> 8) & 0xff) / 255,
-                blue: CGFloat(presentation.colorHex & 0xff) / 255, alpha: 1)
+            face.backgroundColor = UIColor(naviHex: presentation.colorHex)
+            let content = MapMarkerAppearance.contentColor(on: presentation.colorHex)
             face.layer.cornerRadius = size / 2
-            face.layer.borderWidth = presentation.isCritical ? 2.5 : 1.5
             let danger = UIColor(naviHex: NaviAstraColorPalette.danger)
-            face.layer.borderColor = (presentation.isCritical ? danger : UIColor.white).cgColor
-            face.layer.shadowColor = (presentation.isCritical ? danger : face.backgroundColor)?.cgColor
-            face.layer.shadowOpacity = presentation.isCritical ? 0.48 : 0.24
-            face.layer.shadowRadius = presentation.isCritical ? 5 : 3
+            MapMarkerAppearance.frame(face.layer, border: presentation.isCritical ? danger : .white,
+                                      width: presentation.isCritical ? 2.5 : 1.5)
+            if presentation.isCritical {
+                face.layer.shadowColor = danger.cgColor
+                face.layer.shadowOpacity = 0.48
+                face.layer.shadowRadius = 5
+            }
             marker.isAccessibilityElement = true
             marker.accessibilityLabel = annotation.title ?? "Informacja o ruchu"
             marker.accessibilityValue = annotation.subtitle.flatMap { $0 }
@@ -1858,21 +1817,21 @@ struct MapLibreView: UIViewRepresentable {
                 let label = UILabel(frame: face.bounds)
                 label.text = String(clusterCount)
                 label.textAlignment = .center
-                label.textColor = .white
+                label.textColor = content
                 label.font = .boldSystemFont(ofSize: 15)
                 face.addSubview(label)
             } else if let text = presentation.markerText {
                 let label = UILabel(frame: face.bounds)
                 label.text = text
                 label.textAlignment = .center
-                label.textColor = .white
+                label.textColor = content
                 label.font = .systemFont(ofSize: text.count > 2 ? 10 : 13, weight: .bold)
                 label.adjustsFontSizeToFitWidth = true
                 face.addSubview(label)
             } else {
                 let glyphSize = size * 0.54
                 let image = UIImageView(image: UIImage(systemName: presentation.symbolName))
-                image.tintColor = .white
+                image.tintColor = content
                 image.contentMode = .scaleAspectFit
                 image.frame = CGRect(x: (size - glyphSize) / 2, y: (size - glyphSize) / 2,
                                      width: glyphSize, height: glyphSize)
@@ -1900,48 +1859,6 @@ struct MapLibreView: UIViewRepresentable {
             UIView.animate(withDuration: 0.14) { view.transform = .identity }
         }
 
-        private func placePOIMarkerView(for annotation: MLNAnnotation,
-                                        kind: PlacePOIMapMarkerKind, dark: Bool) -> MLNAnnotationView {
-            let marker = MLNAnnotationView(reuseIdentifier: "poi-\(kind.rawValue)")
-            stylePlacePOIMarker(marker, annotation: annotation, kind: kind, dark: dark)
-            return marker
-        }
-
-        private func stylePlacePOIMarker(_ marker: MLNAnnotationView, annotation: MLNAnnotation,
-                                         kind: PlacePOIMapMarkerKind, dark: Bool) {
-            marker.subviews.forEach { $0.removeFromSuperview() }
-            marker.frame = CGRect(x: 0, y: 0, width: 36, height: 36)
-            let background = kind.colorHex(dark: dark)
-            marker.backgroundColor = UIColor(red: CGFloat((background >> 16) & 0xff) / 255,
-                                              green: CGFloat((background >> 8) & 0xff) / 255,
-                                              blue: CGFloat(background & 0xff) / 255, alpha: 1)
-            marker.layer.cornerRadius = 18
-            marker.layer.borderWidth = 1.8
-            let color = dark ? UIColor(naviHex: 0x17212B) : UIColor.white
-            let rim = UIColor(naviHex: PlacePOIMapPalette.backgroundHex(dark: dark))
-            marker.layer.borderColor = rim.cgColor
-            marker.layer.shadowColor = UIColor.black.cgColor
-            marker.layer.shadowOpacity = 0.18
-            marker.layer.shadowRadius = 3
-            marker.layer.shadowOffset = CGSize(width: 0, height: 1)
-            let glyph = UIImageView(image: UIImage(systemName: kind.symbolName,
-                                                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 18,
-                                                                                                   weight: .semibold)))
-            if kind == .shopping, parent.settings.shopLogosEnabled,
-               let index = searchPins.firstIndex(where: { $0 === annotation }), shownPlaceResults.indices.contains(index),
-               let logo = shopLogoLoader.images[shownPlaceResults[index].placeIdentity.cacheKey] {
-                glyph.image = logo
-                marker.backgroundColor = .white
-            }
-            glyph.tintColor = color
-            glyph.contentMode = .scaleAspectFit
-            glyph.frame = marker.bounds.insetBy(dx: 8, dy: 8)
-            marker.addSubview(glyph)
-            marker.isAccessibilityElement = true
-            marker.accessibilityLabel = "\(kind.accessibilityName): \(annotation.title.flatMap { $0 } ?? "")"
-            marker.accessibilityHint = annotation.subtitle.flatMap { $0 }
-        }
-
         // MapLibre exposes callout eligibility through its delegate; MLNAnnotationView has no canShowCallout property.
         func mapView(_ mapView: MLNMapView, annotationCanShowCallout annotation: MLNAnnotation) -> Bool {
             transitVehiclePins.values.contains { $0 === annotation }
@@ -1961,7 +1878,7 @@ struct MapLibreView: UIViewRepresentable {
                 lastFollowRegionRefresh = now
             }
             scheduleBuildingFacadesRefresh(on: mapView)
-            updateShopLogos(on: mapView, force: true)
+            // Punkty nowego obszaru trafiają na mapę chwilę po zatrzymaniu, więc sklepy czytamy raz.
             shopTileRefreshTask?.cancel()
             shopTileRefreshTask = Task { [weak self, weak mapView] in
                 try? await Task.sleep(for: .milliseconds(700))

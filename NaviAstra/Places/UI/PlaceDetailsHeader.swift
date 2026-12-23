@@ -138,33 +138,20 @@ enum PlaceCategoryPresentation {
 
     nonisolated static let genericTitle = "Miejsce"
 
-    /// One symbol for OSM (`charging_station`) and Apple (`MKPOICategoryEVCharger`) names.
+    /// Panel miejsca pokazuje ten sam symbol co znacznik na mapie. Osobne symbole mają tylko
+    /// kategorie, których mapa nie rozróżnia.
     static func symbol(for category: String) -> String {
-        if PlacePOIMapMarkerKind(category: category) == .parcels { return "shippingbox.fill" }
         let value = category.lowercased().replacingOccurrences(of: "mkpoicategory", with: "")
             .filter { $0.isLetter || $0.isNumber }
         func has(_ parts: String...) -> Bool { parts.contains { value.contains($0) } }
-        if has("fuel", "gasstation") { return "fuelpump.fill" }
-        if has("chargingstation", "evcharg") { return "bolt.car.fill" }
-        if has("parking") { return "parkingsign.circle.fill" }
-        if has("pharmacy") { return "cross.case.fill" }
-        if has("hospital", "clinic", "doctor", "dentist", "health") { return "stethoscope" }
         if value == "atm" || value == "bank" || value == "bureaudechange" { return "banknote.fill" }
-        // Before "food": a food market is a shop, not a restaurant.
-        if has("market", "shop", "store", "convenience", "grocery", "bakery", "mall", "greengrocer") { return "cart.fill" }
-        if has("museum", "historic", "castle", "fortress", "monument") { return "building.columns.fill" }
         if has("theatre", "theater", "cinema") { return "theatermasks.fill" }
-        if has("hotel", "hostel", "motel", "guesthouse") { return "bed.double.fill" }
-        if has("cafe", "coffee") { return "cup.and.saucer.fill" }
-        if has("restaurant", "food", "pizza") { return "fork.knife" }
         if has("carrepair", "automotiverepair", "carwash") { return "car.fill" }
         if has("toilet", "restroom") { return "toilet.fill" }
         if has("busstation", "busstop") { return "bus.fill" }
-        if has("station", "railway", "publictransport", "halt") { return "tram.fill" }
-        if has("airport", "aerodrome") { return "airplane" }
-        if has("park", "garden", "playground", "forest") { return "tree.fill" }
-        if has("viewpoint", "attraction") { return "binoculars.fill" }
-        return "mappin.circle.fill"
+        if has("dentist") { return PlacePOIMapMarkerKind.health.symbolName }
+        if has("garden", "playground", "forest") { return PlacePOIMapMarkerKind.nature.symbolName }
+        return PlacePOIMapMarkerKind(category: category)?.symbolName ?? "mappin.circle.fill"
     }
 
     nonisolated private static let labels: [String: String] = [

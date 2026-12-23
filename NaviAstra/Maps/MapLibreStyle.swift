@@ -47,11 +47,6 @@ struct MapBuildingLighting {
 final class NaviAstraMapStyle {
     private var lastKey = ""
     private var satelliteStyle = SatelliteMapStyle()
-    private var shopLogoNames: [String: String] = [:]
-    private var shopLogoImages: [String: UIImage] = [:]
-    private var shopLogoDark: Bool?
-    private var shopLogosEnabled = true
-    private var poiLayerIDs: [String] = []
     private let poiVisualRenderer = MapPOIVisualRenderer()
     private let buildingFallbackRenderer = MapBuildingFallbackRenderer()
     private var detailWork: DispatchWorkItem?
@@ -92,10 +87,6 @@ final class NaviAstraMapStyle {
         streetFurnitureRenderer.reset()
         lastKey = ""
         satelliteStyle = SatelliteMapStyle()
-        shopLogoNames = [:]
-        shopLogoImages = [:]
-        shopLogoDark = nil
-        poiLayerIDs.removeAll()
         poiDensity = nil
         poiRouteFilterKey = ""
         poiRouteFilter = .unrestricted
@@ -121,13 +112,12 @@ final class NaviAstraMapStyle {
         }
         poiSettings = settings
         poiDark = dark
-        shopLogosEnabled = settings.shopLogosEnabled && zoom >= 17
         let density = densityLevel(for: zoom)
         let categories = settings.visiblePOICategories.sorted { $0.rawValue < $1.rawValue }
         let lighting = MapBuildingLighting.resolve(appearance: settings.appearance, coordinate: coordinate)
         let quietNight = lighting.quiet
         let brightness = (lighting.intensity * 20).rounded() / 20
-        let key = "\(settings.baseMap)-\(shopLogosEnabled)-\(dark)-\(brightness)-\(quietNight)-\(activelyNavigating)-\(settings.context)-\(categories.map(\.rawValue))-\(settings.overlays.buildings3D)-\(settings.cameraMode)-\(settings.overlays.transit)-\(settings.overlays.poi)"
+        let key = "\(settings.baseMap)-\(dark)-\(brightness)-\(quietNight)-\(activelyNavigating)-\(settings.context)-\(categories.map(\.rawValue))-\(settings.overlays.buildings3D)-\(settings.cameraMode)-\(settings.overlays.transit)-\(settings.overlays.poi)"
         guard key != lastKey else {
             updatePOIDensity(to: style, zoom: zoom)
             satelliteStyle.apply(to: style, enabled: settings.baseMap == .satellite)
@@ -296,6 +286,8 @@ final class NaviAstraMapStyle {
                 }
             }
             if let layer = layer as? MLNSymbolStyleLayer {
+                // Własne warstwy punktów i przystanków same dobierają kolory do motywu.
+                if id == MapPOIVisualRenderer.pointsID || id.hasPrefix(TransitStopLayerRenderer.layerPrefix) { continue }
                 let source = layer.sourceLayerIdentifier ?? ""
                 layer.textColor = NSExpression(forConstantValue: text)
                 layer.textHaloColor = NSExpression(forConstantValue: background)
@@ -304,16 +296,7 @@ final class NaviAstraMapStyle {
                     layer.isVisible = false
                     continue
                 }
-                if id == MapPOIVisualRenderer.pointsID {
-                    layer.iconImageName = poiIconExpression(dark: dark)
-                    layer.textColor = poiColorExpression(dark: dark)
-                    layer.iconScale = NSExpression(mglJSONObject: [
-                        "interpolate", ["linear"], ["zoom"], 12, 0.64, 17, 0.82
-                    ])
-                    layer.isVisible = !categories.isEmpty
-                    layer.textOpacity = NSExpression(forConstantValue: 1)
-                    layer.iconOpacity = NSExpression(forConstantValue: 1)
-                } else if source == "water_name" || source == "waterway" {
+                if source == "water_name" || source == "waterway" {
                     layer.text = NSExpression(mglJSONObject: [
                         "coalesce", ["get", "name:pl"], ["get", "name"], ["get", "name:latin"], ""
                     ])
@@ -330,7 +313,7 @@ final class NaviAstraMapStyle {
         MapEnvironmentStyle.apply(to: style, settings: settings, dark: dark)
         MapTerrainTextureStyle.apply(to: style, settings: settings, dark: dark)
         streetFurnitureRenderer.apply(to: style, settings: settings, dark: dark)
-        poiVisualRenderer.apply(to: style, settings: settings, zoom: zoom, dark: dark, routeFilter: poiRouteFilter)
+        poiVisualRenderer.apply(to: style, settings: settings, zoom: Double(density) / 2, dark: dark, routeFilter: poiRouteFilter)
         satelliteStyle.apply(to: style, enabled: settings.baseMap == .satellite)
         poiDensity = density
     }
@@ -340,7 +323,7 @@ final class NaviAstraMapStyle {
         let density = densityLevel(for: zoom)
         guard poiDensity != density else { return }
         if let settings = poiSettings {
-            poiVisualRenderer.apply(to: style, settings: settings, zoom: zoom, dark: poiDark, routeFilter: poiRouteFilter)
+            poiVisualRenderer.apply(to: style, settings: settings, zoom: Double(density) / 2, dark: poiDark, routeFilter: poiRouteFilter)
         }
         poiDensity = density
     }
@@ -427,7 +410,6 @@ final class NaviAstraMapStyle {
         streetFurnitureRenderer.configure(in: style)
         MapOverlayDepthLayer.install(in: style)
         poiVisualRenderer.configure(in: style)
-        poiLayerIDs = [MapPOIVisualRenderer.pointsID]
         if style.layer(withIdentifier: "naviastra-house-numbers") == nil,
            let source = style.source(withIdentifier: "openmaptiles") {
             let numbers = MLNSymbolStyleLayer(identifier: "naviastra-house-numbers", source: source)
@@ -691,68 +673,8 @@ final class NaviAstraMapStyle {
         String(format: "#%06X", hex)
     }
 
-    /// Match the exact tile object, preserving the tile's position, label and tap behavior.
-    static var shopLogoKeyExpression: [Any] {
-        ["concat", ["to-string", ["coalesce", ["get", "osm_id"], ["id"], ""]], "|",
-         ["coalesce", ["get", "name"], ""], "|", ["coalesce", ["get", "class"], ""], "|",
-         ["coalesce", ["get", "subclass"], ""]]
-    }
-
-    func setShopLogos(_ images: [String: UIImage], on style: MLNStyle, dark: Bool) {
-        guard shopLogoDark != dark || images.count != shopLogoImages.count
-                || images.contains(where: { shopLogoImages[$0.key] !== $0.value }) else { return }
-        shopLogoImages = images
-        shopLogoDark = dark
-        // Reuse a bounded pool of sprite names while the viewport changes.
-        let oldNames = Set(shopLogoNames.values)
-        shopLogoNames = [:]
-        for (index, key) in images.keys.sorted().enumerated() {
-            let name = "naviastra-shop-logo-\(index)"
-            shopLogoNames[key] = name
-            style.setImage(images[key]!.shopPOIMarkerImage(), forName: name)
-        }
-        for id in poiLayerIDs {
-            (style.layer(withIdentifier: id) as? MLNSymbolStyleLayer)?.iconImageName = poiIconExpression(dark: dark)
-        }
-        for name in oldNames.subtracting(shopLogoNames.values) { style.removeImage(forName: name) }
-    }
-
-    private func poiIconExpression(dark: Bool) -> NSExpression {
-        let kinds = PlacePOIMapMarkerKind.allCases.filter { $0 != .generic }
-        func matchExpression(for property: String, fallback: Any) -> [Any] {
-            var expression: [Any] = ["match", ["get", property]]
-            for kind in kinds where !kind.tileValues.isEmpty {
-                expression.append(kind.tileValues)
-                expression.append(MapPOIVisualRenderer.imageName(for: kind, dark: dark))
-            }
-            expression.append(fallback)
-            return expression
-        }
-        let classMatch = matchExpression(for: "class", fallback: MapPOIVisualRenderer.imageName(for: .generic, dark: dark))
-        var normalized: [Any] = ["match", ["get", "_kind"]]
-        for kind in kinds { normalized += [kind.rawValue, MapPOIVisualRenderer.imageName(for: kind, dark: dark)] }
-        normalized.append(matchExpression(for: "subclass", fallback: classMatch))
-        let fallback: [Any] = ["coalesce", ["get", "_sprite"], normalized]
-        guard shopLogosEnabled, !shopLogoNames.isEmpty else { return NSExpression(mglJSONObject: fallback) }
-        var logos: [Any] = ["match", Self.shopLogoKeyExpression]
-        for key in shopLogoNames.keys.sorted() { logos += [key, shopLogoNames[key]!] }
-        logos.append(fallback)
-        return NSExpression(mglJSONObject: logos)
-    }
-
-    private func poiColorExpression(dark: Bool) -> NSExpression {
-        func matchExpression(for property: String, fallback: Any) -> [Any] {
-            var expression: [Any] = ["match", ["get", property]]
-            for kind in PlacePOIMapMarkerKind.allCases where !kind.tileValues.isEmpty {
-                expression.append(kind.tileValues)
-                expression.append(hexColor(kind.colorHex(dark: dark)))
-            }
-            expression.append(fallback)
-            return expression
-        }
-        let classMatch = matchExpression(for: "class", fallback: hexColor(PlacePOIMapMarkerKind.generic.colorHex(dark: dark)))
-        let fallback = matchExpression(for: "subclass", fallback: classMatch)
-        return NSExpression(mglJSONObject: ["to-color", ["get", "_color"], fallback])
+    func setShopLogos(_ images: [String: UIImage], on style: MLNStyle) {
+        poiVisualRenderer.setShopLogos(images, on: style)
     }
 
     func refreshObjectModels(roadPOIs: [MapRoadPOI], alerts: [RoadSafetyAlert], stops: [TransitStop], places: [SearchResult]) {
@@ -818,7 +740,6 @@ final class NaviAstraMapStyle {
         sportSurfaceRenderer.suspend()
         if preservingModels { streetFurnitureRenderer.pauseRefresh() }
         else { streetFurnitureRenderer.suspend() }
-        poiVisualRenderer.suspend()
     }
 
     private func scheduleDetails() {
@@ -859,7 +780,7 @@ final class NaviAstraMapStyle {
         case 3: sportSurfaceRenderer.refresh(on: map, settings: settings, dark: poiDark, enabled: true)
         case 4: streetFurnitureRenderer.refresh(on: map, settings: settings, enabled: true,
                     focus: detailFocus, route: detailRoute, routeFilter: poiRouteFilter)
-        default: poiVisualRenderer.refresh(on: map, settings: settings, dark: poiDark, selected: detailSelected)
+        default: poiVisualRenderer.refresh(on: map, settings: settings, selected: detailSelected)
         }
         detailLongestStage = max(detailLongestStage, Date().timeIntervalSince(started) * 1_000)
         guard detailStage >= 5 else {

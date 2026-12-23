@@ -44,8 +44,9 @@ final class ParkedCarAnnotationView: MLNAnnotationView {
         surface.fillColor = UIColor(naviHex: PlacePOIMapPalette.backgroundHex(dark: dark)).cgColor
         let rim = dark ? UIColor.white : UIColor(naviHex: NaviAstraColorPalette.textPrimaryDay)
         surface.strokeColor = rim.withAlphaComponent(dark ? 0.32 : 0.20).cgColor
-        icon.backgroundColor = UIColor(naviHex: PlacePOIMapMarkerKind.parking.colorHex(dark: dark))
-        icon.tintColor = dark ? UIColor(naviHex: NaviAstraColorPalette.navigationSurface) : .white
+        let parking = PlacePOIMapMarkerKind.parking.colorHex(dark: dark)
+        icon.backgroundColor = UIColor(naviHex: parking)
+        icon.tintColor = MapMarkerAppearance.contentColor(on: parking)
         title.textColor = UIColor(naviHex: dark ? NaviAstraColorPalette.textSecondaryNight : NaviAstraColorPalette.textSecondaryDay)
         timestamp.textColor = UIColor(naviHex: dark ? NaviAstraColorPalette.textPrimaryNight : NaviAstraColorPalette.textPrimaryDay)
     }

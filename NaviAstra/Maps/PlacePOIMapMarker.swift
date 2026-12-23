@@ -1,7 +1,8 @@
 import Foundation
 
 enum PlacePOIMapMarkerKind: String, CaseIterable, Sendable {
-    case fuel, parking, charging, food, shopping, parcels, health, attraction, transit, lodging, cafe, nature, culture, airport, generic
+    case fuel, parking, charging, food, shopping, parcels, health, attraction, transit, lodging, cafe, nature, culture, airport
+    case education, sport, generic
 
     var symbolName: String {
         switch self {
@@ -19,6 +20,8 @@ enum PlacePOIMapMarkerKind: String, CaseIterable, Sendable {
         case .nature: "leaf.fill"
         case .culture: "building.columns.fill"
         case .airport: "airplane"
+        case .education: "graduationcap.fill"
+        case .sport: "sportscourt.fill"
         case .generic: "mappin"
         }
     }
@@ -39,48 +42,40 @@ enum PlacePOIMapMarkerKind: String, CaseIterable, Sendable {
         case .nature: "Park i rekreacja"
         case .culture: "Kultura i zabytki"
         case .airport: "Lotnisko"
+        case .education: "Placówka edukacyjna"
+        case .sport: "Obiekt sportowy"
         case .generic: "Miejsce"
         }
     }
 
-    var tileValues: [String] {
-        switch self {
-        case .fuel: ["fuel", "gas_station", "gasstation"]
-        case .parking: ["parking"]
-        case .charging: ["charging_station", "ev_charger", "ev_charging"]
-        case .food: ["food", "restaurant", "fast_food", "bar", "pub", "bakery"]
-        case .shopping: ["shop", "grocery", "supermarket", "mall", "clothes", "convenience"]
-        case .parcels: ["parcel_locker", "parcel_pickup", "post_office"]
-        case .health: ["hospital", "pharmacy", "doctor", "doctors", "clinic"]
-        case .attraction: ["attraction", "viewpoint"]
-        case .transit: ["bus", "rail", "railway", "station", "bus_stop", "tram_stop", "subway", "public_transport"]
-        case .lodging: ["lodging", "hotel", "hostel", "motel", "guest_house", "camp_site"]
-        case .cafe: ["cafe"]
-        case .nature: ["park"]
-        case .culture: ["museum", "monument", "castle", "theatre", "theater"]
-        case .airport: ["airport"]
-        case .generic: []
-        }
-    }
-
+    /// Rozpoznaje kategorie OSM (`fast_food`, `shop=bakery`) i Apple (`MKPOICategoryGasStation`).
+    /// Kolejność ma znaczenie: „public transport” nie jest pubem, a targ spożywczy restauracją.
     init?(category: String?) {
         guard let category else { return nil }
-        let value = category.lowercased().filter { $0.isLetter || $0.isNumber }
+        let value = category.lowercased().replacingOccurrences(of: "mkpoicategory", with: "")
+            .filter { $0.isLetter || $0.isNumber }
         guard !value.isEmpty else { return nil }
-        if value.contains("parcellocker") || value.contains("parcelpickup") || value.contains("postoffice") { self = .parcels }
-        else if value.contains("gasstation") || value.contains("fuel") { self = .fuel }
-        else if value.contains("parking") { self = .parking }
-        else if value.contains("chargingstation") || value.contains("evcharger") || value.contains("evcharging") { self = .charging }
-        else if value.contains("cafe") { self = .cafe }
-        else if value.hasSuffix("park") { self = .nature }
-        else if ["museum", "monument", "castle", "theatre", "theater"].contains(where: { value.contains($0) }) { self = .culture }
-        else if value.contains("airport") { self = .airport }
-        else if ["food", "restaurant", "cafe", "fastfood", "bar", "pub", "bakery"].contains(where: { value.contains($0) }) { self = .food }
-        else if ["shop", "grocery", "supermarket", "mall", "clothes", "convenience", "store"].contains(where: { value.contains($0) }) { self = .shopping }
-        else if ["hospital", "pharmacy", "doctor", "clinic"].contains(where: { value.contains($0) }) { self = .health }
-        else if ["attraction", "viewpoint"].contains(where: { value.contains($0) }) { self = .attraction }
-        else if ["bus", "rail", "railway", "station", "tram", "subway", "airport", "publictransport"].contains(where: { value.contains($0) }) { self = .transit }
-        else if ["lodging", "hotel", "hostel", "motel", "guesthouse", "campsite"].contains(where: { value.contains($0) }) { self = .lodging }
+        func has(_ parts: String...) -> Bool { parts.contains { value.contains($0) } }
+        func ends(_ parts: String...) -> Bool { parts.contains { value.hasSuffix($0) } }
+
+        if has("parcellocker", "parcelpickup", "postoffice") { self = .parcels }
+        else if has("gasstation", "fuel") { self = .fuel }
+        else if has("parking") { self = .parking }
+        else if has("chargingstation", "evcharger", "evcharging") { self = .charging }
+        else if has("policestation", "firestation") { return nil }
+        else if ends("mall") || has("shop", "market", "grocery", "clothes", "convenience", "store") { self = .shopping }
+        else if has("cafe") { self = .cafe }
+        else if has("museum", "monument", "castle", "palace", "theatre", "theater", "archaeologicalsite") { self = .culture }
+        else if has("airport", "aerodrome") { self = .airport }
+        else if ends("school", "university", "college", "kindergarten") { self = .education }
+        else if ends("pitch", "stadium", "sportscentre", "sportscenter", "fitnesscentre", "fitnesscenter") { self = .sport }
+        else if ends("themepark") { self = .attraction }
+        else if ends("park") { self = .nature }
+        else if has("food", "restaurant", "bakery") || ends("bar", "pub") { self = .food }
+        else if has("hospital", "pharmacy", "doctor", "clinic") { self = .health }
+        else if has("attraction", "viewpoint") { self = .attraction }
+        else if has("busstop", "rail", "station", "tram", "subway", "publictransport") || value == "bus" { self = .transit }
+        else if has("lodging", "hotel", "hostel", "motel", "guesthouse", "campsite") { self = .lodging }
         else { return nil }
     }
 }
@@ -98,6 +93,8 @@ extension PlacePOIMapMarkerKind {
         case .health: dark ? 0xF19B9B : 0xBD444A
         case .attraction, .culture: dark ? 0xB49BEB : 0x7953AF
         case .lodging: dark ? 0xD69CCA : 0x995785
+        case .education: dark ? 0xA9B1F2 : 0x5560B0
+        case .sport: dark ? 0x74C9BE : 0x1B7A70
         case .generic: dark ? 0xACBAC8 : 0x5B6B7C
         }
     }
@@ -108,52 +105,7 @@ enum PlacePOIMapPalette {
     static func backgroundHex(dark: Bool) -> UInt32 { dark ? 0x26313D : 0xFFFFFF }
 }
 
-#if os(iOS)
-import UIKit
-
-extension PlacePOIMapPalette {
-    @MainActor static func accentColor(dark: Bool) -> UIColor {
-        let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
-        return UIColor(named: "AccentColor", in: nil, compatibleWith: traits)
-            ?? UIColor(naviHex: dark
-                ? NaviAstraColorPalette.brandPrimaryNight : NaviAstraColorPalette.brandPrimaryDay)
-    }
-}
-
-extension PlacePOIMapMarkerKind {
-    @MainActor func makeMapStyleImage(dark: Bool) -> UIImage {
-        let size = CGSize(width: 36, height: 36)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 3
-        format.opaque = false
-        return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
-            let context = renderer.cgContext
-            let rect = CGRect(origin: .zero, size: size).insetBy(dx: 1.5, dy: 1.5)
-            let path = CGPath(roundedRect: rect, cornerWidth: rect.width / 2, cornerHeight: rect.height / 2, transform: nil)
-            let categoryColor = UIColor(naviHex: colorHex(dark: dark))
-            context.setFillColor(categoryColor.cgColor)
-            context.addPath(path)
-            context.fillPath()
-
-            let rim = UIColor(naviHex: PlacePOIMapPalette.backgroundHex(dark: dark))
-            context.setStrokeColor(rim.cgColor)
-            context.setLineWidth(1.8)
-            context.addPath(path)
-            context.strokePath()
-
-            let configuration = UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)
-            if let glyph = UIImage(systemName: symbolName, withConfiguration: configuration)?
-                .withTintColor(dark ? UIColor(naviHex: 0x17212B) : .white, renderingMode: .alwaysOriginal) {
-                let scale = 18 / max(glyph.size.width, glyph.size.height)
-                let glyphSize = CGSize(width: glyph.size.width * scale, height: glyph.size.height * scale)
-                glyph.draw(in: CGRect(x: (size.width - glyphSize.width) / 2,
-                                      y: (size.height - glyphSize.height) / 2,
-                                      width: glyphSize.width, height: glyphSize.height))
-            }
-        }
-    }
-}
-#elseif os(macOS)
+#if os(macOS)
 import AppKit
 
 extension PlacePOIMapPalette {
@@ -167,29 +119,6 @@ extension PlacePOIMapPalette {
             resolvedColor = namedColor.usingColorSpace(.deviceRGB)
         }
         return resolvedColor ?? fallback
-    }
-}
-#endif
-
-#if os(iOS)
-extension UIImage {
-    @MainActor func shopPOIMarkerImage() -> UIImage {
-        let size = CGSize(width: 36, height: 36)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 3
-        return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
-            let circle = CGRect(origin: .zero, size: size).insetBy(dx: 1.5, dy: 1.5)
-            renderer.cgContext.setFillColor(UIColor.white.cgColor)
-            renderer.cgContext.fillEllipse(in: circle)
-            renderer.cgContext.setStrokeColor(UIColor(naviHex: 0xD6DEE6).cgColor)
-            renderer.cgContext.setLineWidth(1.8)
-            renderer.cgContext.strokeEllipse(in: circle)
-            guard self.size.width > 0, self.size.height > 0 else { return }
-            let scale = 24 / max(self.size.width, self.size.height)
-            let fitted = CGSize(width: self.size.width * scale, height: self.size.height * scale)
-            draw(in: CGRect(x: (36 - fitted.width) / 2, y: (36 - fitted.height) / 2,
-                            width: fitted.width, height: fitted.height))
-        }
     }
 }
 #endif

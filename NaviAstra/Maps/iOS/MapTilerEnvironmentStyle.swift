@@ -216,12 +216,15 @@ enum MapTilerEnvironmentStyle {
         }
         for dark in [false, true] {
             style.setImage(MapCrosswalkAppearance.image(dark: dark), forName: imageName("crossing", dark: dark))
-            style.setImage(accessibleParkingIcon(dark: dark), forName: imageName("parking-space-disabled", dark: dark))
+            style.setImage(MapMarkerAppearance.plainSymbol("figure.roll", hex: dark ? 0xC2DFEE : 0x356782, halo: nil),
+                           forName: imageName("parking-space-disabled", dark: dark))
             for (kind, symbol) in [("entrance", "door.left.hand.open"),
                                    ("bench", "chair.lounge.fill"), ("street_lamp", "lightbulb.fill"),
                                    ("fountain", "drop.fill"), ("traffic_signals", "stoplights.fill"),
                                    ("bollard", "smallcircle.filled.circle")] {
-                style.setImage(icon(symbol: symbol, dark: dark), forName: imageName(kind, dark: dark))
+                style.setImage(MapMarkerAppearance.plainSymbol(symbol, hex: dark ? 0xA9B0B6 : 0x6E747A,
+                                                               halo: PlacePOIMapPalette.backgroundHex(dark: dark)),
+                               forName: imageName(kind, dark: dark))
             }
         }
         let accessibleParking = MLNSymbolStyleLayer(identifier: parkingSymbolID, source: source)
@@ -399,7 +402,7 @@ enum MapTilerEnvironmentStyle {
                     MapCrosswalkAppearance.apply(to: symbol)
                     continue
                 }
-                symbol.iconScale = NSExpression(forConstantValue: 0.5)
+                symbol.iconScale = NSExpression(forConstantValue: 0.6)
                 let start = Double(symbol.minimumZoomLevel)
                 symbol.iconOpacity = fade(start, start + 0.5, maximum: 0.8 * quiet)
                 let replacedByModel = MapStreetFurnitureRenderer.replacesSymbol(kind, in: style, settings: settings)
@@ -507,21 +510,5 @@ enum MapTilerEnvironmentStyle {
     private static func rgb(_ value: UInt32) -> [Any] { MapSurfaceAppearance.rgb(value) }
     private static func color(_ value: UInt32) -> NSExpression { MapSurfaceAppearance.color(value) }
     static func imageName(_ kind: String, dark: Bool) -> String { prefix + kind + (dark ? "-night" : "-day") }
-    private static func accessibleParkingIcon(dark: Bool) -> UIImage {
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let image = UIImage(systemName: "figure.roll", withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold))
-        return UIGraphicsImageRenderer(size: CGSize(width: 24, height: 24), format: format).image { _ in
-            image?.withTintColor(UIColor(naviHex: dark ? 0xC2DFEE : 0x356782), renderingMode: .alwaysOriginal)
-                .draw(in: CGRect(x: 2, y: 2, width: 20, height: 20))
-        }
-    }
-    private static func icon(symbol: String, dark: Bool) -> UIImage {
-        let image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .regular))
-        return UIGraphicsImageRenderer(size: CGSize(width: 24, height: 24)).image { _ in
-            image?.withTintColor(UIColor(naviHex: dark ? 0x989D9E : 0x8A8D89), renderingMode: .alwaysOriginal)
-                .draw(in: CGRect(x: 3, y: 3, width: 18, height: 18))
-        }
-    }
 }
 #endif

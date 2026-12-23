@@ -2,6 +2,8 @@
 
 Natywna aplikacja nawigacyjna dla iOS w SwiftUI. Mapa używa MapLibre Native i kafli OpenFreeMap.
 
+W iOS 1.1.201 (203) ikony miejsc, wyników wyszukiwania, początku i celu trasy mają jeden wygląd. Ważniejsze miejsca są większe, a nazwy obiektów sportowych czytelne w dzień i w nocy. [Wygląd znaczników](docs/OTOCZENIE_MAPY.md#wygląd-znaczników).
+
 W iOS 1.1.200 (202) jezdnie, chodniki, ścieżki rowerowe, parkingi i tory mają wspólne barwy i wymiary, a szczegóły mapy przeliczają się krótkimi etapami, bez pracy na nieruchomej mapie. [Drogi i chodniki](docs/OTOCZENIE_MAPY.md#drogi-chodniki-parkingi-i-tory), [płynność](docs/OTOCZENIE_MAPY.md#sterowanie-gotowością-i-szczegółowością).
 
 W iOS 1.1.199 (201) boiska mają linie o właściwych proporcjach, pobocza i dokładniejsze bramki, kosze oraz siatki, a płoty słupki w narożnikach, podmurówkę i sztachety. [Boiska](docs/OTOCZENIE_MAPY.md#dyscypliny-sportowe-i-modele-boisk), [ogrodzenia](docs/OBIEKTY_MAPY_3D.md).

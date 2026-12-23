@@ -139,15 +139,47 @@ korzysta z położenia Słońca. Satelita i zatrzymane renderowanie wyłączają
 
 To ważność kartograficzna oparta na klasie i dostępnej randze, a nie pomiar popularności. Tematyczne warstwy Planet nie mają pola `rank`, więc nie otrzymują sztucznej rangi na podstawie nazwy lub marki. Istniejące progi stacji paliw, parkingów i ładowarek oraz filtr istotności względem trasy pozostają zachowane.
 
-Wspólna warstwa symboli rozstrzyga kolizje, daje pierwszeństwo ważniejszym obiektom, zachowuje kolor kategorii, polską nazwę (jeżeli dostawca ją podaje), kliknięcia i istniejące logotypy sklepów. Edukacja i sport mają osobne symbole. Brak nazwy pozostawia ikonę z polską nazwą kategorii w szczegółach miejsca. Wybrany POI otrzymuje delikatne halo i wyraźny pierścień we własnym kolorze, bez oznaczania całego budynku jako konkretnego sklepu. Identyfikatory Planet nie są dekodowane jak identyfikatory OSM z OpenMapTiles.
+Wspólna warstwa symboli rozstrzyga kolizje, daje pierwszeństwo ważniejszym obiektom, zachowuje kolor kategorii, polską nazwę (jeżeli dostawca ją podaje), kliknięcia i istniejące logotypy sklepów. Brak nazwy pozostawia ikonę z polską nazwą kategorii w szczegółach miejsca. Identyfikatory Planet nie są dekodowane jak identyfikatory OSM z OpenMapTiles.
 
-Odświeżanie danych następuje po zmianie widoku lub wyrenderowaniu kafli, z ograniczeniem częstotliwości i do 1200 punktów. Zmiana samego filtra ważności uwzględnia połówkowe poziomy zbliżenia. Nie powstaje nowe zapytanie sieciowe o każdy POI; kafle i cache obsługuje MapLibre.
+### Wygląd znaczników
+
+Od iOS **1.1.201 (203)** wszystkie okrągłe znaczniki rysuje `MapMarkerAppearance`:
+punkty na mapie, wyniki wyszukiwania, początek (`A`) i cel trasy (flaga), zamknięcie
+drogi oraz logotypy sklepów.
+
+![Podgląd ikon miejsc: po lewej wcześniej, po prawej teraz](images/poi-preview.png)
+
+Podgląd powstał poza aplikacją, na przykładowych danych i z zastępczymi symbolami
+Maki (CC0) w miejscu SF Symbols. Kolory i wymiary odpowiadają kodowi, ale nie jest
+to zrzut z iPhone'a.
+
+| Cecha | Zasada |
+| --- | --- |
+| Tarcza | 34 pkt z neutralną obwódką 2 pkt i miękkim cieniem, na płótnie 40 pkt |
+| Symbol | Mieści się w 18 pkt i zachowuje proporcje; biały na ciemnej tarczy, ciemny na jasnej |
+| Rozmiar | Zależy od ważności: przy z17 od 0,76 (`minor`) do 0,98 (`landmark`) |
+| Nazwa | Pod ikoną, a gdy brakuje miejsca, po lewej lub prawej stronie |
+| Wybrane miejsce | Pierścień i halo w kolorze marki, w dzień i w nocy |
+| Sport i edukacja | Własne kategorie z kolorem o kontraście co najmniej 4,5:1 do obwódki i podpisu |
+
+Sam kolor i symbol kategorii definiuje `PlacePOIMapMarkerKind`. Z tych samych symboli
+korzysta nagłówek panelu miejsca. Zabytek zachowuje symbol swojej kategorii i wyróżnia
+go rozmiar, a nie gwiazdka. Znaki drogowe, przystanki i zdarzenia mają osobne kształty,
+wspólne są tylko obwódka i cień. Motyw znaczników wynika z ustawienia mapy, a nie telefonu.
+
+### Przygotowanie danych
+
+Punkt z kafla jest przygotowywany raz i zapamiętywany z kolorami dziennym i nocnym, więc
+zmiana motywu nie przebudowuje źródła. Do warstwy trafiają tylko odczytywane pola, bez nazw
+w pozostałych językach. Tempo odświeżania wyznacza wspólna kolejka szczegółów, a limit wynosi
+1200 punktów. Zmiana samego filtra ważności uwzględnia połówkowe poziomy zbliżenia. Nie powstaje
+nowe zapytanie sieciowe o każdy POI; kafle i cache obsługuje MapLibre.
 
 ## Dyscypliny sportowe i modele boisk
 
 Planet v4 rozróżnia dyscypliny w polu `class` warstwy punktowej `poi_sport` (m.in. `soccer`, `basketball`, `tennis`). Obrysy `leisure` mają tylko ogólną klasę `pitch`, bez pola dyscypliny. Dlatego sam prostokątny obrys ani nazwa obiektu nie służą do rozpoznawania sportu. Źródło: [oficjalny schemat Planet v4](https://docs.maptiler.com/schema/planet-v4/#poi_sport).
 
-`MapSportKind` definiuje odrębne symbole, polskie podpisy i kolory dla piłki nożnej, koszykówki, tenisa, siatkówki, piłki ręcznej oraz pozostałych rozpoznawanych dyscyplin. Sportowe punkty pojawiają się od z17 lub wcześniej, jeżeli obiekt ma wyższą ważność. Obiekty bez nazwy otrzymują podpis dyscypliny. Sporty nieobsługiwane i brak informacji zachowują ogólne oznaczenie; `multi` i kilka sportów rozdzielonych średnikami oznaczają obiekt wielofunkcyjny. Istniejące przełączniki POI, filtr atrakcji, kolizje i kliknięcia pozostają wspólne z pozostałymi miejscami.
+`MapSportKind` definiuje odrębne symbole, polskie podpisy i barwy nawierzchni dla piłki nożnej, koszykówki, tenisa, siatkówki, piłki ręcznej oraz pozostałych rozpoznawanych dyscyplin. Znaczniki wszystkich dyscyplin mają jeden kolor sportu. Sportowe punkty pojawiają się od z17 lub wcześniej, jeżeli obiekt ma wyższą ważność. Obiekty bez nazwy otrzymują podpis dyscypliny. Sporty nieobsługiwane i brak informacji zachowują ogólne oznaczenie; `multi` i kilka sportów rozdzielonych średnikami oznaczają obiekt wielofunkcyjny. Istniejące przełączniki POI, filtr atrakcji, kolizje i kliknięcia pozostają wspólne z pozostałymi miejscami.
 
 Od iOS **1.1.199 (201)** `MapSportCourt` rysuje boiska w metrach, a nie w proporcjach
 obrysu. Koła pozostają kołami, a pola karne i linie mają przepisowe wymiary;

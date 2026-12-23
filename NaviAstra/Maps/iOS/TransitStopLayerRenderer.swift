@@ -19,6 +19,7 @@ struct TransitStopLayerRenderContext {
     let routeStopIDs: Set<String>
     let userCoordinate: Coordinate?
     let routeEndpointCoordinates: [Coordinate]
+    let dark: Bool
 }
 
 @MainActor
@@ -32,6 +33,7 @@ final class TransitStopLayerRenderer {
     private var lastVoiceOver = false
     private var spriteNames: Set<String> = []
     private let sourceID = "naviastra-transit-stops-source"
+    static let layerPrefix = "naviastra-transit-"
     private let layerIDs: Set<String> = ["naviastra-transit-stops", "naviastra-transit-clusters", "naviastra-transit-cluster-count"]
 
     var annotations: [MLNPointAnnotation] { Array(pins.values) }
@@ -61,10 +63,11 @@ final class TransitStopLayerRenderer {
                                              userCoordinate: context.userCoordinate,
                                              routeEndpointCoordinates: context.routeEndpointCoordinates,
                                              visibleRadius: visibleRadius)
-        let dark = map.traitCollection.userInterfaceStyle == .dark
+        let dark = context.dark
         let voiceOver = UIAccessibility.isVoiceOverRunning
         guard lastRenderKey != renderKey || lastStops != stops || lastDark != dark || lastVoiceOver != voiceOver
                 || map.style?.source(withIdentifier: sourceID) == nil else { return }
+        let themeChanged = lastDark != dark
         lastRenderKey = renderKey
         lastStops = stops
         lastDark = dark
@@ -156,7 +159,7 @@ final class TransitStopLayerRenderer {
                 if pin.title != stop.name { pin.title = stop.name }
                 let subtitle = stop.lines.prefix(5).joined(separator: " · ")
                 if pin.subtitle != subtitle { pin.subtitle = subtitle }
-                if let marker = map.view(for: pin), markerPresentations[stop.id] != presentation {
+                if let marker = map.view(for: pin), themeChanged || markerPresentations[stop.id] != presentation {
                     style(marker, presentation: presentation)
                 }
             } else {
@@ -210,7 +213,6 @@ final class TransitStopLayerRenderer {
                 markerSize: presentation.markerSize, isSelected: false, isActive: false,
                 isAlighting: false, isOnRoute: false, opacity: 1, showsAlightingBadge: false)
             let marker = MLNAnnotationView(reuseIdentifier: nil)
-            marker.overrideUserInterfaceStyle = lastDark ? .dark : .light
             self.style(marker, presentation: plain)
             let size = CGSize(width: marker.bounds.width + 8, height: marker.bounds.height + 8)
             let image = UIGraphicsImageRenderer(size: size).image { context in
@@ -241,7 +243,12 @@ final class TransitStopLayerRenderer {
             symbols.iconAllowsOverlap = NSExpression(forConstantValue: true)
             symbols.text = NSExpression(forKeyPath: "name")
             symbols.textOpacity = NSExpression(forKeyPath: "opacity")
-            symbols.textFontSize = NSExpression(forConstantValue: 10)
+            // Ta sama czcionka co reszta mapy, zamiast domyślnej, której styl OpenFreeMap nie używa.
+            symbols.textFontNames = NSExpression(forConstantValue: ["Noto Sans Regular"])
+            symbols.textFontSize = NSExpression(forConstantValue: 11)
+            symbols.maximumTextWidth = NSExpression(forConstantValue: 9)
+            symbols.textOptional = NSExpression(forConstantValue: true)
+            symbols.textHaloWidth = NSExpression(forConstantValue: 1.5)
             symbols.textOffset = NSExpression(forConstantValue: [0, 1.8])
             symbols.textAnchor = NSExpression(forConstantValue: "top")
             style.addLayer(symbols)
@@ -255,15 +262,17 @@ final class TransitStopLayerRenderer {
             let count = MLNSymbolStyleLayer(identifier: "naviastra-transit-cluster-count", source: source)
             count.predicate = NSPredicate(format: "cluster == YES")
             count.text = NSExpression(mglJSONObject: ["to-string", ["get", "point_count"]])
-            count.textFontSize = NSExpression(forConstantValue: 12)
+            count.textFontNames = NSExpression(forConstantValue: ["Noto Sans Regular"])
+            count.textFontSize = NSExpression(forConstantValue: 13)
             count.textColor = NSExpression(forConstantValue: UIColor.white)
             count.textAllowsOverlap = NSExpression(forConstantValue: true)
             style.addLayer(count)
         }
         if let symbols = style.layer(withIdentifier: "naviastra-transit-stops") as? MLNSymbolStyleLayer {
-            symbols.textColor = NSExpression(forConstantValue: lastDark ? UIColor.white : UIColor.black)
-            symbols.textHaloColor = NSExpression(forConstantValue: lastDark ? UIColor.black : UIColor.white)
-            symbols.textHaloWidth = NSExpression(forConstantValue: 1.5)
+            symbols.textColor = NSExpression(forConstantValue: UIColor(naviHex: lastDark
+                ? NaviAstraColorPalette.mapLabelNight : NaviAstraColorPalette.mapLabelDay))
+            symbols.textHaloColor = NSExpression(forConstantValue: UIColor(naviHex:
+                PlacePOIMapPalette.backgroundHex(dark: lastDark)))
         }
         // Bound sprite lifetime to variants still present in the source.
         let used = Set(features.compactMap { $0.attributes["sprite"] as? String })
@@ -308,6 +317,8 @@ final class TransitStopLayerRenderer {
 
     private func style(_ marker: MLNAnnotationView, presentation: TransitStopMapPresentation) {
         marker.subviews.forEach { $0.removeFromSuperview() }
+        // Motyw mapy może różnić się od motywu telefonu.
+        marker.overrideUserInterfaceStyle = lastDark ? .dark : .light
         let iconWidth: CGFloat = presentation.modes.count > 1
             ? CGFloat(presentation.modes.count) * 15 + 12 : CGFloat(presentation.markerSize)
         let iconHeight = CGFloat(presentation.markerSize)
@@ -329,20 +340,16 @@ final class TransitStopLayerRenderer {
         capsule.backgroundColor = .secondarySystemBackground
         capsule.layer.cornerRadius = presentation.isMultimodal || presentation.modes.contains(.rail)
             ? iconHeight / 2 : 8
-        capsule.layer.borderWidth = presentation.isActive || presentation.isAlighting ? 3
-            : presentation.isSelected || presentation.isOnRoute ? 2.5 : 1.5
-        let brand = UIColor(named: "AccentColor")
-            ?? UIColor(naviHex: NaviAstraColorPalette.brandPrimaryDay)
-        let route = UIColor(naviHex: NaviAstraColorPalette.navigationActiveDay)
+        let brand = UIColor(naviHex: lastDark ? NaviAstraColorPalette.brandPrimaryNight : NaviAstraColorPalette.brandPrimaryDay)
+        let route = UIColor(naviHex: lastDark ? NaviAstraColorPalette.navigationActiveNight : NaviAstraColorPalette.navigationActiveDay)
         let accent = presentation.isAlighting ? brand
             : presentation.isActive ? route
             : presentation.isSelected ? brand
             : presentation.isOnRoute ? route
             : markerColor(for: presentation.modes.first)
-        capsule.layer.borderColor = accent.cgColor
-        capsule.layer.shadowColor = UIColor.black.cgColor
-        capsule.layer.shadowOpacity = 0.24
-        capsule.layer.shadowRadius = 3
+        MapMarkerAppearance.frame(capsule.layer, border: accent,
+                                  width: presentation.isActive || presentation.isAlighting ? 3
+                                    : presentation.isSelected || presentation.isOnRoute ? 2.5 : 1.5)
         marker.alpha = CGFloat(presentation.opacity)
         if presentation.isActive && !presentation.isAlighting {
             let pulse = CABasicAnimation(keyPath: "shadowRadius")
@@ -377,8 +384,7 @@ final class TransitStopLayerRenderer {
             badge.font = .systemFont(ofSize: 8, weight: .bold)
             badge.textAlignment = .center
             badge.textColor = .white
-            badge.backgroundColor = UIColor(named: "AccentColor")
-                ?? UIColor(naviHex: NaviAstraColorPalette.brandPrimaryDay)
+            badge.backgroundColor = UIColor(naviHex: NaviAstraColorPalette.brandPrimaryDay)
             badge.layer.cornerRadius = 6
             badge.clipsToBounds = true
             marker.addSubview(badge)

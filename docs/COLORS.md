@@ -104,5 +104,6 @@ Jedna tekstura krótkich, jasnych refleksów pojawia się płynnie między zoome
 - `NaviAstra/Maps/MapLibreStyle.swift` — kolorystyka bazowej mapy i jej uspokojenie podczas prowadzenia.
 - `NaviAstra/Maps/iOS/RouteLayerRenderer.swift`, `NaviAstra/Maps/MapLibreView.swift` — kolor, grubość, obrysy i wzory tras.
 - `NaviAstra/Traffic/TrafficProvider.swift` i `NaviAstra/Traffic/RouteTrafficMonitor.swift` — kolory ruchu, alerty i zamknięcia.
-- `NaviAstra/Maps/PlacePOIMapMarker.swift`, `NaviAstra/Maps/RoadSignView.swift` — wybrane POI i realistyczne znaki.
+- `NaviAstra/Maps/PlacePOIMapMarker.swift` — kolory i symbole kategorii miejsc; `NaviAstra/Maps/iOS/MapMarkerAppearance.swift` — tarcza, obwódka, cień i kontrast symbolu.
+- `NaviAstra/Maps/RoadSignView.swift` — realistyczne znaki.
 - `NaviAstra/Transit/GTFS/GTFSDatabase.swift`, `NaviAstra/Transit/Transitous/TransitousMapper.swift` — kolory przewoźników i dane transportu.
