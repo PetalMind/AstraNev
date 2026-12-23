@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 
 /// The settings catalogue owns only its search and navigation presentation.
@@ -140,4 +139,3 @@ private struct IOSSettingsCategoryLabel: View {
             .accessibilityElement(children: .combine)
     }
 }
-#endif

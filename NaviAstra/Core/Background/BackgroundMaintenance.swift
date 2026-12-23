@@ -1,13 +1,10 @@
 import Foundation
-#if os(iOS)
 import BackgroundTasks
 import OSLog
-#endif
 
 /// Opportunistic maintenance only. Active navigation is driven by Core Location.
 @MainActor
 final class BackgroundMaintenance {
-#if os(iOS)
     private static let refreshID = "Blackmaks.NaviAstra.cache-refresh"
     private static let processingID = "Blackmaks.NaviAstra.data-maintenance"
     private static var registered = false
@@ -78,8 +75,4 @@ final class BackgroundMaintenance {
             } catch { logger.info("Maintenance scheduling unavailable: \(error.localizedDescription)") }
         }
     }
-#else
-    static func register() {}
-    static func schedule() {}
-#endif
 }

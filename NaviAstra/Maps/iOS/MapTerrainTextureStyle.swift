@@ -1,4 +1,3 @@
-#if os(iOS)
 import CoreGraphics
 import Foundation
 import MapLibre
@@ -173,4 +172,3 @@ enum MapTerrainTextureStyle {
             14, 0, 15.5, stops[0] * strength, 16.5, stops[1] * strength, 18, stops[2] * strength])
     }
 }
-#endif

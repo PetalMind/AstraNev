@@ -60,7 +60,6 @@ struct PlaceDetailsPhotoSection: View {
                     .frame(width: geometry.size.width, height: photoHeight)
                     .clipped()
 
-#if os(iOS)
                     if lookAroundImage != nil {
                         Button(action: onOpenLookAround) {
                             Label("Rozejrzyj się", systemImage: "binoculars.fill")
@@ -73,7 +72,6 @@ struct PlaceDetailsPhotoSection: View {
                         .buttonStyle(.plain)
                         .padding(10)
                     }
-#endif
                 }
                 .frame(width: geometry.size.width, height: photoHeight)
                 .clipShape(RoundedRectangle(cornerRadius: AstraGlass.Radius.card, style: .continuous))

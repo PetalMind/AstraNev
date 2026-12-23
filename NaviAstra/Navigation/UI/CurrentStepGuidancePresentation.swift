@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 
 /// View-only stages. Keep an entered stage until the route, mode, or maneuver
@@ -23,4 +22,3 @@ struct CurrentStepGuidancePresentation: Equatable {
         return result
     }
 }
-#endif

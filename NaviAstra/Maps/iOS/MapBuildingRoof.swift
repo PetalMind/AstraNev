@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import simd
 
@@ -274,4 +273,3 @@ struct BuildingRoofBuilder {
         return cross.z < 0 ? -cross / length : cross / length
     }
 }
-#endif

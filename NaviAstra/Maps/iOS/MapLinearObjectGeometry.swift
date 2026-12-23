@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapLibre
 import simd
 
@@ -297,4 +296,3 @@ enum MapLinearObjectGeometry {
                 CLLocationCoordinate2D(latitude: a.latitude + dy * end, longitude: a.longitude + dx * end), start, end)
     }
 }
-#endif

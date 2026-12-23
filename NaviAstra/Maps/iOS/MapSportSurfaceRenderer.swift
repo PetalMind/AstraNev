@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapLibre
 import UIKit
 import simd
@@ -298,4 +297,3 @@ final class MapSportSurfaceRenderer {
         }
     }
 }
-#endif

@@ -1,8 +1,6 @@
 import SwiftUI
 import AVFoundation
-#if os(iOS)
 import UIKit
-#endif
 
 extension ContentView {
     @ViewBuilder
@@ -37,9 +35,7 @@ extension ContentView {
                 }
             }
             .navigationTitle(selectedMapPlacesSheetTitle)
-#if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-#endif
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Zamknij", systemImage: "xmark") { placeStore.selectedMapPlaces = [] }
@@ -230,16 +226,8 @@ extension ContentView {
         GlassEffectContainer(spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 if isNavigating {
-#if os(iOS)
                     // Aktywne prowadzenie na iOS ma osobną nakładkę.
                     EmptyView()
-#else
-                    if navigationStore.state.transportMode == .transit || parkRideIsUsingTransitLeg {
-                        transitNavigationHeader
-                    } else {
-                        currentStepGuidanceCard
-                    }
-#endif
                 } else if hasRoutePreviewContext {
                     routePreviewHeader
                 } else {
@@ -247,29 +235,6 @@ extension ContentView {
                     Spacer(minLength: 0)
                 }
             }
-        }
-    }
-
-    @ViewBuilder
-    var gpsStatusIndicator: some View {
-        let fixAge = navigationStore.state.location.map { Date().timeIntervalSince($0.timestamp) } ?? .infinity
-        let warning: (String, String, Color)? = switch navigationStore.state.gpsQuality {
-        case .good, .excellent: nil
-        case .predicted where fixAge < 15: nil
-        case .predicted, .weak: ("Sygnał GPS słaby", "location.circle", Color.astraWarning)
-        case .noSignal: ("Słaby sygnał GPS · prowadzenie może być niedokładne", "location.slash", Color.astraDanger)
-        }
-        if let warning {
-            HStack(spacing: 7) {
-                Image(systemName: warning.1).foregroundStyle(warning.2)
-                Text(warning.0).foregroundStyle(Color.naviTextPrimary)
-            }
-            .font(.footnote.weight(.semibold))
-            .padding(.horizontal, 13)
-            .padding(.vertical, 8)
-            .astraGlass(Capsule())
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(warning.0)
         }
     }
 
@@ -298,9 +263,6 @@ extension ContentView {
         Section("Warstwy") {
             Toggle("Znaki drogowe", isOn: $mapStore.mapRoadSignsVisible)
             if mapStore.mapRoadSignsVisible {
-#if !os(iOS)
-                roadPOIStatusLabel
-#endif
                 Text("Zbliż mapę, aby zobaczyć znaki drogowe")
                     .font(.caption)
                     .foregroundStyle(Color.naviTextSecondary)
@@ -328,7 +290,6 @@ extension ContentView {
 
     @ViewBuilder
     private var cyclingPathsStatusLabel: some View {
-#if os(iOS)
         switch mapStore.cyclingPathsStatus {
         case .zoomIn:
             Label("Zbliż mapę, aby zobaczyć ścieżki", systemImage: "plus.magnifyingglass")
@@ -341,61 +302,6 @@ extension ContentView {
         case .disabled, .loading, .loaded:
             EmptyView()
         }
-#else
-        switch mapStore.cyclingPathsStatus {
-        case .disabled:
-            EmptyView()
-        case .zoomIn:
-            Label("Zbliż mapę, aby pobrać dane", systemImage: "plus.magnifyingglass")
-                .font(.caption)
-                .foregroundStyle(Color.naviTextSecondary)
-        case .loading:
-            Label("Pobieranie ścieżek…", systemImage: "arrow.triangle.2.circlepath")
-                .font(.caption)
-                .foregroundStyle(Color.naviTextSecondary)
-        case .loaded(count: 0, truncated: _):
-            Label("Brak oznaczonych ścieżek w tym widoku", systemImage: "info.circle")
-                .font(.caption)
-                .foregroundStyle(Color.naviTextSecondary)
-        case .loaded(let count, let truncated):
-            Label(truncated ? "Ścieżki · ponad \(count) odc." : "Ścieżki · \(count) odc.",
-                  systemImage: "bicycle")
-                .font(.caption)
-                .foregroundStyle(Color.naviTextSecondary)
-        case .unavailable:
-            Label("Dane ścieżek są niedostępne", systemImage: "exclamationmark.triangle")
-                .font(.caption)
-                .foregroundStyle(Color(naviHex: NaviAstraColorPalette.warning))
-        }
-#endif
-    }
-
-    var mapLayersMenu: some View {
-        Menu {
-            mapLayerMenuActions
-        } label: {
-#if os(iOS)
-            mapToolLabel(symbol: "square.3.layers.3d")
-#else
-            circleSurface {
-                Image(systemName: "square.3.layers.3d")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Color.naviTextPrimary)
-            }
-#endif
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Wygląd i warstwy mapy")
-    }
-
-    var journeyMapLayersMenu: some View {
-        Menu {
-            mapLayerMenuActions
-        } label: {
-            journeyActionLabel("Wygląd i warstwy", symbol: "square.3.layers.3d")
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Wygląd i warstwy mapy")
     }
 
     @ViewBuilder
@@ -462,13 +368,9 @@ extension ContentView {
 
     @ViewBuilder
     var routeEndpointFields: some View {
-#if os(iOS)
         // Keep endpoint and drag/drop metadata out of the enclosing preview's
         // generic type. iOS 27 can exhaust the stack resolving that combined tree.
         AnyView(routeEndpointFieldsBody)
-#else
-        routeEndpointFieldsBody
-#endif
     }
 
     private var routeEndpointFieldsBody: some View {
@@ -531,11 +433,7 @@ extension ContentView {
 
     @ViewBuilder
     func routeWaypointRows(darkStyle: Bool) -> some View {
-#if os(iOS)
         AnyView(routeWaypointRowsBody(darkStyle: darkStyle))
-#else
-        routeWaypointRowsBody(darkStyle: darkStyle)
-#endif
     }
 
     @ViewBuilder
@@ -560,11 +458,7 @@ extension ContentView {
 
     @ViewBuilder
     func routeWaypointRow(_ waypoint: Destination, index: Int, darkStyle: Bool) -> some View {
-#if os(iOS)
         AnyView(routeWaypointRowBody(waypoint, index: index, darkStyle: darkStyle))
-#else
-        routeWaypointRowBody(waypoint, index: index, darkStyle: darkStyle)
-#endif
     }
 
     private func routeWaypointRowBody(_ waypoint: Destination, index: Int, darkStyle: Bool) -> some View {
@@ -684,9 +578,7 @@ extension ContentView {
             }
             .astraSheet()
             .navigationTitle("Punkt startowy")
-#if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-#endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Anuluj", systemImage: "xmark") { appRouter.dismiss(.originPicker) }

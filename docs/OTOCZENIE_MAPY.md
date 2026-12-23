@@ -313,7 +313,7 @@ Warstwy bazowe korzystają z istniejących paczek offline. Źródło MapTiler do
 - `MapCrosswalkAppearance.swift`: pasy przejść, normalizacja kierunku względem jezdni, usuwanie duplikatów kafli, pochylenie, obrót, kolory i skala zależna od zbliżenia.
 - `MapLibreStyle.swift`: integracja z motywem, gęstość detali i budynki.
 
-Zmiany dotyczą iOS. Nie zmieniają wyznaczania tras, dopasowania GPS ani prowadzenia po pasach i nie rozwijają zamrożonej aplikacji macOS.
+Zmiany dotyczą iOS. Nie zmieniają wyznaczania tras, dopasowania GPS ani prowadzenia po pasach.
 
 Źródła: [Wymagania atrybucji MapTiler](https://docs.maptiler.com/guides/map-design/attribution/add-attribution/), [MapTiler Planet v4](https://docs.maptiler.com/schema/planet-v4/), [MapTiler Buildings](https://docs.maptiler.com/schema/buildings/), [OpenMapTiles](https://openmaptiles.org/docs/schema/), [MapLibre Style Spec](https://maplibre.org/maplibre-style-spec/layers/).
 

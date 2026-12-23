@@ -1,11 +1,6 @@
 import SwiftUI
 import MapKit
-#if os(macOS)
-import AppKit
-#endif
-#if os(iOS)
 import UIKit
-#endif
 
 enum PlaceDetailsPresentation: Equatable {
     case compact
@@ -272,10 +267,8 @@ struct PlaceDetailsView: View {
             }
             Button("Anuluj", role: .cancel) { }
         }
-#if os(iOS)
         .lookAroundViewer(isPresented: $showLookAround,
                           initialScene: lookAroundPreview?.scene)
-#endif
         .background {
             // Keep image loading alive without reserving space in the place card.
             if !isNavigating, let photo = placePhoto {
@@ -511,11 +504,9 @@ struct PlaceDetailsView: View {
                 favoritePulseScale = 1
             }
         }
-#if os(iOS)
         let haptic = UIImpactFeedbackGenerator(style: .light)
         haptic.prepare()
         haptic.impactOccurred()
-#endif
     }
 
     private var showsPlacePhoto: Bool {
@@ -668,11 +659,7 @@ struct PlaceDetailsView: View {
     }
 
     private func platformImage(_ image: PlacePhotoPlatformImage) -> Image {
-#if os(macOS)
-        Image(nsImage: image)
-#else
         Image(uiImage: image)
-#endif
     }
 
     private var travelSummary: String? {
@@ -821,7 +808,6 @@ struct PlaceSearchResultRow: View {
                 }
             }
 
-            #if os(iOS)
             if result.needsTravelEstimate, result.travelEstimateStatus != .calculating {
                 Button(action: onEstimate ?? onSelect) {
                     AstraChip(title: onEstimate == nil ? primaryActionTitle : "Sprawdź dojazd",
@@ -832,7 +818,6 @@ struct PlaceSearchResultRow: View {
                 .padding(.top, 10)
                 .accessibilityHint(onEstimate == nil ? primaryActionTitle : "Oblicz czas i odległość dla tego miejsca")
             }
-            #endif
 
             if favoriteFeedback != nil {
                 FavoriteFeedbackOverlay(feedback: $favoriteFeedback)

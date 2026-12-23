@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 
 /// Bezszwowe, półprzezroczyste wzory wody, trawy i koron drzew.
@@ -242,4 +241,3 @@ nonisolated enum MapNaturePattern {
         }
     }
 }
-#endif

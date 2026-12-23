@@ -1,4 +1,3 @@
-#if os(iOS)
 import AVFoundation
 
 /// Owns the app's audio session while navigation instructions are spoken.
@@ -72,4 +71,3 @@ final class VoiceAudioCoordinator {
         try? session.setActive(false, options: .notifyOthersOnDeactivation)
     }
 }
-#endif

@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapLibre
 
 @MainActor
@@ -37,4 +36,3 @@ enum MapPlatformGeometry {
         return output
     }
 }
-#endif

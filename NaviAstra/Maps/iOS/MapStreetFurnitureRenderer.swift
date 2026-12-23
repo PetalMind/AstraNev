@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapLibre
 import UIKit
 import OSLog
@@ -764,4 +763,3 @@ final class MapStreetFurnitureRenderer {
     }
 
 }
-#endif

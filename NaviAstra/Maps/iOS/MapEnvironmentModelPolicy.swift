@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 
 /// Physical scale stays unchanged. Small projected objects use a coarse source
@@ -20,4 +19,3 @@ struct MapEnvironmentModelPolicy {
     var forestRadius: Double { constrained ? 180 : (navigating ? 300 : 420) }
     var refreshInterval: TimeInterval { constrained ? 0.9 : (navigating ? 0.5 : 0.4) }
 }
-#endif

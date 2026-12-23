@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 
 struct IOSPlannedTripTimeSummary: View {
@@ -94,4 +93,3 @@ struct IOSPlannedTripRouteOption: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
-#endif

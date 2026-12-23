@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapLibre
 import UIKit
 
@@ -96,4 +95,3 @@ final class MapDetailObservations<Value> {
         return entries.mapValues(\.value)
     }
 }
-#endif

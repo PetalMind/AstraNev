@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 
 /// Karta wariantu trasy. Wybór i rozpoczęcie trasy pozostają w magazynie nawigacji.
@@ -53,4 +52,3 @@ struct IOSRouteVariantCard<Details: View, StartAction: View>: View {
         .astraPlate(radius: AstraGlass.Radius.card, tint: isSelected ? .accentColor : nil, selected: isSelected)
     }
 }
-#endif

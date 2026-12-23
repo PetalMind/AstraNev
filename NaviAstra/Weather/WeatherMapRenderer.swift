@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapLibre
 import UIKit
 
@@ -54,61 +53,3 @@ import UIKit
                 blue: CGFloat(hex & 255) / 255, alpha: 1)
     }
 }
-#elseif os(macOS)
-import AppKit
-import MapKit
-
-private final class WeatherTintOverlay: NSObject, MKOverlay {
-    var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: 0, longitude: 0) }
-    var boundingMapRect: MKMapRect { .world }
-}
-private final class WeatherTintRenderer: MKOverlayRenderer {
-    var tint = NSColor.clear
-    override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale, in context: CGContext) {
-        context.setFillColor(tint.cgColor)
-        context.fill(rect(for: mapRect))
-    }
-}
-@MainActor final class WeatherMapRenderer {
-    private let tint = WeatherTintOverlay()
-    private var tintRenderer: WeatherTintRenderer?
-    private var configuration = WeatherVisualConfiguration()
-    private var lastSamples: [RouteWeatherSample] = []
-    private var lines: [(MKPolyline, UInt32)] = []
-
-    func update(map: MKMapView, configuration: WeatherVisualConfiguration, samples: [RouteWeatherSample]) {
-        if !map.overlays.contains(where: { $0 === tint }) { map.insertOverlay(tint, at: 0, level: .aboveRoads) }
-        if self.configuration != configuration {
-            self.configuration = configuration
-            tintRenderer?.tint = color(configuration.tintHex, alpha: configuration.tintOpacity)
-            tintRenderer?.setNeedsDisplay()
-        }
-        guard samples != lastSamples else { return }
-        lastSamples = samples
-        map.removeOverlays(lines.map { $0.0 }); lines = []
-        for sample in samples {
-            let coordinates = sample.coordinates.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
-            let line = MKPolyline(coordinates: coordinates, count: coordinates.count)
-            lines.append((line, sample.weather.condition.colorHex))
-            map.insertOverlay(line, at: 1, level: .aboveRoads)
-        }
-    }
-    func renderer(for overlay: MKOverlay) -> MKOverlayRenderer? {
-        if overlay === tint {
-            let renderer = WeatherTintRenderer(overlay: overlay)
-            renderer.tint = color(configuration.tintHex, alpha: configuration.tintOpacity)
-            tintRenderer = renderer
-            return renderer
-        }
-        guard let item = lines.first(where: { $0.0 === overlay }) else { return nil }
-        let renderer = MKPolylineRenderer(polyline: item.0)
-        renderer.strokeColor = color(item.1, alpha: 0.16)
-        renderer.lineWidth = 18; renderer.lineCap = .round; renderer.lineJoin = .round
-        return renderer
-    }
-    private func color(_ hex: UInt32, alpha: Double) -> NSColor {
-        NSColor(calibratedRed: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255,
-                blue: CGFloat(hex & 255) / 255, alpha: alpha)
-    }
-}
-#endif

@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 import MapLibre
 
@@ -94,4 +93,3 @@ struct OfflineRoutingPackRow: View {
         .accessibilityElement(children: .contain)
     }
 }
-#endif

@@ -1,8 +1,6 @@
 import SwiftUI
 import AVFoundation
-#if os(iOS)
 import UIKit
-#endif
 
 extension ContentView {
     private var navigationMapScene: MapScene {
@@ -96,9 +94,7 @@ extension ContentView {
             weatherSamples: visibleWeatherSamples,
             selectedPlace: placeStore.selectedMapPlaces.count == 1 ? placeStore.selectedMapPlaces.first : nil
         )
-#if os(iOS)
         scene.isBottomSheetTrackingFinger = isNavigationPanelTrackingFinger
-#endif
         return scene
     }
 
@@ -120,12 +116,10 @@ extension ContentView {
     }
 
     private var isMapBottomSheetExpanded: Bool {
-#if os(iOS)
         if !placeStore.selectedMapPlaces.isEmpty { return selectedMapPlaceDetent == .expanded }
         if shouldShowDiscoveryDrawer { return discoverySheetDetent == .expanded }
         if isIOSRoutePlanningPreview { return routePreviewDetent == .expanded }
         if isNavigating { return navigationPanelDetent == .expanded }
-#endif
         return false
     }
 
@@ -137,9 +131,7 @@ extension ContentView {
                     fuelStopMapControl
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
-#if os(iOS)
                 journeyNavigationGuidanceOverlay
-#endif
             }
             .padding(.horizontal, usesFullBleedNavigationPanel ? 16 : 0)
             .onGeometryChange(for: CGFloat.self) {
@@ -151,12 +143,6 @@ extension ContentView {
                 errorNotice(message)
                     .padding(.horizontal, usesFullBleedNavigationPanel ? 16 : 0)
             }
-#if !os(iOS)
-            if isNavigating && !isMapBottomSheetExpanded {
-                gpsStatusIndicator
-                    .padding(.horizontal, usesFullBleedNavigationPanel ? 16 : 0)
-            }
-#endif
 
             Spacer(minLength: 16)
 
@@ -178,13 +164,8 @@ extension ContentView {
             journeyGuidanceExpanded = false
             currentStepExpandedOverride = nil
         }
-#if DEBUG && os(iOS)
+#if DEBUG
         .task { await replayNavigationCameraPanels() }
-#endif
-#if !os(iOS)
-        .onChange(of: isCurrentStepGuidanceExpanded) { _, expanded in
-            if !expanded { journeyGuidanceExpanded = false }
-        }
 #endif
         .onChange(of: isNavigating) { _, navigating in
             if navigating, navigationStore.state.transportMode == .car {
@@ -192,31 +173,22 @@ extension ContentView {
             } else if navigating, navigationStore.state.transportMode == .transit {
                 navigationPanelDetent = .medium
             } else if navigating {
-#if os(iOS)
                 navigationPanelDetent = .peek
-#endif
             } else if !navigating {
                 journeyGuidanceExpanded = false
                 currentStepExpandedOverride = nil
-#if os(iOS)
                 currentStepGuidancePresentation = nil
-#endif
             }
         }
     }
 
     @ViewBuilder
     private func mapBottomControls(in geometry: GeometryProxy) -> some View {
-#if os(iOS)
         AnyView(mapBottomControlsBody(in: geometry))
-#else
-        mapBottomControlsBody(in: geometry)
-#endif
     }
 
     private func mapBottomControlsBody(in geometry: GeometryProxy) -> some View {
         VStack(spacing: mapBottomControlsSpacing) {
-#if os(iOS)
             if isNavigating && isOnRoadDrivingLeg {
                 drivingMapDock(maximumAlertsHeight: geometry.size.height < 500 ? 64 : 128,
                                screenHeight: geometry.size.height)
@@ -224,12 +196,6 @@ extension ContentView {
                 mapControl(compact: geometry.size.height < 500)
                     .padding(.horizontal, usesFullBleedNavigationPanel ? 16 : 0)
             }
-#else
-            if !isMapBottomSheetExpanded {
-                mapControl(compact: geometry.size.height < 500)
-                    .padding(.horizontal, usesFullBleedNavigationPanel ? 16 : 0)
-            }
-#endif
             navigationMapPanel(in: geometry)
                 .onGeometryChange(for: CGFloat.self) {
                     max(0, geometry.frame(in: .global).maxY - $0.frame(in: .global).minY) +
@@ -250,15 +216,12 @@ extension ContentView {
     }
 
     private var mapBottomControlsSpacing: CGFloat {
-#if os(iOS)
         if isNavigating && isOnRoadDrivingLeg && isMapBottomSheetExpanded && drivingRoadAlertsHeight <= 0 {
             return 0
         }
-#endif
         return 12
     }
 
-#if os(iOS)
     private func drivingMapDock(maximumAlertsHeight: CGFloat, screenHeight: CGFloat) -> some View {
         VStack(spacing: drivingRoadAlertsHeight > 0 ? 10 : 0) {
             ScrollView(.vertical) {
@@ -289,11 +252,9 @@ extension ContentView {
             drivingMapDockHeight = $0
         }
     }
-#endif
 
     @ViewBuilder
     private func navigationMapPanel(in geometry: GeometryProxy) -> some View {
-#if os(iOS)
         if !placeStore.selectedMapPlaces.isEmpty {
             selectedMapPlacesBottomSheet(
                 maxHeight: min(geometry.size.height * 0.88,
@@ -302,9 +263,6 @@ extension ContentView {
         } else {
             standardNavigationMapPanel(in: geometry)
         }
-#else
-        standardNavigationMapPanel(in: geometry)
-#endif
     }
 
     @ViewBuilder
@@ -324,7 +282,6 @@ extension ContentView {
                                max(220, geometry.size.height - mapHeaderInset - 28)),
                 bottomInset: geometry.safeAreaInsets.bottom)
         } else {
-#if os(iOS)
             if isNavigating {
                 let standardPanelHeight = min(geometry.size.height * 0.88,
                                               max(140, geometry.size.height - mapHeaderInset - 28))
@@ -343,9 +300,6 @@ extension ContentView {
             } else {
                 activeScrollableMapPanel(in: geometry)
             }
-#else
-            activeScrollableMapPanel(in: geometry)
-#endif
         }
     }
 
@@ -363,16 +317,12 @@ extension ContentView {
         let standardPanel = scrollingContent
             .frame(height: min(panelHeight, maximumHeight))
             .overlay(alignment: .bottom) { transitPreviewBeginRouteOverlay }
-#if os(iOS)
         if navigationStore.state.status == .arrived {
             arrivalSuccessPanel(summary: scrollingContent, bottomInset: geometry.safeAreaInsets.bottom)
                 .frame(maxHeight: maximumHeight)
         } else {
             standardPanel
         }
-#else
-        standardPanel
-#endif
     }
 
     private func nearbyPlacesSheet(for request: NearbySearchRequest) -> some View {
@@ -404,9 +354,6 @@ extension ContentView {
                 .ignoresSafeArea()
             mapTopGradient
             mapInteractionLayer
-#if !os(iOS)
-            parkedCarActionOverlay
-#endif
             parkedCarToastOverlay
         }
     }
@@ -442,17 +389,6 @@ extension ContentView {
         }
     }
 
-#if !os(iOS)
-    private var parkedCarActionOverlay: some View {
-        recentParkingSuggestion
-            .frame(maxWidth: 560, maxHeight: .infinity, alignment: .bottomTrailing)
-            .padding(.trailing, 18)
-            .padding(.bottom, mapPanelInset + 12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-            .zIndex(2)
-    }
-#endif
-
     private var parkedCarToastOverlay: some View {
         parkedCarToastView
             .frame(maxWidth: 560)
@@ -471,11 +407,7 @@ extension ContentView {
     private var selectedMapPlacesSheetBinding: Binding<Bool> {
         Binding(
             get: {
-#if os(iOS)
                 false
-#else
-                !placeStore.selectedMapPlaces.isEmpty
-#endif
             },
             set: { isPresented in
                 if !isPresented { placeStore.selectedMapPlaces = [] }
@@ -613,7 +545,6 @@ extension ContentView {
                 await refreshTransitJourneyDetails()
             }
             .preferredColorScheme(rootPreferredColorScheme)
-#if os(iOS)
             .fullScreenCover(item: $tripCoordinator.workspace, onDismiss: finishIOSPlanning) { presentation in
                 iosTripWorkspace(presentation)
             }
@@ -639,7 +570,6 @@ extension ContentView {
             .onChange(of: navigationStore.state.transportMode) { _, mode in
                 if mode != .walking { isARNavigationPresented = false }
             }
-#endif
     }
 
     private var rootContentWithPrimarySheets: some View {
@@ -799,17 +729,7 @@ extension ContentView {
                 selectedParkedCar = nil
                 return true
             })
-#if os(iOS)
         let content = sheet.presentationDragIndicator(.visible)
-#else
-        var content = sheet
-        content.onLoadPhoto = { await placeStore.parkedCarPhotoData(for: car) }
-        content.onSavePhoto = { data in
-            guard let path = placeStore.saveParkedCarPhoto(data, for: car.id) else { return nil }
-            selectedParkedCar = placeStore.parkedCar
-            return path
-        }
-#endif
         return content.task {
             while !Task.isCancelled {
                 if !isNavigating { navigationStore.refreshCurrentLocation() }

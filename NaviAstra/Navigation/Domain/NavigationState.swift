@@ -55,7 +55,6 @@ final class NavigationState {
     var etaConfidence: ETAConfidence?
     var laneGuidance: LaneGuidance?
     var guidanceQuality: GuidanceQuality?
-    var trafficSamplingBudget = 40
     var routeMatch: NavigationRouteMatch?
     var transitProgress: TransitNavigationProgress?
     var transitPlanningPhase: TransitPlanningPhase?

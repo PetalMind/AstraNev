@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapLibre
 import simd
 import UIKit
@@ -104,4 +103,3 @@ final class MapFurnitureProjectionLayer: MLNCustomStyleLayer {
         super.willMove(from: mapView)
     }
 }
-#endif

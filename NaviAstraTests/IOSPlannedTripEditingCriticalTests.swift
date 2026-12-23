@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import Testing
 @testable import NaviAstra
@@ -115,4 +114,3 @@ import Testing
         draft.cancel()
     }
 }
-#endif

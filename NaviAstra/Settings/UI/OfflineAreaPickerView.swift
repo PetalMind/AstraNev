@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 
 struct OfflineAreaPickerView: View {
@@ -127,4 +126,3 @@ struct OfflineAreaPickerView: View {
         cameraRequest = OfflineAreaCameraRequest(bounds: bounds)
     }
 }
-#endif

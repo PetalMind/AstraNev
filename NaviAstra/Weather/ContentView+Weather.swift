@@ -109,14 +109,10 @@ extension ContentView {
     }
 
     @ViewBuilder private var weatherDetails: some View {
-#if os(iOS)
         ScrollView {
             weatherDetailsContent
         }
         .frame(idealWidth: 380, maxWidth: 480, maxHeight: 620)
-#else
-        weatherDetailsContent
-#endif
     }
 
     private var weatherDetailsContent: some View {

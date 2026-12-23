@@ -53,7 +53,6 @@ struct DrivingRouteMatcher {
     }
 
     private func request(_ payload: [String: Any]) async throws -> Data {
-        #if os(iOS)
         if let pack = OfflineRoutingStore.shared.activePack {
             do {
                 return try await OfflineRoutingEngine.shared.traceAttributes(
@@ -63,7 +62,6 @@ struct DrivingRouteMatcher {
                 guard settings.allowRemoteMatching else { throw error }
             }
         }
-        #endif
         guard settings.allowRemoteMatching else { throw DrivingLearningFailure.needsLocalMap }
         return try await ValhallaServices(endpoint: endpoint).request("trace_attributes", payload: payload)
     }

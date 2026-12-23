@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapLibre
 import UIKit
 
@@ -88,4 +87,3 @@ enum MapLibreCameraAnimator {
             coordinate.longitude.isFinite && (-180...180).contains(coordinate.longitude)
     }
 }
-#endif

@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import Observation
 
@@ -41,4 +40,3 @@ final class IOSPlannedTripCoordinator {
         router.present(.plannedTrips)
     }
 }
-#endif

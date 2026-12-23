@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import Observation
 
@@ -133,4 +132,3 @@ final class IOSTripPlaceSearchModel {
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 }
-#endif

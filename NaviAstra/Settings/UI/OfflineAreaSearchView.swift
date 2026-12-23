@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapKit
 import SwiftUI
 
@@ -104,4 +103,3 @@ struct OfflineAreaSearchView: View {
         }
     }
 }
-#endif

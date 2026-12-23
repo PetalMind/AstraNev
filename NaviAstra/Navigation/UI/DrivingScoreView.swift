@@ -233,11 +233,7 @@ struct DrivingScoreReport: View {
 private extension View {
     @ViewBuilder
     func inlineDrivingScoreTitle() -> some View {
-        #if os(iOS)
         navigationBarTitleDisplayMode(.inline)
-        #else
-        self
-        #endif
     }
 }
 

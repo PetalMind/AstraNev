@@ -1,9 +1,5 @@
 import SwiftUI
-#if os(iOS)
 import UIKit
-#elseif os(macOS)
-import AppKit
-#endif
 
 /// Shared semantic colors. Brand tokens mirror the light and dark AccentColor asset variants.
 nonisolated enum NaviAstraColorPalette {
@@ -107,22 +103,12 @@ extension Color {
     }
 
     static func naviAdaptive(day: UInt32, night: UInt32, name: String) -> Color {
-        #if os(iOS)
         Color(uiColor: UIColor { traits in
             UIColor(naviHex: traits.userInterfaceStyle == .dark ? night : day)
         })
-        #elseif os(macOS)
-        Color(nsColor: NSColor(name: NSColor.Name(name), dynamicProvider: { appearance in
-            let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            return NSColor(naviHex: dark ? night : day)
-        }))
-        #else
-        Color(naviHex: day)
-        #endif
     }
 }
 
-#if os(iOS)
 extension UIColor {
     convenience init(naviHex hex: UInt32) {
         self.init(red: CGFloat((hex >> 16) & 0xff) / 255,
@@ -131,13 +117,3 @@ extension UIColor {
                   alpha: 1)
     }
 }
-#elseif os(macOS)
-extension NSColor {
-    convenience init(naviHex hex: UInt32) {
-        self.init(srgbRed: CGFloat((hex >> 16) & 0xff) / 255,
-                  green: CGFloat((hex >> 8) & 0xff) / 255,
-                  blue: CGFloat(hex & 0xff) / 255,
-                  alpha: 1)
-    }
-}
-#endif

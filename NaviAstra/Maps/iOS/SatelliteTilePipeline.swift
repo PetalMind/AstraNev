@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import CoreGraphics
 import ImageIO
@@ -380,4 +379,3 @@ nonisolated final class SatelliteTileURLProtocol: URLProtocol, @unchecked Sendab
         stateLock.withLock { stopped = true; work?.cancel(); work = nil }
     }
 }
-#endif

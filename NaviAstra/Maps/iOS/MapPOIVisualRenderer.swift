@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapLibre
 import UIKit
 
@@ -494,4 +493,3 @@ final class MapPOIVisualRenderer {
         }
     }
 }
-#endif

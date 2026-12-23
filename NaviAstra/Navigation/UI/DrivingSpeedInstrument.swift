@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 
 /// Driving speed, posted limit and the distance to a known change.
@@ -96,4 +95,3 @@ private struct DrivingSpeedLimitLayout: Layout {
                               anchor: .center, proposal: .unspecified)
     }
 }
-#endif

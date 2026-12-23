@@ -1,4 +1,3 @@
-#if os(iOS)
 import CoreGraphics
 import Foundation
 
@@ -300,4 +299,3 @@ nonisolated enum MapSurfaceNetworkGeometry {
         return output
     }
 }
-#endif

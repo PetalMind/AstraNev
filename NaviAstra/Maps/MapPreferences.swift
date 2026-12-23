@@ -75,19 +75,11 @@ struct MapProviderCapabilities {
 
 enum ActiveMapProvider {
     static var capabilities: MapProviderCapabilities {
-        #if os(macOS)
-        MapProviderCapabilities(supportsSatellite: true, supportsTerrain: true,
-                                supportsPOIToggle: true, supports3DBuildings: true,
-                                supportsTransitOverlay: false, supportsCyclingOverlay: true,
-                                supportsApplicationDarkMode: true, supportsMapDarkStyle: true,
-                                supportsTrafficOverlay: true, supports3DCamera: true)
-        #else
         MapProviderCapabilities(supportsSatellite: true, supportsTerrain: false,
                                 supportsPOIToggle: true, supports3DBuildings: true,
                                 supportsTransitOverlay: true, supportsCyclingOverlay: true,
                                 supportsApplicationDarkMode: true, supportsMapDarkStyle: true,
                                 supportsTrafficOverlay: true, supports3DCamera: true)
-        #endif
     }
 }
 

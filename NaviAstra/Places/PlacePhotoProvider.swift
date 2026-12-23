@@ -1,13 +1,8 @@
 import Foundation
 import MapKit
 
-#if os(macOS)
-import AppKit
-typealias PlacePhotoPlatformImage = NSImage
-#else
 import UIKit
 typealias PlacePhotoPlatformImage = UIImage
-#endif
 
 enum PlacePhotoSource: String, Sendable {
     case openStreetMap

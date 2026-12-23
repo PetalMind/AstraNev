@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapLibre
 import UIKit
 
@@ -86,4 +85,3 @@ final class ParkedCarAnnotationView: MLNAnnotationView {
         surface.shadowPath = path
     }
 }
-#endif

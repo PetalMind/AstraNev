@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapLibre
 import MetalKit
 import OSLog
@@ -244,4 +243,3 @@ final class MapEnvironmentModelLayer: MLNCustomStyleLayer {
         constant float4x4 &matrix [[buffer(1)]]) { return environmentClip(matrix * vertices[v]); }
     """
 }
-#endif

@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import Network
 import Observation
@@ -229,4 +228,3 @@ final class OfflineRoutingStore {
     }
 
 }
-#endif

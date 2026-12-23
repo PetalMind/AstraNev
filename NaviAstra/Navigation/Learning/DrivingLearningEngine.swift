@@ -28,9 +28,6 @@ final class DrivingLearningEngine {
     var recordingGeneration: Int { revision }
     private(set) var evidence: [PreferenceEvidence] = []
     private(set) var databaseBytes: Int64?
-    @ObservationIgnored private var lastAssessments: [UUID: DrivingRouteAssessment] = [:]
-    var segmentCount: Int { snapshot.trips.reduce(0) { $0 + $1.segments.count } }
-    var offeredVariantCount: Int { snapshot.trips.reduce(0) { $0 + $1.offeredVariants.count } }
 
     @ObservationIgnored private var initialProfileWorker: Task<DerivedProfile?, Never>?
 
@@ -761,7 +758,6 @@ final class DrivingLearningEngine {
     func ranked(_ routes: [NavigationRoute], preference: RoutePreference,
                 from starts: [UUID: Double] = [:], traffic: [UUID: TrafficSnapshot] = [:],
                 date: Date = Date()) -> [NavigationRoute] {
-        if RoadRoutingContext.publishesAssessments { lastAssessments = [:] }
         let safe = routes.filter { route in
             guard let snapshot = traffic[route.id] else { return true }
             let start = starts[route.id] ?? 0
@@ -794,25 +790,13 @@ final class DrivingLearningEngine {
             }
             return value
         }
-        if RoadRoutingContext.publishesAssessments {
-            lastAssessments = Dictionary(uniqueKeysWithValues: zip(base.map(\.id), assessments))
-        }
         let weight = DrivingLearningMath.weight(tripCount: learnedTripCount, confirmed: assessments.contains { $0.confirmed })
-        if RoadRoutingContext.publishesAssessments {
-            for route in base { lastAssessments[route.id]?.appliedWeight = weight }
-        }
         guard weight > 0 else { return base }
         // A bounded number of seconds gives the same personal influence when an
         // unrelated candidate is added. The shared detour limits still apply.
         let maximumInfluence = min(300, fastest * 0.30) * (weight / 0.25)
         let costs = base.indices.map { index -> Double in
-            guard values[index].isFinite else {
-                if RoadRoutingContext.publishesAssessments {
-                    lastAssessments[base[index].id]?.score = min(0.5, assessments[index].score)
-                    lastAssessments[base[index].id]?.contributions.removeAll { !$0.penalty }
-                }
-                return .infinity
-            }
+            guard values[index].isFinite else { return .infinity }
             return values[index] + (0.5 - assessments[index].score) * 2 * maximumInfluence
         }
         return base.indices.sorted { costs[$0] == costs[$1] ? $0 < $1 : costs[$0] < costs[$1] }.map { base[$0] }
@@ -893,13 +877,6 @@ final class DrivingLearningEngine {
             result.score = max(0, min(1, result.score + reward * 0.35 - penalty * 0.35))
         }
         return result
-    }
-
-    func diagnosticAssessments(_ routes: [NavigationRoute], preference: RoutePreference,
-                               starts: [UUID: Double] = [:], traffic: [UUID: TrafficSnapshot] = [:]) -> [UUID: DrivingRouteAssessment]? {
-        guard settings.enabled else { return nil }
-        _ = ranked(routes, preference: preference, from: starts, traffic: traffic)
-        return lastAssessments
     }
 
     /// Produce routing hints, never replay a historical polyline as a navigable

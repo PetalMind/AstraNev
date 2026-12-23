@@ -54,20 +54,10 @@ extension ContentView {
                         (navigationStore.state.status != .arrived || arrivalCarPromptDismissed) {
                         Button(action: saveCurrentParkedCar) {
                             Label("Tu zaparkowałem", systemImage: "car.side.fill")
-#if os(iOS)
                                 .font(.headline)
                                 .foregroundStyle(Color.accentColor)
                                 .frame(maxWidth: .infinity, minHeight: 52)
                                 .astraPlate(in: Capsule(), tint: .accentColor)
-#else
-                                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 16)
-                                .frame(minHeight: 46)
-                                .background(Color.accentColor, in: Capsule())
-                                .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
-                                .shadow(color: .black.opacity(0.2), radius: 12, y: 5)
-#endif
                         }
                         .buttonStyle(.plain)
                         .disabled(currentParkedCarLocation == nil)

@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import MapLibre
 import QuartzCore
@@ -328,4 +327,3 @@ final class TransitStopLayerRenderer {
         return max(100, radius)
     }
 }
-#endif

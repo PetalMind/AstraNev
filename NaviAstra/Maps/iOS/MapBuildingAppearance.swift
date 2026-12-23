@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import MapLibre
 import simd
@@ -214,4 +213,3 @@ enum BuildingRoofMaterial: Int {
         }
     }
 }
-#endif

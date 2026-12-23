@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapLibre
 import SwiftUI
 import UIKit
@@ -103,4 +102,3 @@ final class RoadSignAnnotationView: MLNAnnotationView {
                        options: [.beginFromCurrentState]) { self.pole.transform = transform }
     }
 }
-#endif

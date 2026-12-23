@@ -1,11 +1,7 @@
 import Foundation
 import Observation
 import ImageIO
-#if os(macOS)
-import AppKit
-#else
 import UIKit
-#endif
 
 /// Only the brand attached to a resolved OSM shop is used. Names never guess a brand.
 @MainActor
@@ -75,11 +71,7 @@ final class ShopPOILogoStore {
                 kCGImageSourceThumbnailMaxPixelSize: 128,
                 kCGImageSourceCreateThumbnailWithTransform: true
               ] as CFDictionary) else { return nil }
-        #if os(macOS)
-        let image = NSImage(cgImage: thumbnail, size: NSSize(width: thumbnail.width, height: thumbnail.height))
-        #else
         let image = UIImage(cgImage: thumbnail)
-        #endif
         if downloadedImages.count >= 64 { downloadedImages.removeAll(keepingCapacity: true) }
         downloadedImages[photo.imageURL] = image
         let credit = Credit(name: details.brand ?? details.name, sourcePageURL: photo.sourcePageURL,

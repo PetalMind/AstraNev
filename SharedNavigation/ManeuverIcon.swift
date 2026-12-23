@@ -15,7 +15,6 @@ struct ManeuverIcon: View {
                 RoundaboutIcon(angle: angle, clockwise: clockwise,
                                exitCount: roundabout.exitCount, size: size)
             } else {
-#if os(iOS)
                 if let type, IOSRoadManeuverShape.supportedTypes.contains(type) {
                     ZStack {
                         if [20, 21, 22, 23, 24].contains(type) {
@@ -29,9 +28,6 @@ struct ManeuverIcon: View {
                 } else {
                     standardIcon
                 }
-#else
-                standardIcon
-#endif
             }
         }
         .frame(width: size, height: size)
@@ -84,7 +80,6 @@ struct ManeuverIcon: View {
     }
 }
 
-#if os(iOS)
 /// Consistent road symbols for the app and Live Activity. The faint continuing
 /// road distinguishes an exit or fork from a turn at an intersection.
 private struct IOSRoadManeuverShape: Shape {
@@ -158,4 +153,3 @@ private struct IOSRoadManeuverShape: Shape {
         return path
     }
 }
-#endif

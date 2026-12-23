@@ -213,11 +213,9 @@ nonisolated struct ValhallaPlanningTime: Sendable {
 
     @MainActor static func resolved(mode: JourneyTimeMode, date: Date, coordinate: Coordinate) async throws -> Self {
         guard mode != .now else { return Self(type: 0) }
-        #if os(iOS)
         if OfflineRoutingStore.shared.preferOffline || OfflineRoutingStore.shared.networkUnavailable {
             throw ValhallaFeatureError.message("Planowanie na wskazaną godzinę wymaga ustalenia strefy czasowej przez internet. Dla trasy offline wybierz wyjazd teraz.")
         }
-        #endif
         guard let request = MKReverseGeocodingRequest(location:
             CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)) else {
             throw ValhallaFeatureError.message("Nie udało się ustalić strefy czasowej podróży.")

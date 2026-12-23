@@ -29,29 +29,9 @@ struct DrivingPersonalizationView: View {
                     .disabled(!engine.settings.enabled)
                 Text("Historia i preferencje pozostają na urządzeniu. Ta opcja pozwala dodatkowo wysyłać zapis przejechanej drogi do usługi wyznaczania tras. Uczenie działa również bez niej.")
                     .font(.footnote).foregroundStyle(Color.naviTextSecondary)
-                #if os(macOS)
-                Text("Na Macu dopasowanie śladów wymaga zezwolenia na użycie serwera.")
-                    .font(.footnote).foregroundStyle(.secondary)
-                #endif
                 Text("Dane uczenia przechowujemy przez rok, dla maksymalnie 300 przejazdów. Możesz je usunąć poniżej.")
                     .font(.footnote).foregroundStyle(Color.naviTextSecondary)
             }
-            #if !os(iOS)
-            Section("Diagnostyka uczenia") {
-                LabeledContent("Dopasowane przejazdy", value: "\(engine.learnedTripCount)")
-                LabeledContent("Oczekują na dopasowanie", value: "\(engine.pendingCount)")
-                if engine.isProcessing { ProgressView("Dopasowywanie przejazdu…") }
-                if let message = engine.message {
-                    Text(message).font(.footnote).foregroundStyle(.secondary)
-                }
-                if engine.pendingCount > 0, let endpoint {
-                    Button("Ponów dopasowanie") { engine.processPending(endpoint: endpoint) }
-                        .disabled(engine.isProcessing || !engine.settings.enabled)
-                }
-                Text("Przechowujemy do 300 dopasowanych przejazdów z ostatniego roku. Kolejka do dopasowania mieści 10 skompresowanych śladów. Wyłączenie uczenia usuwa tę kolejkę. Preferencje możesz usunąć poniżej.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-            #endif
             AstraFormSection("Nauczone preferencje", symbol: "brain") {
                 if engine.patterns.isEmpty {
                     Text("Preferencje pojawią się po kolejnych przejazdach.")
@@ -80,9 +60,7 @@ struct DrivingPersonalizationView: View {
         .astraScreen()
         .navigationTitle("Personalizacja tras")
         .environment(\.locale, PolishRegionalFormat.locale)
-        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        #endif
         .onAppear { if let endpoint { engine.processPending(endpoint: endpoint) } }
         .confirmationDialog("Usunąć preferencje i dane uczenia?", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("Usuń dane uczenia", role: .destructive) { engine.clear() }
@@ -97,25 +75,9 @@ struct DrivingPersonalizationView: View {
                     Text(shortcut.deviation.preferred.flatMap(\.names).uniqued().joined(separator: ", ").nonEmpty ?? "Własny wariant drogi")
                     Text(shortcut.kind.title).font(.caption.weight(.medium))
                     Text("Przejazdy: \(shortcut.uses)").font(.subheadline).foregroundStyle(Color.naviTextSecondary)
-                    #if !os(iOS)
-                    Group {
-                        if let offered = shortcut.offeredCount {
-                            Text("Zaproponowano \(offered) razy · wybrano \(shortcut.chosenCount) · pominięto \(shortcut.avoidedCount)")
-                        } else {
-                            Text("Liczba wcześniejszych propozycji: brak danych")
-                        }
-                    }
-                    .font(.caption).foregroundStyle(.secondary)
-                    Text("Pewność: \(shortcut.confidence.formatted(.percent.precision(.fractionLength(0)).locale(PolishRegionalFormat.locale)))")
-                        .font(.caption).foregroundStyle(.secondary)
-                    #endif
                     if let duration = shortcut.averageObservedDuration {
                         Text("Średni zarejestrowany czas wariantu: " + TripHistoryFormat.duration(duration)).font(.footnote)
                     }
-                    #if !os(iOS)
-                    Text("Oszczędność czasu: brak porównywalnego pomiaru alternatywy")
-                        .font(.caption).foregroundStyle(.secondary)
-                    #endif
                     removeButton("Usuń preferencję wariantu") { engine.removeShortcut(shortcut.id) }
                 }
             }
@@ -129,13 +91,6 @@ struct DrivingPersonalizationView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(road.names.joined(separator: ", ").nonEmpty ?? "Odcinek drogi bez nazwy")
                     Text("Przejazdy: \(road.uses) · własne wybory: \(road.selfSelected) · ominięcia: \(road.avoided)").font(.footnote).foregroundStyle(Color.naviTextSecondary)
-                    #if !os(iOS)
-                    if road.offeredCountKnown {
-                        Text("Zaproponowano \(road.offeredCount) razy · wybrano z propozycji \(road.chosenCount)").font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        Text("Dawne propozycje odcinka: brak danych").font(.caption).foregroundStyle(.secondary)
-                    }
-                    #endif
                     removeButton("Usuń preferencję drogi") { engine.removeRoad(road.id) }
                 }
             }
@@ -181,10 +136,6 @@ struct DrivingPersonalizationView: View {
                 Text("Do: \(pattern.representative.destinationName)").font(.headline)
                 AstraValueRow("Liczba przejazdów", "\(pattern.usageCount)")
                 AstraValueRow("Średni zarejestrowany czas", TripHistoryFormat.duration(pattern.averageDuration))
-                #if !os(iOS)
-                LabeledContent("Pewność dowodów", value: pattern.confidence.formatted(.percent.precision(.fractionLength(0)).locale(PolishRegionalFormat.locale)))
-                LabeledContent("Siła preferencji", value: pattern.strength.formatted(.percent.precision(.fractionLength(0)).locale(PolishRegionalFormat.locale)))
-                #endif
                 AstraValueRow("Potwierdzona przez Ciebie", pattern.confirmed ? "Tak" : "Nie")
                 Text("Średni czas opisuje wcześniejsze przejazdy. Nie zastępuje przewidywanego czasu nowej trasy.")
                     .font(.footnote).foregroundStyle(Color.naviTextSecondary)
@@ -220,9 +171,7 @@ struct DrivingPersonalizationView: View {
         .formStyle(.grouped)
         .astraScreen()
         .environment(\.locale, PolishRegionalFormat.locale)
-        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        #endif
     }
 }
 

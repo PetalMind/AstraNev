@@ -1,13 +1,7 @@
 import SwiftUI
 import QuartzCore
-#if os(iOS)
 import UIKit
 typealias NavigationMarkerPlatformView = UIView
-#else
-import AppKit
-import MapKit
-typealias NavigationMarkerPlatformView = NSView
-#endif
 
 /// Native layers keep 60 FPS location updates outside the SwiftUI observation tree.
 @MainActor
@@ -23,12 +17,8 @@ final class NavigationMarkerNativeView: NavigationMarkerPlatformView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        #if os(iOS)
         isUserInteractionEnabled = false
         backgroundColor = .clear
-        #else
-        wantsLayer = true
-        #endif
         guard let root = markerLayer else { return }
         for layer in [cone, ring, body, direction, signal] { root.addSublayer(layer) }
         cone.mask = coneMask
@@ -40,16 +30,9 @@ final class NavigationMarkerNativeView: NavigationMarkerPlatformView {
     }
 
     required init?(coder: NSCoder) { fatalError("Use init(frame:)") }
-    #if os(macOS)
-    override var isFlipped: Bool { true }
-    #endif
 
     private var markerLayer: CALayer? {
-        #if os(iOS)
         layer
-        #else
-        layer
-        #endif
     }
 
     func update(_ value: NavigationMarkerPresentation) {
@@ -189,7 +172,6 @@ final class NavigationMarkerNativeView: NavigationMarkerPlatformView {
 }
 
 /// The settings preview uses the very same native renderer as the map.
-#if os(iOS)
 struct NavigationMarkerPreview: UIViewRepresentable {
     var presentation: NavigationMarkerPresentation
     func makeUIView(context: Context) -> NavigationMarkerNativeView {
@@ -197,29 +179,3 @@ struct NavigationMarkerPreview: UIViewRepresentable {
     }
     func updateUIView(_ view: NavigationMarkerNativeView, context: Context) { view.update(presentation) }
 }
-#else
-@MainActor
-final class NavigationMarkerMapKitView: MKAnnotationView {
-    private let marker = NavigationMarkerNativeView(frame: CGRect(x: 0, y: 0, width: 64, height: 64))
-    override init(annotation: (any MKAnnotation)?, reuseIdentifier: String?) {
-        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
-        addSubview(marker)
-        frame.size = marker.frame.size
-    }
-    required init?(coder: NSCoder) { fatalError("Use init(annotation:reuseIdentifier:)") }
-    func update(_ presentation: NavigationMarkerPresentation) {
-        marker.update(presentation)
-        if frame.size != marker.frame.size { frame.size = marker.frame.size }
-        centerOffset = .zero
-        setAccessibilityLabel(presentation.accessibilityLabel)
-    }
-}
-
-struct NavigationMarkerPreview: NSViewRepresentable {
-    var presentation: NavigationMarkerPresentation
-    func makeNSView(context: Context) -> NavigationMarkerNativeView {
-        NavigationMarkerNativeView(frame: CGRect(x: 0, y: 0, width: 64, height: 64))
-    }
-    func updateNSView(_ view: NavigationMarkerNativeView, context: Context) { view.update(presentation) }
-}
-#endif

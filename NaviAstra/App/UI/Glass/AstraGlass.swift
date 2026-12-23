@@ -228,9 +228,7 @@ extension View {
     /// Treść arkusza o częściowej wysokości: tłem jest systemowe szkło arkusza.
     func astraSheet() -> some View {
         scrollContentBackground(.hidden)
-#if os(iOS)
             .containerBackground(.clear, for: .navigation)
-#endif
             .scrollEdgeEffectStyle(.soft, for: .all)
     }
 

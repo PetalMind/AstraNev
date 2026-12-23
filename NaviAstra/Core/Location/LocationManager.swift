@@ -103,13 +103,10 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
         appliedPolicy = .stopped
         manager.stopUpdatingLocation()
         applyBackgroundLocationSettings(manager.authorizationStatus)
-#if os(iOS)
         manager.stopUpdatingHeading()
-#endif
     }
 
     func setHeadingUpdatesEnabled(_ enabled: Bool) {
-#if os(iOS)
         guard enabled, CLLocationManager.headingAvailable() else {
             manager.stopUpdatingHeading()
             headingUpdatesEnabled = false
@@ -118,18 +115,11 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
         guard !headingUpdatesEnabled else { return }
         headingUpdatesEnabled = true
         manager.startUpdatingHeading()
-#else
-        headingUpdatesEnabled = false
-#endif
     }
 
     private var canUseLocationServices: Bool {
-#if os(macOS)
-        manager.authorizationStatus == .authorizedAlways
-#else
         manager.authorizationStatus == .authorizedWhenInUse ||
             manager.authorizationStatus == .authorizedAlways
-#endif
     }
 
     private func configure(_ policy: LocationPolicy) {
@@ -151,36 +141,27 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
     }
 
     var backgroundLocationModeEnabled: Bool {
-#if os(iOS)
         let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String] ?? []
         return modes.contains("location")
-#else
-        return false
-#endif
     }
 
     func requestTransitBackgroundAuthorization() -> Bool {
-#if os(iOS)
         guard backgroundLocationModeEnabled else { return false }
         if manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse {
             applyBackgroundLocationSettings(manager.authorizationStatus)
             return true
         }
         prepareAuthorization()
-#endif
         return false
     }
 
     func stopBackgroundNavigationUpdates() {
-#if os(iOS)
         manager.allowsBackgroundLocationUpdates = false
         manager.showsBackgroundLocationIndicator = false
         manager.pausesLocationUpdatesAutomatically = true
-#endif
     }
 
     private func applyBackgroundLocationSettings(_ authorization: CLAuthorizationStatus) {
-#if os(iOS)
         let enabled = NavigationBackgroundLocationPolicy.allowsDelivery(
             demandIsContinuous: appliedPolicy?.demand == .continuous,
             navigationAllowsBackground: appliedPolicy?.allowsBackgroundUpdates == true,
@@ -191,7 +172,6 @@ final class LocationManager: NSObject, CLLocationManagerDelegate {
         manager.allowsBackgroundLocationUpdates = true
         manager.showsBackgroundLocationIndicator = true
         manager.pausesLocationUpdatesAutomatically = false
-#endif
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {

@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import MapLibre
 import Observation
@@ -234,4 +233,3 @@ final class OfflineMapStore {
     }
 
 }
-#endif

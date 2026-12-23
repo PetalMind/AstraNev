@@ -155,7 +155,6 @@ nonisolated struct PreferenceContribution: Codable, Sendable {
 nonisolated struct DrivingRouteAssessment: Codable, Sendable {
     var score = 0.5
     var confirmed = false
-    var appliedWeight = 0.0
     var contributions: [PreferenceContribution] = []
 }
 

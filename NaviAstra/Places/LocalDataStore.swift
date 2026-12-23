@@ -280,13 +280,6 @@ struct ParkedCar: Identifiable, Codable, Equatable, Sendable {
     var parkingExpiresAt: Date?
     var gpsAccuracy: Double?
 
-    var mapTimestamp: String {
-        if Calendar.current.isDateInToday(parkedAt) {
-            return parkedAt.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(Locale(identifier: "pl_PL")))
-        }
-        return parkedAt.formatted(.dateTime.day().month(.abbreviated).locale(Locale(identifier: "pl_PL")))
-    }
-
     var destination: Destination {
         Destination(id: id, name: "Zaparkowany samochód", coordinate: coordinate, address: address)
     }

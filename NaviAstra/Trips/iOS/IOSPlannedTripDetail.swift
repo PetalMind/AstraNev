@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 
 struct IOSPlannedTripDetail: View {
@@ -136,4 +135,3 @@ struct IOSPlannedTripDetail: View {
         }
     }
 }
-#endif

@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import MapLibre
 import Testing
@@ -240,4 +239,3 @@ struct DetailedRoadLifecycleCriticalTests {
         #expect(removed == nil)
     }
 }
-#endif

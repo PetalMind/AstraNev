@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import MapLibre
 import UIKit
@@ -306,4 +305,3 @@ final class MapCrosswalkRenderer {
         return best.rotation
     }
 }
-#endif

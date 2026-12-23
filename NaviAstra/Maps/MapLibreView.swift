@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import MapLibre
 import OSLog
@@ -2308,4 +2307,3 @@ struct MapLibreView: UIViewRepresentable {
 
     }
 }
-#endif

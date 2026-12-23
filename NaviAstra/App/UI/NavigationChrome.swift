@@ -1,26 +1,5 @@
 import SwiftUI
-#if os(iOS)
 import UIKit
-#endif
-
-/// Kontrolka lub karta ze szkła nad mapą.
-struct NavigationGlassSurface: ViewModifier {
-    var radius: CGFloat = AstraGlass.Radius.card
-    var interactive = false
-
-    func body(content: Content) -> some View {
-        content.astraGlass(RoundedRectangle(cornerRadius: radius, style: .continuous), interactive: interactive)
-    }
-}
-
-/// Gęstsze szkło dla informacji krytycznych podczas jazdy.
-struct NavigationStableSurface: ViewModifier {
-    var radius: CGFloat = AstraGlass.Radius.tile
-
-    func body(content: Content) -> some View {
-        content.astraPanel(radius: radius, density: 0.72)
-    }
-}
 
 nonisolated enum NavigationBottomSheetDetent: Int, CaseIterable, Sendable {
     case peek
@@ -480,9 +459,7 @@ struct NavigationBottomSheet<Content: View, Footer: View, PinnedHeader: View>: V
     }
 
     private func selectionHaptic() {
-#if os(iOS)
         UISelectionFeedbackGenerator().selectionChanged()
-#endif
     }
 }
 

@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 
 /// Presentation only: ETA and route selection continue to use RoadRouteETA.
@@ -237,4 +236,3 @@ extension ContentView {
         .fixedSize(horizontal: false, vertical: true)
     }
 }
-#endif

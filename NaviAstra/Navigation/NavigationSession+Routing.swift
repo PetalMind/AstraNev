@@ -30,7 +30,6 @@ extension NavigationSession {
     }
 
     private func performReroute(from origin: Coordinate) async {
-        let calculationStarted = ProcessInfo.processInfo.systemUptime
         guard let destination = state.destination else { return }
         let generation = rerouteController.beginManualReroute()
         state.status = .rerouting
@@ -53,13 +52,6 @@ extension NavigationSession {
             }
             arrivalDetector.reset()
             state.route = firstRoute; state.routeOptions = routes
-            if state.transportMode == .car {
-                RoutingDiagnostics.shared.publish(.make(routes: routes, preference: state.routingPreferences.advanced.effectiveRoutePreference,
-                    selected: firstRoute.id, source: "reroute-complete", calculationSeconds: ProcessInfo.processInfo.systemUptime - calculationStarted,
-                    personalOrder: DrivingLearningEngine.shared.settings.enabled ? routes.map(\.id) : nil,
-                    personalEvidence: DrivingLearningEngine.shared.diagnosticAssessments(routes,
-                        preference: state.routingPreferences.advanced.effectiveRoutePreference)))
-            }
             state.pendingWaypointIDs = []
             if usesRoadVoiceGuidance { loadRoadData(for: firstRoute) }
             tripSession?.rerouteCount += 1
@@ -114,9 +106,7 @@ extension NavigationSession {
             priorityWaypointIDs: state.pendingWaypointIDs)
     }
     func calculateRoutes(from: Coordinate, to: Coordinate, through: [Coordinate]? = nil,
-                                 commitEVStops: Bool = true,
-                                 publishDiagnostics: Bool = true) async throws -> [NavigationRoute] {
-        let started = ProcessInfo.processInfo.systemUptime
+                                 commitEVStops: Bool = true) async throws -> [NavigationRoute] {
         let preferences = state.routingPreferences, mode = state.transportMode
         let generation = requestGeneration, rerouteGeneration = rerouteController.generation
         let waypoints = state.waypoints, evStops = state.evChargingStops
@@ -149,27 +139,16 @@ extension NavigationSession {
             throw RoadExclusionConflict(routes: calculated)
         }
         if commitEVStops, mode == .car, preferences.evPlanningEnabled { commitEVChargingStops(for: first) }
-        if publishDiagnostics, mode == .car, RoadRoutingContext.allowsPersonalization,
-           generation == requestGeneration, preferences == state.routingPreferences {
-            RoutingDiagnostics.shared.publish(.make(routes: routes, preference: preferences.advanced.effectiveRoutePreference,
-                selected: routes.first?.id, source: preferences.evPlanningEnabled ? "ev-plan" : "road-plan",
-                calculationSeconds: ProcessInfo.processInfo.systemUptime - started,
-                personalOrder: DrivingLearningEngine.shared.settings.enabled ? routes.map(\.id) : nil,
-                    personalEvidence: DrivingLearningEngine.shared.diagnosticAssessments(routes,
-                        preference: state.routingPreferences.advanced.effectiveRoutePreference)))
-        }
         return routes
     }
 
     private func calculateRoutesForCurrentPlan(from: Coordinate, to: Coordinate,
                                                through: [Coordinate]?) async throws -> [NavigationRoute] {
         try RoadRoutingContext.checkCancellation()
-        #if os(iOS)
         if state.transportMode == .car, state.routingPreferences.evPlanningEnabled,
            OfflineRoutingStore.shared.preferOffline || OfflineRoutingStore.shared.networkUnavailable {
             throw ValhallaFeatureError.message("Automatyczny dobór ładowarek wymaga internetu. Dla trasy offline wyłącz planowanie ładowania i dodaj potrzebne postoje ręcznie.")
         }
-        #endif
         if state.transportMode == .transit {
             return try await transitProvider.calculateRoutes(from: from, to: to,
                                                             departingAt: Date(), preferences: state.routingPreferences.transit)
@@ -523,7 +502,7 @@ extension NavigationSession {
                         let stops = self.unvisitedStops(from: location)
                         let destination = self.destinationRouteCoordinate(for: currentDestination)
                         let routes = try await self.calculateRoutes(from: location, to: destination,
-                            through: stops.map(\.coordinate), commitEVStops: false, publishDiagnostics: false)
+                            through: stops.map(\.coordinate), commitEVStops: false)
                         try RoadRoutingContext.checkCancellation()
                         guard self.rerouteController.isCurrent(generation),
                               self.state.status == .rerouting,
@@ -538,12 +517,6 @@ extension NavigationSession {
                         } else {
                             self.clearEVChargingStops()
                         }
-                        RoutingDiagnostics.shared.publish(.make(routes: ranked,
-                            preference: self.state.routingPreferences.advanced.effectiveRoutePreference,
-                            selected: alternative.id, source: "validated-closure-detour", calculationSeconds: nil,
-                            personalOrder: DrivingLearningEngine.shared.settings.enabled ? ranked.map(\.id) : nil,
-                    personalEvidence: DrivingLearningEngine.shared.diagnosticAssessments(ranked,
-                        preference: self.state.routingPreferences.advanced.effectiveRoutePreference)))
                         self.learningAllowsDeviations = false
                         self.state.route = alternative
                         self.state.routeOptions = ranked

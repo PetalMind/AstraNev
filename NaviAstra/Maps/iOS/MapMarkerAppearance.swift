@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapLibre
 import UIKit
 
@@ -206,4 +205,3 @@ final class MapMarkerAnnotationView: MLNAnnotationView {
         }
     }
 }
-#endif

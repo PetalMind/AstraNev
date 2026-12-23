@@ -123,10 +123,8 @@ struct DrivingProfileStore {
         try execute(db, "CREATE TABLE IF NOT EXISTS trip_history(id TEXT PRIMARY KEY, started_at REAL NOT NULL, payload BLOB NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS learning_state(id INTEGER PRIMARY KEY, started_at REAL NOT NULL, payload BLOB NOT NULL)")
         try execute(db, "CREATE TABLE IF NOT EXISTS preference_evidence(id TEXT PRIMARY KEY, timestamp REAL NOT NULL, payload BLOB NOT NULL)")
-        #if os(iOS)
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
                                              ofItemAtPath: url.path)
-        #endif
         return try work(db)
     }
 

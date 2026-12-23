@@ -1,4 +1,3 @@
-#if os(iOS)
 import ActivityKit
 import Foundation
 
@@ -21,4 +20,3 @@ nonisolated struct NavigationActivityAttributes: ActivityAttributes, Sendable {
     }
     var destinationName: String
 }
-#endif

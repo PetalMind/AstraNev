@@ -81,7 +81,6 @@ extension NavigationSession {
             isForeground: appIsForeground, problemDetected: routeTrafficIncidents.contains {
                 ($0.distanceAlongRoute ?? 0) >= startDistance && ($0.isRoadClosure || ($0.delaySeconds ?? 0) >= 120)
             })
-        state.trafficSamplingBudget = samplingBudget.maximumRequests
         let knownIncidents = routeTrafficIncidents
         let measuredSegments = routeTrafficFlowUpdatedAt.map { Date().timeIntervalSince($0) <= 240 } == true
             ? routeTrafficFlowSegments : []
@@ -297,7 +296,6 @@ extension NavigationSession {
                     self.state.routingPreferences == requestedPreferences &&
                     self.learningExplicitlySelectedRouteID == requestedSelection
             }
-            let comparisonStarted = ProcessInfo.processInfo.systemUptime
             do {
                 try await RoadRoutingContext.$cancellationToken.withValue(token) {
                     var candidates = existing
@@ -398,15 +396,6 @@ extension NavigationSession {
                               currentETA - selectedETA >= max(120, currentETA * 0.15) else { return }
                     }
                     guard isCurrent() else { return }
-                    RoutingDiagnostics.shared.publish(.make(routes: ranked,
-                        preference: requestedPreferences.advanced.effectiveRoutePreference,
-                        selected: selected.id, source: isPreview ? "traffic-preview" : "traffic-switch",
-                        calculationSeconds: ProcessInfo.processInfo.systemUptime - comparisonStarted,
-                        samplingBudget: self.state.trafficSamplingBudget,
-                        gpsMatchQuality: self.state.routeMatch?.match.confidence, starts: starts, traffic: snapshots,
-                        personalOrder: DrivingLearningEngine.shared.settings.enabled ? ranked.map(\.id) : nil,
-                        personalEvidence: DrivingLearningEngine.shared.diagnosticAssessments(ranked,
-                            preference: requestedPreferences.advanced.effectiveRoutePreference, starts: starts, traffic: snapshots)))
                     if !isPreview, self.state.voiceEnabled {
                         self.voice.announceFasterRoute(savedSeconds: currentETA - selectedETA, routeID: selected.id)
                     }
@@ -467,10 +456,8 @@ extension NavigationSession {
     /// Requests a single temporary congestion-avoidance plan, with a bounded optional budget.
     func congestionDetour(from origin: Coordinate, to target: Coordinate, through stops: [Coordinate],
                           avoiding congestion: CongestionDetourCandidate) async throws -> NavigationRoute? {
-        #if os(iOS)
         // The native offline engine cannot interrupt an in-progress graph search.
         guard !OfflineRoutingStore.shared.preferOffline, !OfflineRoutingStore.shared.networkUnavailable else { return nil }
-        #endif
         let operation = Task { @MainActor in
             try await RoadRoutingContext.$congestionAvoidancePolygons.withValue(
                 RoadRoutingContext.congestionAvoidancePolygons + congestion.area.polygons) {

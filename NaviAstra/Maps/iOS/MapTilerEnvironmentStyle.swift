@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import MapLibre
 import UIKit
@@ -517,4 +516,3 @@ enum MapTilerEnvironmentStyle {
     private static func color(_ value: UInt32) -> NSExpression { MapSurfaceAppearance.color(value) }
     static func imageName(_ kind: String, dark: Bool) -> String { prefix + kind + (dark ? "-night" : "-day") }
 }
-#endif

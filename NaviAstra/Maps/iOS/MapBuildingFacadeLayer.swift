@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import MapLibre
 import MetalKit
@@ -488,4 +487,3 @@ final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
     }
     """
 }
-#endif

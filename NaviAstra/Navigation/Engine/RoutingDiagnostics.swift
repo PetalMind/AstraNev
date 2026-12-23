@@ -1,5 +1,4 @@
 import Foundation
-import Observation
 
 nonisolated struct RoutingDecisionCandidate: Codable, Identifiable, Sendable {
     let id: UUID
@@ -105,71 +104,5 @@ nonisolated struct RoutingDecisionRecord: Codable, Identifiable, Sendable {
             selectedRouteID: selected, recommendedRouteID: recommended, calculationSeconds: calculationSeconds,
             samplingCount: samplingCount, samplingBudget: samplingBudget, gpsMatchQuality: gpsMatchQuality,
             candidates: candidates, failure: failure)
-    }
-}
-
-@MainActor @Observable
-final class RoutingDiagnostics {
-    static let shared = RoutingDiagnostics()
-    var recordingEnabled = UserDefaults.standard.bool(forKey: "routingDiagnosticsEnabled") {
-        didSet { UserDefaults.standard.set(recordingEnabled, forKey: "routingDiagnosticsEnabled") }
-    }
-    private(set) var latest: RoutingDecisionRecord?
-    private(set) var archiveError: String?
-    func publish(_ record: RoutingDecisionRecord) {
-        latest = record
-        guard recordingEnabled else { return }
-        Task {
-            do { try await RoutingDiagnosticsArchive.shared.save(record); archiveError = nil }
-            catch { archiveError = error.localizedDescription }
-        }
-    }
-}
-
-actor RoutingDiagnosticsArchive {
-    static let shared = RoutingDiagnosticsArchive()
-    static var directory: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("RoutingDiagnostics", isDirectory: true)
-    }
-    func save(_ record: RoutingDecisionRecord) throws {
-        let directory = Self.directory
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        var values = URLResourceValues(); values.isExcludedFromBackup = true
-        var root = directory; try root.setResourceValues(values)
-        let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.nonConformingFloatEncodingStrategy = .convertToString(positiveInfinity: "Infinity", negativeInfinity: "-Infinity", nan: "NaN")
-        let data = try encoder.encode(record)
-        // Bound local retention, including exceptionally detailed long-distance routes.
-        guard data.count <= 10_000_000 else { throw ValhallaFeatureError.message("Diagnostyka przekracza limit 10 MB.") }
-        try data.write(to: directory.appendingPathComponent(record.id.uuidString + ".json"), options: .atomic)
-        let files = try FileManager.default.contentsOfDirectory(at: directory,
-            includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey])
-            .filter { $0.pathExtension == "json" }
-            .sorted { ((try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) >
-                      ((try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) }
-        var bytes = 0
-        for (index, file) in files.enumerated() {
-            bytes += (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            if index >= 20 || bytes > 20_000_000 { try FileManager.default.removeItem(at: file) }
-        }
-    }
-    func records() throws -> [RoutingDecisionRecord] {
-        guard FileManager.default.fileExists(atPath: Self.directory.path) else { return [] }
-        let files = try FileManager.default.contentsOfDirectory(at: Self.directory, includingPropertiesForKeys: nil)
-            .filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
-        let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
-        decoder.nonConformingFloatDecodingStrategy = .convertFromString(positiveInfinity: "Infinity", negativeInfinity: "-Infinity", nan: "NaN")
-        return try files.prefix(20).map { file in
-            let record = try decoder.decode(RoutingDecisionRecord.self, from: Data(contentsOf: file))
-            guard record.isReplayable else { throw ValhallaFeatureError.message("Nieprawidłowe dane zapisanej diagnostyki.") }
-            return record
-        }
-    }
-    func clear() throws {
-        if FileManager.default.fileExists(atPath: Self.directory.path) {
-            try FileManager.default.removeItem(at: Self.directory)
-        }
     }
 }

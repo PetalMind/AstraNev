@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 
 struct IOSTripCalendarSelection: View {
@@ -51,4 +50,3 @@ struct IOSTripCalendarSelection: View {
         .task { await model.load() }
     }
 }
-#endif

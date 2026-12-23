@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 
 nonisolated enum RoadDirectionality: String, Sendable {
@@ -309,4 +308,3 @@ nonisolated enum DetailedRoadNormalizer {
         return (offsets[0], offsets[1])
     }
 }
-#endif

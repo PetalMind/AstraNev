@@ -42,7 +42,6 @@ extension NavigationSession {
     }
 
     private func performPreview(_ destination: Destination) async {
-        let calculationStarted = ProcessInfo.processInfo.systemUptime
         let generation = requestGeneration
         let mode = state.transportMode
         let transitCancellationToken = mode == .transit
@@ -131,15 +130,6 @@ extension NavigationSession {
             state.route = firstRoute
             learningExplicitlySelectedRouteID = nil
             state.routeOptions = routes
-            if state.transportMode == .car, RoadRoutingContext.allowsPersonalization {
-                RoutingDiagnostics.shared.publish(.make(routes: routes,
-                    preference: state.routingPreferences.advanced.effectiveRoutePreference,
-                    selected: firstRoute.id, source: "preview-complete",
-                    calculationSeconds: ProcessInfo.processInfo.systemUptime - calculationStarted,
-                    personalOrder: DrivingLearningEngine.shared.settings.enabled ? routes.map(\.id) : nil,
-                    personalEvidence: DrivingLearningEngine.shared.diagnosticAssessments(routes,
-                        preference: state.routingPreferences.advanced.effectiveRoutePreference)))
-            }
             state.status = .routePreview
             refreshEnergyPolicy()
             state.cameraState = .routeOverview
@@ -147,13 +137,9 @@ extension NavigationSession {
             if state.transportMode == .transit { lastTransitPlanRefresh = Date() }
             updateProgress()
             updateCameraIntent()
-#if os(macOS)
-            revealRoute()
-#else
             // MapLibre replaces the full route shape when its reveal progress changes.
             // Draw it once on iOS instead of rebuilding an increasingly large shape every frame.
             state.routeRevealProgress = 1
-#endif
             invalidateTraffic()
             if !plannedTripCalculation {
                 if state.transportMode == .car { refreshTraffic(force: true) }
@@ -168,11 +154,6 @@ extension NavigationSession {
             // A cancelled plan with no successor stays recoverable, but it is not a server failure.
             state.errorMessage = error is CancellationError
                 ? "Przerwano wyznaczanie trasy. Spróbuj ponownie." : RoutingErrorMessage.text(for: error)
-            if state.transportMode == .car, !(error is CancellationError) {
-                RoutingDiagnostics.shared.publish(.make(routes: [], preference: state.routingPreferences.advanced.effectiveRoutePreference,
-                    selected: nil, source: "preview-error", calculationSeconds: ProcessInfo.processInfo.systemUptime - calculationStarted,
-                    failure: error.localizedDescription))
-            }
         }
     }
 
@@ -212,11 +193,7 @@ extension NavigationSession {
         lastTransitPlanRefresh = Date()
         updateProgress()
         updateCameraIntent()
-#if os(macOS)
-        revealRoute()
-#else
         state.routeRevealProgress = 1
-#endif
     }
 
 }

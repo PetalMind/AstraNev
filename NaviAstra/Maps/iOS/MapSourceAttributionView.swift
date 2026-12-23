@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 import UIKit
 
@@ -64,4 +63,3 @@ struct SatelliteMapCredits: View {
             .font(.footnote).foregroundStyle(Color.naviTextSecondary)
     }
 }
-#endif

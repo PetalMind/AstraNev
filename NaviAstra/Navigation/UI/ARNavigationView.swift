@@ -22,7 +22,6 @@ enum ARLaunchReadiness: Equatable {
     }
 }
 
-#if os(iOS)
 import ARKit
 import CoreLocation
 import RealityKit
@@ -752,12 +751,3 @@ enum ARLaunchReadinessChecker {
         return .ready
     }
 }
-#else
-struct ARNavigationView: View {
-    let route: NavigationRoute
-    let progress: RouteProgress?
-    let location: NavigationLocation?
-    let onClose: () -> Void
-    var body: some View { EmptyView() }
-}
-#endif

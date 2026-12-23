@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapLibre
 import Observation
 import SwiftUI
@@ -110,4 +109,3 @@ struct TripMapThumbnail: View {
         .onDisappear { model.cancel() }
     }
 }
-#endif

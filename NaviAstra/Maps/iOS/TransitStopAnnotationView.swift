@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapLibre
 import UIKit
 
@@ -102,4 +101,3 @@ final class TransitStopAnnotationView: MLNAnnotationView {
         picture.layer.add(pulse, forKey: Self.pulseKey)
     }
 }
-#endif

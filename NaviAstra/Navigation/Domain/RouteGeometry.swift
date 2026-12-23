@@ -129,24 +129,6 @@ enum RouteTrafficMapGeometry {
         return measured.filter { $0.routeID == route.id }
     }
 
-    static func visibleSegments(in state: NavigationState) -> [RouteTrafficSegment] {
-        guard let route = state.route else { return [] }
-        let navigating = state.status == .navigating || state.status == .rerouting
-        let completedDistance = navigating
-            ? RouteGeometrySplitter.length(of: route.coordinates) * state.routeGeometryProgress : 0
-        return measuredSegments(in: state).compactMap { segment in
-            guard segment.endDistance > completedDistance else { return nil }
-            let start = max(segment.startDistance, completedDistance)
-            let coordinates = RouteGeometrySplitter.split(segment.coordinates,
-                atDistance: start - segment.startDistance).remaining
-            guard coordinates.count > 1 else { return nil }
-            return RouteTrafficSegment(id: segment.id, routeID: segment.routeID,
-                startDistance: start, endDistance: segment.endDistance, coordinates: coordinates,
-                colorHex: segment.colorHex, isRoadClosure: segment.isRoadClosure,
-                currentSpeedKph: segment.currentSpeedKph, freeFlowSpeedKph: segment.freeFlowSpeedKph)
-        }
-    }
-
     struct ColoredLine {
         let coordinates: [Coordinate]
         let colorHex: UInt32

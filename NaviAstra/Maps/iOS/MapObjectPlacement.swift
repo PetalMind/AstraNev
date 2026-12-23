@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapLibre
 import simd
 
@@ -155,4 +154,3 @@ struct MapObjectPlacement {
         return pose
     }
 }
-#endif

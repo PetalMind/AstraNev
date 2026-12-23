@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 
 /// Układ narzędzi mapy podczas jazdy samochodem.
@@ -261,4 +260,3 @@ extension ContentView {
             : "Przełącza między mapą i przeglądem trasy")
     }
 }
-#endif

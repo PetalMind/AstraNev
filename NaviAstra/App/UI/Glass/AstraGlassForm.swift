@@ -176,9 +176,7 @@ struct AstraField: View {
                     .font(numeric ? .system(.title3, design: .rounded, weight: .semibold) : .body)
                     .monospacedDigit()
                     .accessibilityLabel(title)
-#if os(iOS)
                     .keyboardType(numeric ? .decimalPad : .default)
-#endif
                 if let unit {
                     Text(unit)
                         .font(.subheadline)

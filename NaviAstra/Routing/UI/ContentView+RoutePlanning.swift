@@ -38,7 +38,6 @@ extension ContentView {
         return routes
     }
 
-#if os(iOS)
     private func routeVariantDescription(_ route: NavigationRoute) -> RouteVariantDescriptions.Description {
         RouteVariantDescriptions.describe(routePlanningCarouselRoutes, mode: navigationStore.state.transportMode)[route.id]
             ?? .init()
@@ -50,7 +49,6 @@ extension ContentView {
             .foregroundStyle(Color.accentColor)
             .fixedSize(horizontal: false, vertical: true)
     }
-#endif
 
     private var routeStopIdentifiers: [String] {
         ["route-origin"] + navigationStore.state.waypoints.map { $0.id.uuidString } + ["route-destination"]
@@ -451,43 +449,9 @@ extension ContentView {
     }
 
     private var routePlanningTransportSelector: some View {
-#if os(iOS)
         IOSRouteTransportSelector(selection: navigationStore.state.transportMode) { mode in
             Task { await navigationStore.selectTransportMode(mode) }
         }
-#else
-        HStack(spacing: 3) {
-            ForEach(routePlanningTransportModes) { mode in
-                let selected = navigationStore.state.transportMode == mode
-                Button {
-                    Task { await navigationStore.selectTransportMode(mode) }
-                } label: {
-                    Image(systemName: mode.symbol)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Color.naviTextSecondary.opacity(selected ? 1 : 0.78))
-                        .frame(maxWidth: .infinity, minHeight: 36)
-                        .background {
-                            if selected {
-                                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                    .fill(Color.accentColor.opacity(0.13))
-                            }
-                        }
-                        .padding(.vertical, 4)
-                        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(mode.title)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
-        }
-        .padding(.horizontal, 4)
-        .modifier(NavigationGlassSurface(radius: 22, interactive: true))
-        .animation(.spring(response: 0.34, dampingFraction: 0.88), value: navigationStore.state.transportMode)
-#endif
-    }
-
-    private var routePlanningTransportModes: [TransportMode] {
-        [.car, .walking, .transit, .bicycle]
     }
 
     private func routePlanningArrivalTime(_ route: NavigationRoute) -> String {
@@ -550,7 +514,6 @@ extension ContentView {
     private func routePlanningExpandedRouteCard(_ route: NavigationRoute, index: Int,
                                                 isSelected: Bool,
                                                 isFastest: Bool) -> some View {
-#if os(iOS)
         let description = routeVariantDescription(route)
         return IOSRouteVariantCard(
             title: description.title, duration: time(route.previewTravelTime),
@@ -569,65 +532,6 @@ extension ContentView {
                 startRoutePlanningOption(route)
             }
         }
-#else
-        return HStack(spacing: 12) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.25)) { navigationStore.select(route) }
-            } label: {
-                VStack(alignment: .leading, spacing: 4) {
-#if os(iOS)
-                    routeVariantCaption(description, compact: false)
-#endif
-                    Text(time(route.previewTravelTime))
-                        .font(.system(size: 21, weight: .bold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(Color.naviTextPrimary)
-                        .lineLimit(1)
-                    routeEnergyCostCaption(route)
-                    Text("U celu \(routePlanningArrivalTime(route)) · \(distance(route.distance))")
-                        .font(.system(size: 14, weight: .medium, design: .rounded).monospacedDigit())
-                        .foregroundStyle(Color.naviTextSecondary.opacity(0.68))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    if let journey = route.journey {
-                        routePlanningJourneyOverview(journey, darkStyle: false, compact: true)
-                    }
-#if os(iOS)
-                    Text(description.explanation)
-                        .font(.caption)
-                        .foregroundStyle(Color.naviTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-#else
-                    if isFastest {
-                        Text("Najszybsza")
-                            .font(.system(size: 13, weight: .semibold, design: .rounded))
-                            .foregroundStyle(Color(naviHex: NaviAstraColorPalette.success))
-                    }
-#endif
-                }
-                .frame(maxWidth: .infinity, minHeight: 84, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Trasa \(index + 1), \(time(route.previewTravelTime)), \(distance(route.distance))\(routePlanningAccessibilitySummary(route))")
-#if os(iOS)
-            .accessibilityHint("\(description.title). \(description.explanation) Wybierz ten wariant trasy.")
-#endif
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
-
-            routePlanningStartAction {
-                startRoutePlanningOption(route)
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 108, alignment: .leading)
-        .modifier(NavigationStableSurface(radius: 21))
-        .overlay {
-            RoundedRectangle(cornerRadius: 21, style: .continuous)
-                .strokeBorder(isSelected ? Color.accentColor : Color.primary.opacity(0.1),
-                              lineWidth: isSelected ? 2 : 1)
-        }
-        .animation(.easeInOut(duration: 0.2), value: isSelected)
-#endif
     }
 
     private func startRoutePlanningOption(_ route: NavigationRoute) {
@@ -703,9 +607,7 @@ extension ContentView {
 
     private var routeTrafficSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-#if os(iOS)
             routeTrafficDelaySummary
-#endif
             Button { appRouter.present(.trafficDetails) } label: {
                 AstraRow("Szczegóły ruchu", symbol: "car.2.fill", tint: .astraWarning)
                     .astraCard(padding: 14)
@@ -959,15 +861,11 @@ extension ContentView {
     private func routePlanningSelectedRouteCard(_ route: NavigationRoute, compact: Bool) -> some View {
         let routes = routePlanningCarouselRoutes
         let selectedIndex = routes.firstIndex(where: { $0.id == route.id }) ?? 0
-#if os(iOS)
         let description = routeVariantDescription(route)
-#endif
 
         return HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 3) {
-#if os(iOS)
                 routeVariantCaption(description, compact: compact)
-#endif
                 Text(time(route.previewTravelTime))
                     .font(.system(compact ? .title : .largeTitle, design: .rounded, weight: .bold))
                     .monospacedDigit()
@@ -1015,11 +913,7 @@ extension ContentView {
         })
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Wybrana trasa, \(time(route.previewTravelTime)), przyjazd \(routePlanningArrivalTime(route)), \(distance(route.distance))")
-#if os(iOS)
         .accessibilityValue("\(description.title). Trasa \(selectedIndex + 1) z \(routes.count)")
-#else
-        .accessibilityValue(routes.isEmpty ? "Wybrana trasa" : "Trasa \(selectedIndex + 1) z \(routes.count)")
-#endif
         .accessibilityHint(routes.count > 1 ? "Przesuń w lewo lub prawo, aby wybrać inną trasę. Możesz też użyć regulacji VoiceOver." : "")
         .accessibilityAdjustableAction { direction in
             switch direction {

@@ -1,4 +1,3 @@
-#if os(iOS)
 import CoreGraphics
 import Foundation
 
@@ -94,4 +93,3 @@ nonisolated enum DetailedRoadSurfaceGeometry {
         }
     }
 }
-#endif

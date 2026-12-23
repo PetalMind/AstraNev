@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 
 /// A schematic carriageway in the router's left-to-right lane order.
@@ -218,4 +217,3 @@ nonisolated private enum LaneRoadDirection: String, Hashable, Sendable {
         }
     }
 }
-#endif

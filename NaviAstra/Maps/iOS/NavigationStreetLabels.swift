@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapLibre
 import QuartzCore
 import UIKit
@@ -323,4 +322,3 @@ private final class StreetBadge: UIView {
         accessibilityLabel = current ? "Bieżąca ulica: \(name)" : "Ulica: \(name)"
     }
 }
-#endif

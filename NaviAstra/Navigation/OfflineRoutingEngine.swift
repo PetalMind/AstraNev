@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import CryptoKit
 import OSLog
@@ -140,4 +139,3 @@ actor OfflineRoutingEngine {
         return try Valhalla(config, configName: configName)
     }
 }
-#endif

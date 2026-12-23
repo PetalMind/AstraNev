@@ -1,7 +1,6 @@
 import AVFoundation
 import Foundation
 
-#if os(iOS)
 nonisolated enum VoicePendingGuidancePolicy {
     static func isFresh(updatedUptime: TimeInterval, now: TimeInterval, urgent: Bool) -> Bool {
         let age = now - updatedUptime
@@ -24,7 +23,6 @@ nonisolated enum VoicePendingGuidancePolicy {
         return newStage > oldStage
     }
 }
-#endif
 
 nonisolated enum VoiceVerbosity: String, CaseIterable, Identifiable {
     case concise
@@ -140,17 +138,13 @@ private struct VoiceAnnouncement {
     let text: String
     let priority: VoiceAnnouncementPriority
     let enqueuedAt: Date
-#if os(iOS)
     var updatedUptime = ProcessInfo.processInfo.systemUptime
-#endif
 }
 
 @MainActor
 final class VoiceGuidanceEngine {
     private let scheduler = VoiceAnnouncementScheduler()
-#if os(iOS)
     private var trafficKeysByReportID: [String: String] = [:]
-#endif
     private(set) var preferences: VoiceGuidancePreferences
     private var awaitsFirstInstruction = true
     private var isSignalLost = false
@@ -172,9 +166,7 @@ final class VoiceGuidanceEngine {
     }
 
     func reset(preservingSpokenAnnouncements: Bool = false) {
-#if os(iOS)
         if !preservingSpokenAnnouncements { trafficKeysByReportID.removeAll() }
-#endif
         awaitsFirstInstruction = true
         isSignalLost = false
         scheduler.reset(preservingSpokenAnnouncements: preservingSpokenAnnouncements)
@@ -184,9 +176,7 @@ final class VoiceGuidanceEngine {
     func announce(_ maneuver: Maneuver, coordinate: Coordinate?, distance: Double, speed: Double,
                   quality: GuidanceQuality? = nil, lanes: LaneGuidance? = nil, following: Maneuver? = nil) {
         let identity = maneuverIdentity(maneuver, coordinate: coordinate)
-#if os(iOS)
         scheduler.retainCurrentManeuver(identity: identity)
-#endif
         // A street changing its name needs no action from the driver.
         guard ![.becomes, .start, .startRight, .startLeft].contains(maneuver.kind) else { return }
         let quality = quality ?? GuidanceQualityEngine.evaluate(maneuver: maneuver, followingDistance: nil, speed: speed)
@@ -260,13 +250,11 @@ final class VoiceGuidanceEngine {
     }
 
     func announce(_ alert: RoadSafetyAlert, distance: Double, speed: Double) {
-#if os(iOS)
         if alert.type == .congestion || alert.type == .roadClosed {
             announceTrafficNotice(alert.type == .congestion ? .jam : .roadClosed,
                                   coordinate: alert.coordinate, distance: distance, reportID: alert.id)
             return
         }
-#endif
         guard preferences.verbosity.includes(alert.type),
               let stage = RoadAlertVoicePolicy.stage(distance: distance, speed: speed,
                                                      isEnforcement: alert.type.isEnforcement),
@@ -283,7 +271,6 @@ final class VoiceGuidanceEngine {
     }
 
     func announce(_ incident: TrafficIncident, distance: Double, speed: Double) {
-#if os(iOS)
         if incident.isActive(), let category = incident.trafficNoticeCategory {
             announceTrafficNotice(category, coordinate: incident.coordinate, distance: distance,
                                   reportID: incident.id, delaySeconds: incident.delaySeconds)
@@ -291,7 +278,6 @@ final class VoiceGuidanceEngine {
             if incident.cause.label == nil && (incident.category == category || incident.category == .cluster ||
                 incident.category == .unknown) { return }
         }
-#endif
         guard incident.isActive(),
               preferences.verbosity.includes(incident.category) ||
                 (preferences.verbosity != .concise && (incident.severity == .major || incident.cause.label != nil)),
@@ -309,7 +295,6 @@ final class VoiceGuidanceEngine {
         )
     }
 
-#if os(iOS)
     func trafficNotice(_ category: TrafficIncidentCategory, coordinate: Coordinate, distance: Double,
                        reportID: String? = nil, delaySeconds: Int? = nil) -> (key: String, text: String)? {
         guard preferences.isEnabled, preferences.volume > 0, coordinate.isValidValhallaCoordinate,
@@ -337,7 +322,6 @@ final class VoiceGuidanceEngine {
             scheduler.enqueue(key: notice.key, text: notice.text, priority: .safety)
         }
     }
-#endif
 
     func announceArrival(destination: Destination?) {
         let destinationKey = destination.map {
@@ -438,10 +422,8 @@ private final class VoiceAnnouncementScheduler: NSObject, AVSpeechSynthesizerDel
     private var cooldownTask: Task<Void, Never>?
     private var startWatchdogTask: Task<Void, Never>?
     private var audioSessionActive = false
-#if os(iOS)
     private let audioOwner = UUID()
     private var isWaitingForAudio = false
-#endif
 
     override init() {
         super.init()
@@ -477,9 +459,7 @@ private final class VoiceAnnouncementScheduler: NSObject, AVSpeechSynthesizerDel
         currentUtteranceID = nil
         currentDidStart = false
         lastSpeechEndedAt = .distantPast
-#if os(iOS)
         deactivateAudioSession()
-#endif
     }
 
     func hasSpoken(_ key: String) -> Bool { spokenKeys.contains(key) }
@@ -494,7 +474,6 @@ private final class VoiceAnnouncementScheduler: NSObject, AVSpeechSynthesizerDel
     }
 
     func enqueue(key: String, text: String, priority: VoiceAnnouncementPriority) {
-#if os(iOS)
         guard enabled, !text.isEmpty, !spokenKeys.contains(key) else { return }
         discardSupersededAnnouncements(by: key)
         if pendingKeys.contains(key) {
@@ -503,10 +482,6 @@ private final class VoiceAnnouncementScheduler: NSObject, AVSpeechSynthesizerDel
             if let index = queue.firstIndex(where: { $0.key == key }) { queue[index] = refreshed }
             return
         }
-#else
-        guard enabled, !text.isEmpty,
-              !spokenKeys.contains(key), !pendingKeys.contains(key) else { return }
-#endif
         let announcement = VoiceAnnouncement(key: key, text: text, priority: priority, enqueuedAt: Date())
 
         if let current, canInterrupt(with: priority, current: current.priority) ||
@@ -554,7 +529,6 @@ private final class VoiceAnnouncementScheduler: NSObject, AVSpeechSynthesizerDel
 
     private func pump() {
         guard enabled, current == nil, !queue.isEmpty else { return }
-#if os(iOS)
         let now = ProcessInfo.processInfo.systemUptime
         let expired = queue.filter {
             !VoicePendingGuidancePolicy.isFresh(updatedUptime: $0.updatedUptime, now: now,
@@ -562,7 +536,6 @@ private final class VoiceAnnouncementScheduler: NSObject, AVSpeechSynthesizerDel
         }
         for announcement in expired { pendingKeys.remove(announcement.key) }
         queue.removeAll { announcement in expired.contains { $0.key == announcement.key } }
-#endif
         guard let next = queue.first else { return }
         if !next.priority.bypassesCooldown {
             // Guidance may follow almost at once; warnings leave the driver a moment of silence.
@@ -589,12 +562,7 @@ private final class VoiceAnnouncementScheduler: NSObject, AVSpeechSynthesizerDel
         currentUtteranceID = ObjectIdentifier(utterance)
         let identifier = currentUtteranceID!
         let generation = speechGeneration
-#if os(iOS)
         activateAudioSessionAndSpeak(utterance, identifier: identifier, generation: generation)
-#else
-        synthesizer.speak(utterance)
-        scheduleStartWatchdog(for: identifier)
-#endif
     }
 
     private func makeUtterance(for text: String) -> AVSpeechUtterance {
@@ -630,7 +598,6 @@ private final class VoiceAnnouncementScheduler: NSObject, AVSpeechSynthesizerDel
         }
     }
 
-#if os(iOS)
     private func discardSupersededAnnouncements(by key: String) {
         let obsolete = queue.filter { VoicePendingGuidancePolicy.supersedes($0.key, with: key) }
         for announcement in obsolete {
@@ -715,7 +682,6 @@ private final class VoiceAnnouncementScheduler: NSObject, AVSpeechSynthesizerDel
         audioSessionActive = false
         VoiceAudioCoordinator.shared.endGuidance(owner: audioOwner)
     }
-#endif
 
     private func interruptCurrent(startNext: Bool) {
         guard let current else { return }
@@ -728,9 +694,7 @@ private final class VoiceAnnouncementScheduler: NSObject, AVSpeechSynthesizerDel
         currentUtterance = nil
         currentUtteranceID = nil
         currentDidStart = false
-#if os(iOS)
         deactivateAudioSession()
-#endif
         if startNext { pump() }
     }
 
@@ -747,9 +711,7 @@ private final class VoiceAnnouncementScheduler: NSObject, AVSpeechSynthesizerDel
         currentUtterance = nil
         currentUtteranceID = nil
         currentDidStart = false
-#if os(iOS)
         deactivateAudioSession()
-#endif
     }
 
     private func finishCurrent(identifier: ObjectIdentifier, didSpeak: Bool) {
@@ -763,9 +725,7 @@ private final class VoiceAnnouncementScheduler: NSObject, AVSpeechSynthesizerDel
         currentUtteranceID = nil
         currentDidStart = false
         if didSpeak { lastSpeechEndedAt = Date() }
-#if os(iOS)
         deactivateAudioSession()
-#endif
         pump()
     }
 

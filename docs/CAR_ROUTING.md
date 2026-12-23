@@ -317,6 +317,6 @@ Parametry wykluczeń są opisane w [API Valhalli](https://valhalla.github.io/val
 
 ## 18. Rozwinięcie P1 w wersji 1.1.71
 
-P1 dodaje lokalną diagnostykę i odtwarzanie rankingu, 120 scenariuszy syntetycznych, wspólny map matching z oceną niejednoznaczności, `TrafficCoverage`, jakość danych ETA, kontekst wjazdu/wyjazdu z parkingu, tekstowe prowadzenie po pasach i dynamiczny moment komunikatów. Koszty rankingu zrównoważonego i wygodnego są normalizowane. Brak danych nie jest interpretowany jako zerowy koszt, a jakość ETA nie jest zmyślonym przedziałem „± kilka minut”.
+P1 dodaje odtwarzanie rankingu w testach, 120 scenariuszy syntetycznych, wspólny map matching z oceną niejednoznaczności, `TrafficCoverage`, jakość danych ETA, kontekst wjazdu/wyjazdu z parkingu, tekstowe prowadzenie po pasach i dynamiczny moment komunikatów. Koszty rankingu zrównoważonego i wygodnego są normalizowane. Brak danych nie jest interpretowany jako zerowy koszt, a jakość ETA nie jest zmyślonym przedziałem „± kilka minut”.
 
-Szczegóły działania, wagi, instrukcja diagnostyki i granice benchmarków znajdują się w [ROUTING_P1.md](ROUTING_P1.md). [Raport 120 scenariuszy syntetycznych](benchmarks/p1-synthetic-baseline.json) jest oddzielony od przyszłego zbioru rzeczywistych przejazdów.
+Szczegóły działania, wagi i granice benchmarków znajdują się w [ROUTING_P1.md](ROUTING_P1.md). [Raport 120 scenariuszy syntetycznych](benchmarks/p1-synthetic-baseline.json) jest oddzielony od przyszłego zbioru rzeczywistych przejazdów.

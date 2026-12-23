@@ -94,9 +94,7 @@ struct ValhallaSpeedLimitProvider: SpeedLimitProvider {
     }
 
     func speedLimitWays(aheadOn geometry: RouteProgressGeometry, from distance: Double) async throws -> [RouteSpeedWay] {
-#if os(iOS)
         guard !OfflineRoutingStore.shared.preferOffline, !OfflineRoutingStore.shared.networkUnavailable else { return [] }
-#endif
         guard distance.isFinite, distance >= 0 else { return [] }
         // A single optional request, denser close to the driver. Only returned
         // edge geometries constitute evidence; gaps between samples stay unknown.

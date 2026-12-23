@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import MapLibre
 import MetalKit
@@ -363,4 +362,3 @@ final class MapStreetLampLightLayer: MLNCustomStyleLayer {
     }
     """
 }
-#endif

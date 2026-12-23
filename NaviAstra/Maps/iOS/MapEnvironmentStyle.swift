@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import MapLibre
 import UIKit
@@ -241,4 +240,3 @@ enum MapEnvironmentStyle {
         }
     }
 }
-#endif

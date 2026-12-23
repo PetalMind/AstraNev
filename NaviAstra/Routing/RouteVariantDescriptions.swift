@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 
 /// Presentation only: compares the currently available options without changing their order or ETA.
@@ -189,4 +188,3 @@ enum RouteVariantDescriptions {
         return differences.isEmpty ? "" : "W porównaniu z najszybszym wariantem: " + differences.joined(separator: ", ") + "."
     }
 }
-#endif

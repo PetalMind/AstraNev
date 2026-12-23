@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapLibre
 import CoreGraphics
 
@@ -283,4 +282,3 @@ final class MapBuildingFallbackRenderer {
         }
     }
 }
-#endif

@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 
 /// Compute each next occurrence once, using one clock value for the whole list.
@@ -72,4 +71,3 @@ struct IOSPlannedTripLibrarySnapshot {
         return trip.repeatRule.title
     }
 }
-#endif

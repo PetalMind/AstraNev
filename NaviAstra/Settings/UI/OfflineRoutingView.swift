@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 import UniformTypeIdentifiers
 import OSLog
@@ -142,4 +141,3 @@ struct OfflineRoutingView: View {
         .task { await store.loadCatalog() }
     }
 }
-#endif

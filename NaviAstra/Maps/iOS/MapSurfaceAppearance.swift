@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import MapLibre
 import UIKit
@@ -135,4 +134,3 @@ enum MapSurfaceAppearance {
 
     static func pavingName(dark: Bool) -> String { MapEnvironmentStyle.prefix + "paving-" + (dark ? "night" : "day") }
 }
-#endif

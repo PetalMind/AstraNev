@@ -24,10 +24,6 @@ struct ValhallaToolsView: View {
                     .frame(height: 280)
                     .listRowInsets(EdgeInsets())
                 if let point {
-#if !os(iOS)
-                    Text("\(point.latitude.formatted(.number.precision(.fractionLength(5)).locale(PolishRegionalFormat.locale))), \(point.longitude.formatted(.number.precision(.fractionLength(5)).locale(PolishRegionalFormat.locale)))")
-                        .font(.caption.monospacedDigit())
-#endif
                     Button("Pobierz wysokość punktu", systemImage: "mountain.2") { loadHeight(point) }
                         .disabled(busy)
                 } else { AstraFootnote("Wskaż punkt na mapie lub poczekaj na lokalizację GPS.") }
@@ -39,13 +35,6 @@ struct ValhallaToolsView: View {
                     }
                 }
             }
-#if !os(iOS)
-            Section("Diagnostyka decyzji") {
-                NavigationLink("Ranking, jakość danych i benchmarki") {
-                    RoutingDiagnosticsView(navigation: navigation, trips: trips)
-                }
-            }
-#endif
             if let endpoint {
                 AstraFormSection("Analiza i planowanie", symbol: "point.topleft.down.to.point.bottomright.curvepath") {
                     NavigationLink {
@@ -70,25 +59,6 @@ struct ValhallaToolsView: View {
                     }
                 }
             }
-#if !os(iOS)
-            Section("Możliwości serwera") {
-                Button("Sprawdź serwer", systemImage: "network") { loadStatus() }.disabled(busy || endpoint == nil)
-                if let status {
-                    LabeledContent("Wersja", value: status.version ?? "Brak danych")
-                    if let date = status.modifiedAt { LabeledContent("Aktualizacja plików routingu", value: TripHistoryFormat.date(date)) }
-                    LabeledContent("Dane ruchu na żywo", value: availability(status.liveTraffic))
-                    LabeledContent("Strefy czasowe", value: availability(status.timeZones))
-                    LabeledContent("Dane dróg", value: availability(status.hasTiles))
-                    if let changeset = status.changeset { LabeledContent("Zbiór danych OSM", value: changeset) }
-                    if let actions = status.actions {
-                        Text("Dostępne usługi: " + actions.map(Self.actionTitle).joined(separator: ", "))
-                            .font(.caption)
-                    }
-                    Text("Brak potwierdzenia ruchu w statusie oznacza stan nieznany. Aktualizacja plików routingu nie jest datą wszystkich danych OSM. Informacje o ruchu dla odcinków pojawią się w szczegółach trasy, jeśli serwer je udostępni. Komunikacja publiczna w aplikacji nadal korzysta z Transitous.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-#endif
             if busy { AstraFormSection { AstraLoadingRow(title: "Pobieranie danych…") } }
             if let error { AstraFormSection { AstraFootnote(error, tint: .astraWarning) } }
         }
@@ -96,9 +66,7 @@ struct ValhallaToolsView: View {
         .formStyle(.grouped)
         .astraScreen()
         .environment(\.locale, PolishRegionalFormat.locale)
-        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        #endif
         .onDisappear { task?.cancel(); busy = false }
     }
 
@@ -132,20 +100,6 @@ struct ValhallaToolsView: View {
                 if !Task.isCancelled {
                     Logger(subsystem: "NaviAstra", category: "RoutingTools").error("Wysokość terenu: \(error.localizedDescription, privacy: .private)")
                     self.error = "Nie udało się pobrać wysokości terenu. Sprawdź połączenie i spróbuj ponownie."
-                }
-            }
-        }
-    }
-    private func loadStatus() {
-        guard let endpoint else { return }
-        task?.cancel(); busy = true; error = nil; status = nil
-        task = Task {
-            defer { busy = false }
-            do { let result = try await ValhallaServices(endpoint: endpoint).status(); try Task.checkCancellation(); status = result }
-            catch is CancellationError { } catch {
-                if !Task.isCancelled {
-                    Logger(subsystem: "NaviAstra", category: "RoutingTools").error("Status serwera: \(error.localizedDescription, privacy: .private)")
-                    self.error = "Nie udało się sprawdzić serwera. Sprawdź adres w ustawieniach i połączenie z internetem."
                 }
             }
         }
@@ -230,9 +184,7 @@ struct ValhallaReachabilityView: View {
         .formStyle(.grouped)
         .astraScreen()
         .environment(\.locale, PolishRegionalFormat.locale)
-        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        #endif
         .onChange(of: mode) { _, _ in contours = []; error = nil }
         .onChange(of: distance) { _, _ in contours = []; error = nil }
         .onChange(of: limit) { _, _ in contours = []; error = nil }
@@ -326,9 +278,7 @@ struct ValhallaAvoidAreasView: View {
         .formStyle(.grouped)
         .astraScreen()
         .environment(\.locale, PolishRegionalFormat.locale)
-        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        #endif
         .onAppear {
             if let origin { position = .region(MKCoordinateRegion(center: origin.cl,
                 span: MKCoordinateSpan(latitudeDelta: 0.08, longitudeDelta: 0.08))) }

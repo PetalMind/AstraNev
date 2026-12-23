@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 
 /// A discipline comes from a provider tag, never from a name or the shape of a pitch.
@@ -113,4 +112,3 @@ enum MapSportKind: String, CaseIterable {
         }
     }
 }
-#endif

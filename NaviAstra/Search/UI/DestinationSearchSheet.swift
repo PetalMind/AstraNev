@@ -126,29 +126,6 @@ struct DestinationSearchSheet: View {
         results.filter(\.isContact)
     }
 
-    private var contactResultActionTitle: String {
-        if savingKind != nil { return "Zapisz" }
-        if selectingRouteOrigin { return "Start" }
-        if selectsRouteStop { return "Dodaj" }
-        return "Trasa"
-    }
-
-    private var contactResultActionSymbol: String {
-        if savingKind != nil { return "plus" }
-        if selectingRouteOrigin { return "location" }
-        if selectsRouteStop { return "plus" }
-        return "arrow.turn.down.right"
-    }
-
-    private var contactResultActionHint: String {
-        if let savingKind { return "Zapisz ten adres jako \(savingKind.title.lowercased())." }
-        if selectingRouteOrigin { return "Użyj tego adresu jako punktu startowego." }
-        if selectsRouteStop {
-            return "Dodaj ten adres jako przystanek do trasy."
-        }
-        return "Wyznacz trasę do tego adresu kontaktu."
-    }
-
     private var hasResultsForCurrentScope: Bool {
         switch searchScope {
         case .places:
@@ -300,25 +277,6 @@ struct DestinationSearchSheet: View {
         searchResultsScrollView
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 10) {
-                #if !os(iOS)
-                HStack(spacing: 12) {
-                    Text(searchNavigationTitle)
-                        .font(.title2.weight(.bold))
-                        .foregroundStyle(Color.naviTextPrimary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Color.naviTextSecondary)
-                            .frame(width: 44, height: 44)
-                            .background(Color.primary.opacity(0.06), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Zamknij wyszukiwanie")
-                }
-                #endif
                 searchField
                 if let savedPlaceNotice {
                     searchHint(savedPlaceNotice, symbol: "checkmark.circle.fill", tint: .astraSuccess)
@@ -408,7 +366,6 @@ struct DestinationSearchSheet: View {
     var body: some View {
         NavigationStack {
             searchMainContent
-                #if os(iOS)
                 .navigationTitle(searchNavigationTitle)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -417,7 +374,6 @@ struct DestinationSearchSheet: View {
                             .accessibilityLabel("Zamknij wyszukiwanie")
                     }
                 }
-                #endif
                 .alert("Nie udało się dodać miejsca", isPresented: $showSaveAlert) {
                     Button("OK", role: .cancel) { }
                 } message: {
@@ -750,44 +706,7 @@ struct DestinationSearchSheet: View {
             VStack(alignment: .leading, spacing: 12) {
                 sectionHeading("Kontakty")
                 ForEach(visibleContactResults, id: \.id) { result in
-                    #if os(iOS)
                     iosSearchResultRow(result)
-                    #else
-                    Button {
-                        selectResult(result)
-                    } label: {
-                        HStack(spacing: 11) {
-                            Image(systemName: "person.crop.circle.fill")
-                                .font(.system(size: 20))
-                                .foregroundStyle(Color.accentColor)
-                                .frame(width: 38, height: 38)
-                                .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(result.destination.name)
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(Color.naviTextPrimary)
-                                Text(result.subtitle)
-                                    .font(.caption)
-                                    .foregroundStyle(Color.naviTextSecondary)
-                                    .lineLimit(2)
-                                if let summary = result.travelSummary {
-                                    Text(summary)
-                                        .font(.caption.weight(.medium))
-                                        .foregroundStyle(Color.naviTextSecondary)
-                                        .lineLimit(1)
-                                }
-                            }
-                            Spacer(minLength: 0)
-                            Label(contactResultActionTitle, systemImage: contactResultActionSymbol)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(Color.accentColor)
-                        }
-                        .padding(.vertical, 6)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint(contactResultActionHint)
-                    #endif
                 }
             }
         } else if !trimmedQuery.isEmpty && contactsAccessStatus == .notDetermined && !isSearching {
@@ -922,29 +841,7 @@ struct DestinationSearchSheet: View {
                         .accessibilityLabel("Liczba wyników: \(visibleRemoteResults.count)")
                 }
                 ForEach(Array(visibleRemoteResults.enumerated()), id: \.element.id) { index, result in
-                    #if os(iOS)
                     iosSearchResultRow(result)
-                    #else
-                    PlaceSearchResultRow(
-                        result: result,
-                        index: index + 1,
-                        isSaved: places.contains { $0.kind == .favorite && $0.destination.coordinate == result.destination.coordinate },
-                        onSave: {
-                            onSavePlaceAs(result.navigationDestination, .favorite,
-                                          contactIdentifier(for: result))
-                        },
-                        onRemove: { onRemoveFavorite(result.destination) },
-                        onRename: { onRenameFavorite(result.destination, $0) },
-                        onSelect: { selectResult(result) },
-                        isNavigating: alongRoute || QueryClassifier().classify(query).alongRoute,
-                        primaryActionTitle: savingKind != nil ? "Zapisz miejsce" : selectingRouteOrigin ? "Ustaw punkt startowy" : alongRoute || QueryClassifier().classify(query).alongRoute ? "Dodaj przystanek" : "Wyznacz trasę",
-                        onExpand: { isSearchFocused = false },
-                        showsQuickRouteAction: true,
-                        showsOpeningHours: true)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 4)
-                        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 18))
-                    #endif
                 }
             }
         }
@@ -1028,7 +925,6 @@ struct DestinationSearchSheet: View {
         })
     }
 
-    #if os(iOS)
     private func iosSearchResultRow(_ result: SearchResult) -> some View {
         IOSDestinationResultRow(
             result: result, query: trimmedQuery,
@@ -1041,7 +937,6 @@ struct DestinationSearchSheet: View {
             onEstimate: travelEstimateOrigin == nil ? nil : { retryTravelEstimate(result) },
             recoveryMessage: searchStore.travelRecoveryMessages[result.id])
     }
-    #endif
 
     private func selectResult(_ result: SearchResult) {
         guard !searchStore.isShowingPreviousResults else { return }
@@ -1151,7 +1046,6 @@ struct DestinationSearchSheet: View {
     private func normalized(_ value: String) -> String {
         QueryClassifier.normalize(value)
     }
-
 
 }
 

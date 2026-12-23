@@ -184,13 +184,6 @@ import Testing
         #expect(throws: DrivingLearningFailure.self) {
             try DrivingRouteMatcher.decode(JSONSerialization.data(withJSONObject: broken), scope: "fixture", validateGPS: true)
         }
-        #if os(macOS)
-        let matcher = DrivingRouteMatcher(endpoint: URL(string: "https://example.invalid")!, settings: DrivingLearningSettings())
-        do {
-            _ = try await matcher.match([origin, destination], costing: "auto", recorded: true)
-            Issue.record("Remote matching ran without consent")
-        } catch DrivingLearningFailure.needsLocalMap { }
-        #endif
     }
 
     @Test func disablingLearningInvalidatesAnAlreadyRecordedTripEvenAfterReenabling() throws {

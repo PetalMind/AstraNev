@@ -1,6 +1,6 @@
 # Analiza UI/UX planowania podróży w NaviAstra
 
-Stan analizy: 13 października 2026 r., wersja 1.1.78, build 80.
+Stan analizy: 13 października 2026 r., wersja 1.1.78, build 80. Opisany tu `PlannedTripsView` usunięto w iOS 1.1.208; planowanie obsługuje `IOSPlannedTripsView`.
 
 ## Ocena ogólna i zakres
 

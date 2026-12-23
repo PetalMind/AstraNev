@@ -1,8 +1,6 @@
 import SwiftUI
 import AVFoundation
-#if os(iOS)
 import UIKit
-#endif
 
 private struct TransitStopDeduplicator {
     private struct Cell: Hashable {
@@ -122,10 +120,8 @@ extension ContentView {
 
     func handleAppSheetDismissal() {
         let dismissed = appRouter.consumeDismissedSheet()
-#if os(iOS)
         if dismissed == .search { addingWaypoint = false }
         if tripCoordinator.presentPendingWorkspace() { return }
-#endif
         switch dismissed {
         case .search:
             selectingRouteOriginInSearch = false
@@ -315,13 +311,6 @@ extension ContentView {
         }
     }
 
-    var navigationArrivalCaption: String {
-        switch navigationStore.state.transportMode {
-        case .walking, .bicycle: "dotarcie"
-        case .car, .transit: "przyjazd"
-        }
-    }
-
     func transferCaption(_ count: Int) -> String {
         let lastTwoDigits = count % 100
         let lastDigit = count % 10
@@ -331,21 +320,13 @@ extension ContentView {
     }
 
     var usesFullBleedNavigationPanel: Bool {
-        #if os(iOS)
         isNavigating || navigationStore.state.status == .arrived || isIOSRoutePlanningPreview ||
             !placeStore.selectedMapPlaces.isEmpty
-        #else
-        false
-        #endif
     }
 
     var isIOSRoutePlanningPreview: Bool {
-        #if os(iOS)
         // Panel zostaje na miejscu także podczas liczenia trasy, np. po zmianie transportu.
         hasRoutePreviewContext
-        #else
-        false
-        #endif
     }
 
     var arrivalShareURL: URL? {
@@ -434,10 +415,6 @@ extension ContentView {
     }
 
     var pointSelectionHint: String {
-        #if os(macOS)
-        "Wyszukaj adres lub miejsce albo kliknij dwukrotnie mapę, aby wybrać punkt."
-        #else
         "Wyszukaj adres lub miejsce albo przytrzymaj mapę, aby wybrać punkt."
-        #endif
     }
 }

@@ -45,7 +45,7 @@ struct AppDependencies {
             routePlanningStore: RoutePlanningStore(),
             transitStore: TransitStore(repository: transitDataProvider),
             mapStore: MapStore())
-        #if DEBUG && os(iOS)
+        #if DEBUG
         if IOSDebugDrivingScenario.isEnabled {
             IOSDebugDrivingScenario.prepare(dependencies.navigationStore)
         } else {
@@ -55,10 +55,8 @@ struct AppDependencies {
         return dependencies
     }
 
-    #if os(iOS)
     func recoverDrivingHistoryAfterLaunch() async {
         await DrivingLearningEngine.shared.recoverHistoricalTripsAfterLaunch(
             records: { placeStore.trips }, historyRevision: { placeStore.historyRevision })
     }
-    #endif
 }

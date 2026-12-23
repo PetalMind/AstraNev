@@ -1,11 +1,5 @@
 import SwiftUI
-#if os(iOS)
 import UIKit
-#else
-import PhotosUI
-import ImageIO
-import AppKit
-#endif
 
 struct ParkedCarToast: Identifiable {
     let id = UUID()
@@ -20,10 +14,8 @@ private struct ParkedCarRouteRequest: Equatable {
 
 struct ParkedCarDetailsSheet: View {
     @Environment(\.dismiss) private var dismiss
-#if os(iOS)
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var selectedDetent: PresentationDetent
-#endif
     @State private var isEditing: Bool
     @State private var floor: String
     @State private var sector: String
@@ -34,13 +26,6 @@ struct ParkedCarDetailsSheet: View {
     @State private var showingRemovalConfirmation = false
     @State private var displayedCar: ParkedCar
     @State private var errorMessage: String?
-#if !os(iOS)
-    @State private var photoSelection: PhotosPickerItem?
-    @State private var photoImage: Image?
-    @State private var isLoadingPhoto = false
-    var onSavePhoto: (Data) -> String? = { _ in nil }
-    var onLoadPhoto: () async -> Data? = { nil }
-#endif
 
     let car: ParkedCar
     @State private var walkingEstimate: SearchRouteEstimate?
@@ -67,9 +52,7 @@ struct ParkedCarDetailsSheet: View {
         self.onGuide = onGuide
         self.onUpdate = onUpdate
         self.onRemove = onRemove
-#if os(iOS)
         _selectedDetent = State(initialValue: startsEditing ? .large : .medium)
-#endif
         _isEditing = State(initialValue: startsEditing)
         _floor = State(initialValue: car.floor ?? "")
         _sector = State(initialValue: car.sector ?? "")
@@ -89,16 +72,12 @@ struct ParkedCarDetailsSheet: View {
                     details
                 }
             }
-#if os(iOS)
             .navigationTitle(isEditing ? "Szczegóły postoju" : "Moje auto")
             .astraSheet()
             .navigationBarTitleDisplayMode(.inline)
             .onChange(of: isEditing) { _, editing in
                 selectedDetent = editing || dynamicTypeSize.isAccessibilitySize ? .large : .medium
             }
-#else
-            .navigationTitle(isEditing ? "Szczegóły parkowania" : "Zaparkowany samochód")
-#endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(isEditing ? "Anuluj" : "Gotowe", systemImage: "xmark") {
@@ -150,53 +129,12 @@ struct ParkedCarDetailsSheet: View {
                     catch { return }
                 }
             }
-#if !os(iOS)
-            .task(id: displayedCar.photoPath) {
-                guard displayedCar.photoPath != nil else {
-                    photoImage = nil
-                    return
-                }
-                guard let data = await onLoadPhoto(), !Task.isCancelled else { return }
-                let thumbnail = await Self.photoThumbnail(from: data)
-                guard !Task.isCancelled else { return }
-                photoImage = thumbnail.map(Self.image(from:))
-            }
-            .task(id: photoSelection) {
-                guard let selection = photoSelection else { return }
-                isLoadingPhoto = true
-                defer { isLoadingPhoto = false }
-                do {
-                    guard let data = try await selection.loadTransferable(type: Data.self) else {
-                        errorMessage = "Nie udało się wczytać zdjęcia. Wybierz je ponownie."
-                        return
-                    }
-                    guard !Task.isCancelled, photoSelection == selection else { return }
-                    let thumbnail = await Self.photoThumbnail(from: data)
-                    guard !Task.isCancelled, photoSelection == selection else { return }
-                    guard let thumbnail else {
-                        errorMessage = "Wybrany plik nie jest obsługiwanym zdjęciem."
-                        return
-                    }
-                    guard let photoPath = onSavePhoto(data) else {
-                        errorMessage = "Nie udało się zapisać zdjęcia. Spróbuj ponownie."
-                        return
-                    }
-                    photoImage = Self.image(from: thumbnail)
-                    displayedCar.photoPath = photoPath
-                } catch {
-                    if !Task.isCancelled { errorMessage = "Nie udało się wczytać zdjęcia. Spróbuj ponownie." }
-                }
-            }
-#endif
         }
-#if os(iOS)
         .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large],
                              selection: dynamicTypeSize.isAccessibilitySize ? .constant(.large) : $selectedDetent)
-#endif
         .environment(\.locale, PolishRegionalFormat.locale)
     }
 
-#if os(iOS)
     private var details: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -254,116 +192,6 @@ struct ParkedCarDetailsSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
     }
-#else
-    private var details: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                walkingRouteSummary
-
-                VStack(alignment: .leading, spacing: 14) {
-                    Label(displayedCar.address ?? "Zapisana lokalizacja na mapie", systemImage: "mappin.and.ellipse")
-                        .font(.subheadline.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                    Label("Zapisano \(PolishRegionalFormat.dateTime(displayedCar.parkedAt))",
-                          systemImage: "clock")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.naviTextSecondary)
-                    let coordinateFormat = FloatingPointFormatStyle<Double>.number
-                        .precision(.fractionLength(5)).locale(PolishRegionalFormat.locale)
-                    Text("\(displayedCar.coordinate.latitude.formatted(coordinateFormat)) · \(displayedCar.coordinate.longitude.formatted(coordinateFormat))")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(Color.naviTextSecondary)
-                        .textSelection(.enabled)
-                    if let accuracy = displayedCar.gpsAccuracy, accuracy.isFinite, accuracy >= 0 {
-                        Label("Dokładność zapisu GPS ±\(accuracy.formatted(.number.precision(.fractionLength(0)).locale(PolishRegionalFormat.locale))) m",
-                              systemImage: "location.circle")
-                            .font(.caption)
-                            .foregroundStyle(Color.naviTextSecondary)
-                    }
-                    Button(action: onShowMap) {
-                        Label("Pokaż auto na mapie", systemImage: "map")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .buttonStyle(.bordered)
-                }
-                .padding(16)
-                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 20))
-
-                if let expiration = displayedCar.parkingExpiresAt {
-                    TimelineView(.periodic(from: .now, by: 30)) { context in
-                        let expired = expiration <= context.date
-                        VStack(alignment: .leading, spacing: 5) {
-                            Label(expired ? "Czas parkowania minął" : "Koniec parkowania",
-                                  systemImage: expired ? "exclamationmark.circle.fill" : "clock")
-                                .font(.subheadline.weight(.semibold))
-                            Text(PolishRegionalFormat.dateTime(expiration))
-                                .font(.subheadline.monospacedDigit())
-                        }
-                        .foregroundStyle(expired ? Color(naviHex: NaviAstraColorPalette.warning) : Color.naviTextPrimary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(16)
-                        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 20))
-                    }
-                }
-
-                if displayedCar.parkingDetails != nil || displayedCar.note != nil {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Jak odnaleźć auto").font(.headline)
-                        if let parkingDetails = displayedCar.parkingDetails {
-                            Label(parkingDetails, systemImage: "parkingsign.circle")
-                        }
-                        if let note = displayedCar.note, !note.isEmpty {
-                            Label(note, systemImage: "note.text")
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .font(.subheadline)
-                }
-
-                if let photoImage {
-                    photoImage
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: .infinity)
-                        .clipShape(RoundedRectangle(cornerRadius: 20))
-                        .accessibilityLabel("Zdjęcie miejsca parkowania")
-                }
-                PhotosPicker(selection: $photoSelection, matching: .images) {
-                    Label(isLoadingPhoto ? "Wczytywanie zdjęcia…" : displayedCar.photoPath == nil ? "Dodaj zdjęcie miejsca" : "Zmień zdjęcie",
-                          systemImage: "photo")
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.bordered)
-                .disabled(isLoadingPhoto)
-                removalButton
-            }
-            .padding(16)
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 8) {
-                Button(action: onGuide) {
-                    Label("Prowadź pieszo do auta", systemImage: "figure.walk")
-                        .font(.subheadline.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(!canGuide)
-                if !canGuide {
-                    Text(guideUnavailableReason)
-                        .font(.caption)
-                        .foregroundStyle(Color.naviTextSecondary)
-                        .multilineTextAlignment(.center)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(.regularMaterial)
-        }
-    }
-
-#endif
 
     private var editForm: some View {
         Form {
@@ -383,11 +211,6 @@ struct ParkedCarDetailsSheet: View {
                     DatePicker("Do", selection: $parkingExpiry)
                 }
             }
-#if !os(iOS)
-            Section {
-                removalButton
-            }
-#endif
         }
         .scrollContentBackground(.hidden)
     }
@@ -459,27 +282,6 @@ struct ParkedCarDetailsSheet: View {
         }
     }
 
-#if !os(iOS)
-    nonisolated private static func photoThumbnail(from data: Data) async -> CGImage? {
-        await Task.detached(priority: .utility) { () -> CGImage? in
-            guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-            return CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 1_200,
-                kCGImageSourceShouldCacheImmediately: true
-            ] as CFDictionary)
-        }.value
-    }
-
-    private static func image(from thumbnail: CGImage) -> Image {
-#if os(iOS)
-        Image(uiImage: UIImage(cgImage: thumbnail))
-#else
-        Image(nsImage: NSImage(cgImage: thumbnail, size: .zero))
-#endif
-    }
-#endif
 }
 
 private extension String {
@@ -489,7 +291,7 @@ private extension String {
     }
 }
 
-#if DEBUG && os(iOS)
+#if DEBUG
 /// A device preview with an in-memory parking record and no navigation or storage callbacks.
 struct ParkedCarSheetPreview: View {
     @State private var isPresented = true

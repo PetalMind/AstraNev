@@ -95,11 +95,7 @@ struct EnergyDashboard: View {
     @State private var removingEntry: EnergyEntry?
     @State private var removingVehicle: EnergyVehicle?
     @State private var interval = 30
-#if os(iOS)
     @ScaledMetric(relativeTo: .body) private var metricMinimumWidth: CGFloat = 140
-#else
-    private let metricMinimumWidth: CGFloat = 140
-#endif
 
     private var vehicle: EnergyVehicle? { store.selectedVehicle }
     private var vehicleEntries: [EnergyEntry] {
@@ -151,9 +147,7 @@ struct EnergyDashboard: View {
             }
         }
         .navigationTitle("Paliwo i koszty jazdy")
-        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        #endif
         .toolbar {
             if vehicle != nil {
                 ToolbarItem(placement: .primaryAction) {
@@ -405,9 +399,7 @@ struct EnergyVehicleEditor: View {
                 }
             }
             .navigationTitle(original == nil ? "Dodaj pojazd" : "Edytuj pojazd")
-            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Anuluj", systemImage: "xmark") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("Zapisz", systemImage: "checkmark") { save() }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
@@ -420,11 +412,7 @@ struct EnergyVehicleEditor: View {
                 }
             }
         }
-#if os(iOS)
         .presentationSizing(.form)
-#else
-        .frame(minWidth: 320, minHeight: 400)
-#endif
     }
     private func save() {
         guard tank.isEmpty || EnergyNumber.parse(tank).map({ $0 > 0 }) == true,
@@ -535,9 +523,7 @@ struct EnergyEntryEditor: View {
             .navigationTitle(kind == .electricity
                              ? (original == nil ? "Dodaj ładowanie" : "Edytuj ładowanie")
                              : (original == nil ? "Dodaj tankowanie" : "Edytuj tankowanie"))
-            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Anuluj", systemImage: "xmark") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("Zapisz", systemImage: "checkmark") { save() } }
@@ -554,11 +540,7 @@ struct EnergyEntryEditor: View {
                 }
             }
         }
-#if os(iOS)
         .presentationSizing(.form)
-#else
-        .frame(minWidth: 320, minHeight: 480)
-#endif
     }
 
     @ViewBuilder private var measurementFeedback: some View {
@@ -634,20 +616,7 @@ private struct EnergyCanvas<Content: View>: View {
             .padding(18)
             .frame(maxWidth: .infinity)
         }
-#if os(iOS)
         .astraScreen()
-#else
-        .background {
-            Color(naviHex: colorScheme == .dark
-                ? NaviAstraColorPalette.navigationSurface : NaviAstraColorPalette.surfaceDay)
-                .overlay {
-                    LinearGradient(colors: [Color.accentColor.opacity(0.12), .clear],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing)
-                }
-                .ignoresSafeArea()
-                .accessibilityHidden(true)
-        }
-#endif
         .foregroundStyle(Color.naviTextPrimary)
         .font(.subheadline)
         .tint(Color.accentColor)
@@ -670,27 +639,11 @@ private struct EnergySection<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let title {
-#if os(iOS)
                 AstraSectionHeader(title, symbol: symbol)
-#else
-                Label {
-                    Text(title).foregroundStyle(Color.naviTextPrimary)
-                } icon: {
-                    Image(systemName: symbol).foregroundStyle(Color.accentColor)
-                }
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-#endif
             }
             content()
         }
-#if os(iOS)
         .astraCard(padding: 18)
-#else
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(NavigationGlassSurface(radius: 24))
-#endif
     }
 
     private static func symbol(for title: String?) -> String {

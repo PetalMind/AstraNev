@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import MapKit
 
@@ -163,4 +162,3 @@ struct PhotonCategorySearchProvider {
         var osm_id: Int64?; var osm_type: String?; var osm_key: String?; var osm_value: String?
     }
 }
-#endif

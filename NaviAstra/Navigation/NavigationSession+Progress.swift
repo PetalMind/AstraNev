@@ -219,14 +219,12 @@ extension NavigationSession {
                     voice.announce(incident, distance: distance, speed: location.speed)
                 }
             }
-#if os(iOS)
             if let snapshot = state.traffic {
                 for incident in RouteTrafficMonitor.flowNotices(in: snapshot, on: route) {
                     guard let start = incident.distanceAlongRoute, start > projection.alongRoute else { continue }
                     voice.announce(incident, distance: start - projection.alongRoute, speed: location.speed)
                 }
             }
-#endif
         }
         let hasSustainedDeparture = offRouteDetector.shouldRequestReroute(
             location: location,

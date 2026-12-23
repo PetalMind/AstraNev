@@ -4,21 +4,9 @@ Aktualizacja iOS 1.1.157 (159): bieżące zasady rankingu, personalizacji, ruchu
 
 Stan: 12 października 2026 r., NaviAstra 1.1.72 (build 74). Opis dotyczy kodu lokalnego checkoutu. Nie jest potwierdzeniem przejazdu ani kompletności danych dostawców.
 
-## Diagnostyka decyzji i lokalna telemetria
+## Zapis decyzji
 
-W Ustawieniach otwórz narzędzia tras („Zasięg, ślady GPS i obszary omijane”), następnie „Ranking, jakość danych i benchmarki”. Widok działa również bez skonfigurowanego serwera.
-
-Ostatnia decyzja jest dostępna w pamięci. Opcjonalny przełącznik „Zapisuj decyzje routingu” zapisuje lokalne JSON-y w `Application Support/RoutingDiagnostics`. Nie ma wysyłania telemetrii do serwera. Zapis zawiera współrzędne wariantów, jest wyłączony z kopii iCloud i ograniczony do 20 plików oraz 20 MB; pojedynczy plik może mieć najwyżej 10 MB. Eksport do miejsca wskazanego przez użytkownika jest osobną akcją. Błędy zapisu są widoczne.
-
-Każdy zapis zawiera:
-
-- aktywny i rekomendowany wariant, preferencję, źródło decyzji i wersję aplikacji, jeśli dostępna w pakiecie;
-- czas, dystans, surowe składowe oceny i znormalizowane koszty;
-- liczbę instrukcji, geometrię, pokrycie świeżymi pomiarami;
-- czas obliczeń, jeśli był mierzony; w porównaniu ruchu także rzeczywistą liczbę zapytań i budżet;
-- uzasadnienie oparte na dostępnych danych, z oznaczeniem braków.
-
-Diagnostyka obejmuje wspólne planowanie drogowe, plan EV po kontroli wykonalności, ukończony podgląd, przeliczenie oraz sprawdzony objazd. Porównanie ruchu rejestruje aktywną trasę oddzielnie od zwycięzcy rankingu: warunki jakości danych lub minimalna oszczędność mogą zablokować przełączenie. Podgląd zapisuje również błąd planowania. Czas `preview-complete` obejmuje przygotowanie podglądu, a `road-plan` / `ev-plan` wspólną funkcję obliczenia drogi.
+W iOS 1.1.208 usunięto ekran diagnostyki, zapisywanie decyzji w trakcie jazdy i eksport, bo na iOS nie było do nich dojścia. Dawne pliki `Application Support/RoutingDiagnostics` aplikacja kasuje przy uruchomieniu. Struktura `RoutingDecisionRecord` służy już tylko regresjom rankingu: opisuje wariant wybrany i rekomendowany, składowe oceny, geometrię i uzasadnienie.
 
 Długość manewru oznaczonego `rough` lub `toll` nie jest dokładną długością fragmentu gruntowego ani płatnego. Dlatego te metryki są oddzielne. Dokładny dystans nieutwardzony/płatny pozostaje nieznany przy oznaczeniu części manewru; brak danych nie staje się zerem. Nie ma obliczania taryf opłat.
 
@@ -94,11 +82,11 @@ Nie ma niezależnego od dostawcy planowania zmiany pasa na podstawie `change:lan
 
 ## Benchmarki i granice walidacji
 
-W diagnostyce można uruchomić **120 deterministycznych scenariuszy syntetycznych**: po dziesięć wariantów dla 12 kategorii. Kategorie obejmują ranking miejskich i długich tras, złożone manewry, ruch, zamknięcia, podobieństwo, dostęp do POI, ładowanie, GPS oraz pasy i moment komunikatów. To matematyczne/regresyjne dane wejściowe, nie 120 dróg obliczonych przez serwer.
+Testy krytyczne uruchamiają **120 deterministycznych scenariuszy syntetycznych**: po dziesięć wariantów dla 12 kategorii. Kategorie obejmują ranking miejskich i długich tras, złożone manewry, ruch, zamknięcia, podobieństwo, dostęp do POI, ładowanie, GPS oraz pasy i moment komunikatów. To matematyczne/regresyjne dane wejściowe, nie 120 dróg obliczonych przez serwer.
 
 [Raport bazowy JSON](benchmarks/p1-synthetic-baseline.json) pochodzi z rzeczywistego uruchomienia kodu algorytmów na macOS. Zawiera wyniki, pomiary i czas wykonania. Nie potwierdza ruchu rzeczywistego ani wydajności serwera.
 
-Zapisane decyzje można wyeksportować i zaimportować do odtworzenia. Odtwarzany jest ranking na zarejestrowanych składowych, bez nowych zapytań do Valhalli i TomTom. Pozwala to sprawdzić zmianę wag lub kolejności; nie ponawia przygotowania grafu, map matchingu całego śladu ani pozyskiwania danych. Zbiór 100–300 rzeczywistych tras trzeba dopiero zebrać przez lokalną diagnostykę.
+Test odtwarza też zapisaną decyzję: porównuje ranking na zarejestrowanych składowych, bez zapytań do Valhalli i TomTom.
 
 Regresje krytyczne P0/P1 znajdują się w `RoutingSelectionCriticalTests.swift` i `RoutingP1CriticalTests.swift`. W środowisku macOS uruchamiany jest wydzielony zestaw z rzeczywistym kodem obliczeń, z pominięciem warstwy UI/transit. Kompilacja całej aplikacji potwierdza integrację. Testy iOS mogą zostać skompilowane po pominięciu istniejących błędów w niezmienionych `TransitousTests.swift` i `NaviAstraTests.swift`; bez runtime’u symulatora nie jest to uruchomienie testów na iOS. Nie wykonano przejazdu.
 
@@ -109,6 +97,6 @@ Regresje krytyczne P0/P1 znajdują się w `RoutingSelectionCriticalTests.swift` 
 - `Navigation/Engine/RouteScoringEngine.swift`, `RoutingDiagnostics.swift`, `RoutingBenchmarkSuite.swift`;
 - `Places/DestinationIntelligenceEngine.swift`, `POIAccessResolver.swift`;
 - `Navigation/Engine/LaneGuidanceEngine.swift`, `GuidanceQualityEngine.swift`, `Navigation/VoiceGuidanceEngine.swift`;
-- `Navigation/UI/RoutingDiagnosticsView.swift` i integracja w `NavigationSession`.
+- integracja w `NavigationSession`.
 
 Znaczenie flag pasów i parametrów drogowych opisuje [API Valhalli](https://valhalla.github.io/valhalla/api/route/api-reference/). Jakość danych ETA i opisane wagi są heurystykami klienta NaviAstra, a nie gwarancjami dostawcy.

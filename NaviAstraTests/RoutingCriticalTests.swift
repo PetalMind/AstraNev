@@ -44,7 +44,6 @@ struct RoutingCriticalTests {
             delaySeconds: 900, category: .accident, severity: .major, expiresAt: .distantPast)
         #expect(SafetyAlertEngine.alerts(in: [expired], at: now).isEmpty)
         #expect(RouteTrafficMonitor.incidentProjection(expired, geometry: RouteProgressGeometry(route)) == nil)
-        #if os(iOS)
         let jam = TrafficIncident(id: "jam", description: "Korek", coordinate: police.coordinate,
             delaySeconds: 75, category: .jam, severity: .moderate)
         #expect(jam.mapAlert(showsCongestion: true)?.title == "Korek")
@@ -55,7 +54,6 @@ struct RoutingCriticalTests {
             events: [RoadEventDetail(code: nil, description: nil, category: .accident)])
         #expect(mixed.mapAlert(showsCongestion: true)?.title == TrafficIncidentCategory.accident.mapLabel)
         #expect(closure.mapAlert(showsCongestion: true)?.title == TrafficIncidentCategory.roadClosed.mapLabel)
-        #endif
     }
 
     @Test func osmRestrictionsPreserveEmbeddedValuesAndConditionalMeaning() throws {
@@ -364,7 +362,6 @@ struct RoutingCriticalTests {
         #expect(RouteSpeedLimitProfile(intervals: [first, unknown, faster]).remainingMeters(from: 25, limit: 50) == nil)
         let competing = RouteSpeedInterval(startMeters: 100, endMeters: 350, rule: .posted(70))
         #expect(RouteSpeedLimitProfile(intervals: [first, next, competing, faster]).remainingMeters(from: 25, limit: 50) == nil)
-        #if os(iOS)
         #expect(DrivingSpeedInstrument.remainingDistanceLabel(149.7) == "150 m")
         #expect(DrivingSpeedInstrument.remainingDistanceLabel(1_500) == "1,5 km")
         #expect(DrivingSpeedInstrument.remainingDistanceLabel(2_000) == "2 km")
@@ -372,7 +369,6 @@ struct RoutingCriticalTests {
         for invalid in invalidDistances {
             #expect(DrivingSpeedInstrument.remainingDistanceLabel(invalid) == nil)
         }
-        #endif
     }
 
     @Test func speedLimitLookaheadRequiresAnUnambiguousDirectedPostedLimit() async throws {

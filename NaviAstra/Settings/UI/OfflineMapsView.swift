@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 import MapLibre
 
@@ -126,4 +125,3 @@ struct OfflineMapsView: View {
         } message: { region in Text(region.name) }
     }
 }
-#endif

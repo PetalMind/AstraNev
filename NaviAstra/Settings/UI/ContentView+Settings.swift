@@ -6,9 +6,7 @@ extension ContentView {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-#if os(iOS)
                     routeCongestionDetailsCard
-#endif
                     trafficCard
                 }
                 .padding(18)
@@ -35,121 +33,16 @@ extension ContentView {
                     }
                 }
         }
-        #if os(iOS)
         .presentationSizing(.form)
         .presentationDragIndicator(.visible)
-        #endif
         // Load once for the sheet, so returning from a category preserves route edits.
         .onAppear { routePlanningStore.loadPreferences(from: navigationStore) }
-        #if os(macOS)
-        .frame(minWidth: 480, idealWidth: 560, minHeight: 560, idealHeight: 680)
-        #endif
     }
 
     private var settingsForm: some View {
-        #if os(iOS)
         IOSSettingsIndex(summary: settingsSummary, destination: settingsDestination)
-        #else
-        Form {
-            Section("Nawigacja") {
-                settingsCategory("Personalizacja tras", subtitle: "Twoje trasy, skróty i preferowane drogi",
-                                 icon: "point.3.connected.trianglepath.dotted") {
-                    DrivingPersonalizationView(endpoint: URL(string: serverAddress))
-                }
-                NavigationLink("Zasięg, ślady GPS i obszary omijane") {
-                    ValhallaToolsView(endpoint: URL(string: serverAddress),
-                        origin: navigationStore.state.location?.coordinate,
-                        navigation: navigationStore, trips: placeStore.trips)
-                }
-                settingsCategory("Paliwo i koszty jazdy", subtitle: energyStore.selectedVehicle?.name ?? "Pojazdy, tankowania i ładowania",
-                                 icon: "fuelpump.fill") {
-                    EnergyDashboard(store: energyStore, places: placeStore, coordinate: navigationStore.state.location?.coordinate)
-                }
-                settingsCategory("Historia przejazdów", subtitle: "Wszystkie przejazdy, ślady GPS i oceny prowadzenia",
-                                 icon: "clock.arrow.circlepath") {
-                    settingsTripHistoryPage
-                }
-                settingsCategory("Trasy i pojazd", subtitle: defaultTransportTitle,
-                                 icon: "point.topleft.down.curvedto.point.bottomright.up") {
-                    settingsRoutePage
-                }
-                settingsCategory("Twój znacznik",
-                                 subtitle: mapStore.transportPositionIconsEnabled ? "Modele i kolory" : "Klasyczna strzałka",
-                                 icon: "location.north.circle") {
-                    NavigationMarkerSettingsView(store: mapStore)
-                }
-                settingsCategory("Głos i ostrzeżenia",
-                                 subtitle: navigationStore.state.voiceEnabled
-                                    ? "Głos włączony · \(navigationStore.state.voicePreferences.verbosity.title)"
-                                    : "Komunikaty głosowe wyłączone",
-                                 icon: "speaker.wave.2.fill") {
-                    settingsGuidancePage
-                }
-            }
-            Section("Mapa") {
-                settingsCategory("Wygląd i zawartość mapy",
-                                 subtitle: "\((MapAppearance(rawValue: mapStore.mapAppearance) ?? .auto).title) · \((MapDimension(rawValue: mapStore.mapDimension) ?? .flat).title)",
-                                 icon: "map.fill") {
-                    settingsMapPage
-                }
-                #if os(iOS)
-                settingsCategory("Mapy offline", subtitle: "Pobieranie i zarządzanie obszarami",
-                                 icon: "arrow.down.circle.fill") {
-                    OfflineMapsView(location: navigationStore.state.location?.coordinate,
-                                    destination: navigationStore.state.destination,
-                                    savedPlaces: placeStore.places,
-                                    route: navigationStore.state.route?.coordinates ?? [])
-                }
-                #endif
-            }
-            Section("Usługi nawigacyjne") {
-                settingsCategory("Ruch drogowy",
-                                 subtitle: TrafficCredential.read() != nil ? "TomTom i GDDKiA" : "GDDKiA · bez pomiaru TomTom",
-                                 icon: "car.side.fill") {
-                    settingsPage("Ruch drogowy") { settingsTrafficSection }
-                }
-                settingsCategory("Komunikacja publiczna", subtitle: "Transitous i MPK Łódź",
-                                 icon: "tram.fill") {
-                    settingsPage("Komunikacja publiczna") { settingsTransitSection }
-                }
-            }
-            Section("Aplikacja") {
-                settingsCategory("Zaawansowane", subtitle: "Serwer wyznaczania tras",
-                                 icon: "slider.horizontal.3") {
-                    settingsPage("Zaawansowane") { settingsValhallaSection }
-                }
-                settingsCategory("Dane i prywatność", subtitle: "Internet i lokalna historia podróży",
-                                 icon: "info.circle.fill") {
-                    settingsPage("Dane i prywatność") {
-                        Section("Dostępność i dane") { settingsDisclaimer }
-                        #if os(iOS)
-                        Section("Źródła mapy i licencje") {
-                            SatelliteMapCredits()
-                            Link("OpenFreeMap · mapa bazowa", destination: URL(string: "https://openfreemap.org")!)
-                            Link("OpenStreetMap · autorzy i licencja ODbL", destination: URL(string: "https://www.openstreetmap.org/copyright")!)
-                            Link("InPost · wyszukiwanie punktów po numerze", destination: URL(string: "https://inpost.pl/znajdz-paczkomat")!)
-                            Link("MapLibre · silnik mapy", destination: URL(string: "https://maplibre.org")!)
-                            if MapTilerEnvironmentStyle.configuredURL != nil {
-                                Link("MapTiler · szczegóły otoczenia", destination: URL(string: "https://www.maptiler.com/copyright/")!)
-                                Text("Otoczenie pochodzi z MapTiler Planet v4. Szczegóły pojawiają się wraz ze zbliżeniem i zależą od danych w danym miejscu. Symbole przejść nie określają rodzaju oznakowania ani pierwszeństwa.")
-                                    .font(.footnote).foregroundStyle(Color.naviTextSecondary)
-                            }
-                        }
-                        #endif
-                        settingsShopLogoCredits
-                        Section("Ikonografia nawigacji") {
-                            Link("Mapbox Directions Icons · CC0 1.0",
-                                 destination: URL(string: "https://github.com/mapbox/directions-icons")!)
-                        }
-                    }
-                }
-            }
-        }
-        .formStyle(.grouped)
-        #endif
     }
 
-    #if os(iOS)
     private func settingsSummary(_ category: IOSSettingsCategory) -> String {
         switch category {
         case .routes: defaultTransportTitle
@@ -221,7 +114,6 @@ extension ContentView {
             }
         }
     }
-    #endif
 
     private var settingsTripHistoryPage: some View {
         RouteHistoryView(store: placeStore, onPlanTrip: { trip in
@@ -263,9 +155,7 @@ extension ContentView {
             .formStyle(.grouped)
             .astraScreen()
             .navigationTitle(title)
-            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-            #endif
     }
 
     private var settingsMapPage: some View {
@@ -328,12 +218,10 @@ extension ContentView {
             if !mapCapabilities.supportsSatellite {
                 unavailableReason("Mapa satelitarna", reason: "Niedostępna.")
             }
-            #if os(iOS)
             if mapStore.mapBase == BaseMap.satellite.rawValue {
                 Text("Zdjęcia satelitarne wymagają internetu i nie są pobierane do map offline.")
                     .font(.footnote).foregroundStyle(Color.naviTextSecondary)
             }
-            #endif
             if !mapCapabilities.supportsTerrain {
                 unavailableReason("Mapa terenowa", reason: "Niedostępna.")
             }
@@ -447,9 +335,6 @@ extension ContentView {
                 settingsSafetyCategoryToggles
             }
             AstraFormSection("Dane drogowe", symbol: "info.circle") {
-                #if !os(iOS)
-                roadPOIStatusLabel
-                #endif
                 DisclosureGroup("Źródła i ograniczenia danych") {
                     settingsRoadDataDescription
                 }
@@ -474,32 +359,6 @@ extension ContentView {
         Text("Dane: OpenStreetMap i CANARD / GITD. Mapa ma charakter pomocniczy — stosuj się do znaków na drodze. Symbole sygnalizacji wskazują miejsce świateł, nie ich aktualny kolor.")
             .font(.footnote)
             .foregroundStyle(Color.naviTextSecondary)
-    }
-
-    @ViewBuilder
-    var roadPOIStatusLabel: some View {
-        switch mapStore.roadPOIStatus {
-        case .disabled:
-            EmptyView()
-        case .zoomIn:
-            Label("Zbliż mapę, aby pobrać te punkty", systemImage: "plus.magnifyingglass")
-                .font(.footnote).foregroundStyle(Color.naviTextSecondary)
-        case .loading:
-            Label("Pobieranie punktów drogowych…", systemImage: "arrow.triangle.2.circlepath")
-                .font(.footnote).foregroundStyle(Color.naviTextSecondary)
-        case .loaded(count: 0):
-            Label("Brak oznaczonych punktów w tym widoku", systemImage: "info.circle")
-                .font(.footnote).foregroundStyle(Color.naviTextSecondary)
-        case .loaded(let count):
-            Label("Źródła drogowe · \(count) punktów", systemImage: "mappin.and.ellipse")
-                .font(.footnote).foregroundStyle(Color.naviTextSecondary)
-        case .partial(let count, let message):
-            Label("\(count) punktów · \(message)", systemImage: "exclamationmark.triangle")
-                .font(.footnote).foregroundStyle(Color.astraWarning)
-        case .unavailable:
-            Label("Dane punktów drogowych są niedostępne", systemImage: "exclamationmark.triangle")
-                .font(.footnote).foregroundStyle(Color.astraWarning)
-        }
     }
 
     private var settingsGuidanceSection: some View {
@@ -596,10 +455,8 @@ extension ContentView {
             DisclosureGroup("Własny serwer tras") {
                 TextField("Adres serwera (https://…)", text: $serverAddress)
                     .autocorrectionDisabled()
-                    #if os(iOS)
                     .textInputAutocapitalization(.never)
                     .keyboardType(.URL)
-                    #endif
                 Button("Zapisz serwer") {
                     guard let url = URL(string: serverAddress), url.scheme == "https", url.host != nil else {
                         navigationStore.state.errorMessage = "Podaj poprawny adres serwera zaczynający się od https://."
@@ -619,16 +476,6 @@ extension ContentView {
                 Text("Pozycje pojazdów na żywo są dostępne dla MPK Łódź. W pozostałych regionach korzystamy z dostępnych rozkładów i odjazdów.")
                     .foregroundStyle(Color.naviTextSecondary)
             }
-            #if !os(iOS)
-            AstraFormSection("Kontakt dla usługi Transitous", symbol: "envelope",
-                             footer: "Usługa wymaga adresu kontaktowego twórcy aplikacji.") {
-                TextField("Publiczny e-mail lub URL projektu", text: $transitousContact)
-                    #if os(iOS)
-                    .textInputAutocapitalization(.never)
-                    #endif
-                    .autocorrectionDisabled()
-            }
-            #else
             if TransitousClientConfiguration().userAgent == nil {
                 AstraFormSection("Przywróć dostęp do połączeń", symbol: "arrow.counterclockwise") {
                     Text("Zapisana konfiguracja komunikacji publicznej jest nieprawidłowa.")
@@ -636,7 +483,6 @@ extension ContentView {
                     Button("Przywróć ustawienia domyślne") { transitousContact = "" }
                 }
             }
-            #endif
             AstraFormSection("Prywatność", symbol: "hand.raised.fill") {
                 Text("Zapytania o połączenia i przystanki oraz widoczny obszar mapy są wysyłane do Transitous.")
                     .font(.footnote).foregroundStyle(Color.naviTextSecondary)
@@ -651,11 +497,7 @@ extension ContentView {
     }
 
     private var settingsDisclaimer: some View {
-        #if os(iOS)
         let text = "Trasy offline wymagają pobranych danych drogowych. Wyszukiwanie i ruch na żywo wymagają internetu. Historia przejazdów i zapis drogi są przechowywane na urządzeniu."
-        #else
-        let text = "Mapa, wyszukiwanie, routing, limity i ruch na żywo wymagają internetu. TomTom może zmienić ETA i wybór spośród wariantów Valhalli; limity są informacyjne. Trasy i GPS są zapisywane tylko w lokalnej historii podróży. Tryb offline nie jest dostępny."
-        #endif
         return Text(text).font(.footnote)
     }
 
@@ -818,13 +660,6 @@ extension ContentView {
                              symbol: "exclamationmark.triangle.fill", tint: .astraWarning) { EmptyView() }
                 }
             }
-
-            #if !os(iOS)
-            if let partialError = navigationStore.state.traffic?.partialError {
-                Text(partialError)
-                    .foregroundStyle(Color.naviTextSecondary)
-            }
-            #endif
 
             if let updatedAt = navigationStore.state.traffic?.updatedAt {
                 AstraFootnote("Aktualizacja: \(PolishRegionalFormat.time(updatedAt))")

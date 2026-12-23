@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapLibre
 
 /// Only explicit physical categories produce bodies. A parcel pickup counter or a
@@ -139,4 +138,3 @@ enum MapObjectModelInput {
         }
     }
 }
-#endif

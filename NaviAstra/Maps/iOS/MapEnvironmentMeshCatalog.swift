@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import OSLog
 import simd
@@ -126,4 +125,3 @@ struct MapEnvironmentModelInstance {
     var crown: SIMD3<Float>? = nil
     var isTree: Bool { crown != nil }
 }
-#endif

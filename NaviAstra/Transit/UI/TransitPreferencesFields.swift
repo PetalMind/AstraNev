@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 
 struct TransitPreferencesFields: View {
@@ -16,4 +15,3 @@ struct TransitPreferencesFields: View {
         AstraFootnote("Profil wózka dotyczy dojść i przejść między przystankami. Dostępność pojazdu i przystanku zależy od danych przewoźnika.")
     }
 }
-#endif

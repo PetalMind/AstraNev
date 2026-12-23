@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import EventKit
 import Observation
@@ -52,4 +51,3 @@ final class IOSTripCalendarModel {
         }
     }
 }
-#endif

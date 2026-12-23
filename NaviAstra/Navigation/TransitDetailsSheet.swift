@@ -43,19 +43,11 @@ struct TransitDetailsSheet: View {
             }
             .astraSheet()
             .navigationTitle(title)
-#if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-#endif
             .toolbar {
-#if os(iOS)
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Zamknij", systemImage: "xmark") { dismiss() }
                 }
-#else
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Zamknij") { dismiss() }
-                }
-#endif
             }
             .task(id: selection.id) {
                 await loadDetails()
@@ -303,40 +295,11 @@ private struct TransitDepartureRow: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 20)) { context in
-#if os(iOS)
             IOSTransitDepartureContent(departure: departure, now: context.date)
-#else
-            HStack(spacing: 11) {
-                TransitLineBadge(title: departure.line, color: departure.colorHex)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(departure.destination).font(.subheadline.weight(.medium)).foregroundStyle(Color.naviTextPrimary).lineLimit(1)
-                    HStack(spacing: 5) {
-                        Text("rozkład \(PolishRegionalFormat.time(departure.scheduledDeparture))")
-                        if departure.hasRealtime { Text("·"); Label("live", systemImage: "dot.radiowaves.left.and.right") }
-                    }
-                    .font(.caption).foregroundStyle(Color.naviTextSecondary).lineLimit(1)
-                }
-                Spacer(minLength: 4)
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(eta(at: departure.estimatedDeparture, now: context.date))
-                        .font(.headline.monospacedDigit()).foregroundStyle(Color.naviTextPrimary)
-                    if let delay = departure.delaySeconds, abs(delay) >= 30 {
-                        Text(delayLabel(delay)).font(.caption2.weight(.semibold)).foregroundStyle(delayColor(delay))
-                    } else {
-                        Text(PolishRegionalFormat.time(departure.estimatedDeparture))
-                            .font(.caption2.monospacedDigit()).foregroundStyle(Color.naviTextSecondary)
-                    }
-                }
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-            }
-            .padding(.vertical, 8)
-            .contentShape(Rectangle())
-#endif
         }
     }
 }
 
-#if os(iOS)
 private struct IOSTransitDepartureContent: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let departure: TransitDeparture
@@ -385,16 +348,6 @@ private struct IOSTransitDepartureContent: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityHint("Otwórz kolejne przystanki tego kursu")
-    }
-}
-#endif
-
-private struct TransitLineBadge: View {
-    let title: String
-    let color: UInt32
-
-    var body: some View {
-        AstraLineBadge(line: title, color: transitColor(color), large: true)
     }
 }
 

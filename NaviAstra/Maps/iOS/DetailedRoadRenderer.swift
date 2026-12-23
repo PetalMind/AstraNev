@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import MapLibre
 import OSLog
@@ -431,4 +430,3 @@ final class DetailedRoadRenderer {
         }
     }
 }
-#endif

@@ -92,4 +92,4 @@ pozostają w `NaviAstra/Resources/Vendor/EnvironmentModels/`.
 
 Podgląd podłoża low poly można odtworzyć poleceniem `bash scripts/terrain-textures/preview.sh`.
 Skrypt używa tego samego renderera CoreGraphics co iOS oraz wspólnej blokady
-kompilacji. Jest narzędziem dokumentacji; nie buduje aplikacji macOS.
+kompilacji. Jest narzędziem dokumentacji.

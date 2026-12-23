@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import OSLog
 
@@ -259,4 +258,3 @@ actor OverpassDetailedRoadProvider: DetailedRoadDataProvider {
         } catch { logger.debug("Detailed road cache write failed: \(error.localizedDescription, privacy: .private)") }
     }
 }
-#endif

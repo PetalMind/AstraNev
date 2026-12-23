@@ -1,8 +1,6 @@
 import SwiftUI
 import AVFoundation
-#if os(iOS)
 import UIKit
-#endif
 
 extension ContentView {
     var arLaunchReadinessTaskKey: String {
@@ -17,9 +15,7 @@ extension ContentView {
         VStack(alignment: .leading, spacing: AstraGlass.Space.section) {
             searchButton
             if !compact {
-#if os(iOS)
                 recentParkingSuggestion
-#endif
                 discoveryFavorites
                 discoveryCategories
                 discoveryRecents
@@ -230,121 +226,4 @@ extension ContentView {
         return elapsed >= 0 ? "\(value) temu" : "za \(value)"
     }
 
-#if !os(iOS)
-    func mapControl(compact: Bool) -> some View {
-        let layout = compact ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))
-        return HStack(alignment: .bottom) {
-#if os(macOS)
-            if isNavigating && isOnRoadDrivingLeg {
-                VStack(alignment: .leading, spacing: 8) {
-                    TimelineView(.periodic(from: .now, by: 5)) { context in
-                        speedCard(at: context.date)
-                    }
-                    navigationRoadAlertsPanel
-                }
-            }
-#endif
-            Spacer()
-            layout {
-                weatherMapControl
-                if isNavigating {
-#if os(iOS)
-                    if navigationStore.state.transportMode == .walking {
-                        Button {
-                            isARNavigationPresented = true
-                        } label: {
-                            circleSurface {
-                                Image(systemName: "viewfinder")
-                                    .font(.system(size: 17, weight: .semibold))
-                                    .foregroundStyle(Color.accentColor)
-                            }
-                            .overlay {
-                                Circle()
-                                    .stroke(arLaunchReadiness.color, lineWidth: 3)
-                                    .padding(-3)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Otwórz nawigację AR")
-                        .accessibilityHint(arLaunchReadiness.explanation)
-                        .task(id: arLaunchReadinessTaskKey) {
-                            arLaunchReadiness = .checking
-                            while !Task.isCancelled {
-                                arLaunchReadiness = await ARLaunchReadinessChecker.check(
-                                    location: navigationStore.state.location,
-                                    route: navigationStore.state.route,
-                                    progress: navigationStore.state.progress)
-                                // Also expire readiness if GPS stops producing fixes.
-                                do { try await Task.sleep(for: .seconds(5)) } catch { return }
-                            }
-                        }
-                    }
-#endif
-                    Button {
-                        navigationStore.setVoiceEnabled(!navigationStore.state.voiceEnabled)
-                    } label: {
-                        circleSurface {
-                            Image(systemName: navigationStore.state.voiceEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                                .font(.system(size: 17, weight: .semibold))
-                                .foregroundStyle(navigationStore.state.voiceEnabled ? Color.accentColor : Color.naviTextSecondary)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(navigationStore.state.voiceEnabled ? "Wyłącz komunikaty głosowe" : "Włącz komunikaty głosowe")
-                } else {
-                    mapLayersMenu
-                }
-                Button {
-                    if isNavigating {
-                        navigationStore.returnToFollow()
-                    } else if navigationStore.state.cameraState == .routeOverview {
-                        navigationStore.returnToFollow()
-                    } else if navigationStore.state.route != nil {
-                        navigationStore.showRouteOverview()
-                    } else {
-                        navigationStore.returnToFollow()
-                    }
-                } label: {
-                    circleSurface {
-                        Image(systemName: isNavigating ? "location.north.fill"
-                              : navigationStore.state.cameraState == .routeOverview ? "location.fill" : "scope")
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(Color.naviTextPrimary)
-                    }
-                }
-                .buttonStyle(.plain)
-                .contextMenu {
-                    Button(isNavigating ? "Wróć do nawigacji" : "Moja pozycja", systemImage: "location.fill") {
-                        navigationStore.returnToFollow()
-                    }
-                    Button("Tu zaparkowałem", systemImage: "car.side.fill", action: saveCurrentParkedCar)
-                        .disabled(currentParkedCarLocation == nil)
-                    if navigationStore.state.route != nil {
-                        Button("Cała trasa", systemImage: "map") {
-                            navigationStore.showRouteOverview()
-                        }
-                    }
-                }
-                .accessibilityLabel(isNavigating
-                    ? "Wróć do prowadzenia"
-                    : (navigationStore.state.route == nil ? "Moja pozycja" : (navigationStore.state.cameraState == .routeOverview ? "Wróć do mapy" : "Przegląd trasy")))
-                .accessibilityHint(isNavigating
-                    ? "Ustawia kamerę na bieżącej pozycji i kierunku podróży"
-                    : "Przełącza między mapą i przeglądem trasy")
-                if placeStore.parkedCar != nil {
-                    Button { openParkedCarDetails() } label: {
-                        circleSurface {
-                            Image(systemName: "car.side.fill")
-                                .font(.system(size: 17, weight: .semibold))
-                                .foregroundStyle(Color.accentColor)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Zaparkowany samochód")
-                    .accessibilityHint("Pokaż zapisane miejsce i trasę pieszą do auta")
-                }
-            }
-        }
-    }
-#endif
 }

@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapLibre
 import Metal
 import OSLog
@@ -91,4 +90,3 @@ final class MapOverlayDepthLayer: MLNCustomStyleLayer {
     }
     """
 }
-#endif

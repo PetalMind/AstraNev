@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 
 /// The whole result selects a place. Details are a separate, explicitly labelled action.
@@ -203,4 +202,3 @@ struct IOSDestinationResultRow: View {
             .joined(separator: "|")
     }
 }
-#endif

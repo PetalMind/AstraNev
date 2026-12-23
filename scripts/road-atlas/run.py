@@ -168,9 +168,9 @@ def prepare_driver(destination, source):
     for name in ['DetailedRoadGeometry.swift','DetailedRoadTopology.swift','DetailedRoadSurfaceGeometry.swift','DetailedRoadArrowGeometry.swift','NormalizedDetailedRoad.swift']:
         if not (source/name).exists(): continue
         raw=(source/name).read_text(); hashes[name]=hashlib.sha256(raw.encode()).hexdigest()
-        assert raw.startswith('#if os(iOS)\n') and raw.rstrip().endswith('#endif')
-        # Only the platform envelope is omitted. The iOS algorithms are copied verbatim.
-        (destination/name).write_text(raw.removeprefix('#if os(iOS)\n').rstrip().removesuffix('#endif'))
+        # Sources from before 1.1.208 had a platform envelope; the iOS algorithms are copied verbatim.
+        wrapped=raw.startswith('#if os(iOS)\n') and raw.rstrip().endswith('#endif')
+        (destination/name).write_text(raw.removeprefix('#if os(iOS)\n').rstrip().removesuffix('#endif') if wrapped else raw)
     provider=(source/'DetailedRoadProvider.swift').read_text()
     models=provider.split('actor OverpassDetailedRoadProvider:')[0].removeprefix('#if os(iOS)\n').replace('import OSLog\n','')
     (destination/'Models.swift').write_text(models)

@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 
 /// Rozmieszcza umowne drzewa wewnątrz obszarów, które dostawca opisał jako las.
@@ -190,4 +189,3 @@ struct MapForestPlanting {
         }
     }
 }
-#endif

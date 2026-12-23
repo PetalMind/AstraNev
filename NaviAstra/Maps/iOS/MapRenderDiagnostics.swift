@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapLibre
 import Metal
 
@@ -61,4 +60,3 @@ nonisolated final class MapRenderDiagnostics: @unchecked Sendable {
         #endif
     }
 }
-#endif

@@ -1,12 +1,12 @@
 import Foundation
 import OSLog
-#if os(iOS) && NAVIGATION_WIDGETS_ENABLED
+#if NAVIGATION_WIDGETS_ENABLED
 import ActivityKit
 #endif
 
 @MainActor
 final class NavigationLiveActivityManager {
-#if os(iOS) && NAVIGATION_WIDGETS_ENABLED
+#if NAVIGATION_WIDGETS_ENABLED
     private var activity: Activity<NavigationActivityAttributes>?
     private var pending: NavigationActivityAttributes.ContentState?
     private var worker: Task<Void, Never>?
@@ -84,7 +84,7 @@ final class NavigationLiveActivityManager {
 
 extension NavigationSession {
     func updateLiveActivity() {
-#if os(iOS) && NAVIGATION_WIDGETS_ENABLED
+#if NAVIGATION_WIDGETS_ENABLED
         guard state.status == .navigating || state.status == .rerouting else {
             liveActivity.end()
             return

@@ -47,9 +47,7 @@ struct NavigationMarkerSettingsView: View {
             .astraReadableColumn()
         }
         .astraScreen()
-        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        #endif
         .navigationTitle("Twój znacznik")
         .onAppear { nightPreview = colorScheme == .dark }
     }
@@ -90,12 +88,7 @@ struct NavigationMarkerSettingsView: View {
             .modifier(MarkerAdaptivePickerStyle())
             AstraFootnote("Podgląd wyglądu na przykładowej mapie")
         }
-        #if os(iOS)
         .astraCard(padding: 12)
-        #else
-        .padding(12)
-        .modifier(NavigationGlassSurface(radius: 26))
-        #endif
     }
 
     private var modelPicker: some View {
@@ -210,15 +203,11 @@ private struct MarkerAdaptivePickerStyle: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        #if os(iOS)
         if dynamicTypeSize.isAccessibilitySize {
             content.pickerStyle(.menu)
         } else {
             content.pickerStyle(.segmented)
         }
-        #else
-        content.pickerStyle(.segmented)
-        #endif
     }
 }
 

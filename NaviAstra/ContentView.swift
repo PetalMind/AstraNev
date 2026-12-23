@@ -1,17 +1,13 @@
 import SwiftUI
 import AVFoundation
-#if os(iOS)
 import UIKit
-#endif
 
 struct ContentView: View {
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.scenePhase) var scenePhase
     @Namespace var transportSelectionNamespace
-#if os(iOS)
     @State var tripCoordinator = IOSPlannedTripCoordinator()
-#endif
     @State var plannedTripDraft: PlannedTrip?
     @State var pendingPlannedTripID: UUID?
     @State var pendingPlannedTripOccurrence: Date?
@@ -89,15 +85,12 @@ struct ContentView: View {
     @State var routeStopReorderFeedbackToken = 0
     @State var journeyGuidanceExpanded = false
     @State var currentStepExpandedOverride: Bool? = nil
-#if os(iOS)
     @State var currentStepGuidancePresentation: CurrentStepGuidancePresentation?
     @State var isNavigationPanelTrackingFinger = false
     @State var drivingRoadAlertsHeight: CGFloat = 0
     @State var drivingMapDockHeight: CGFloat = 0
     @State var routeCongestionCache = RouteCongestionCache()
-#endif
     @State var routePlanningDetailsExpanded = false
-    @State var expandedTransitStopsLegID: UUID?
     @State var expandedTransitTimelineLegID: UUID?
     @State var showsFullTransitItinerary = false
     @State var quickETAEstimates: [String: PlaceRouteEstimate] = [:]
@@ -128,13 +121,12 @@ struct ContentView: View {
         self.transitStore = dependencies.transitStore
         self.mapStore = dependencies.mapStore
         self.placeStore = dependencies.placeStore
-        #if DEBUG && os(iOS)
+        #if DEBUG
         if IOSDebugDrivingScenario.isEnabled {
             _navigationPanelDetent = State(initialValue: IOSDebugDrivingScenario.panelDetent)
         }
         #endif
     }
-
 
 }
 

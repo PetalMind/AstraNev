@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapLibre
 import OSLog
 import UIKit
@@ -335,4 +334,3 @@ final class MapSurfaceNetworkRenderer {
         }
     }
 }
-#endif

@@ -2,6 +2,8 @@
 
 Natywna aplikacja nawigacyjna dla iOS w SwiftUI. Mapa używa MapLibre Native i kafli OpenFreeMap.
 
+W iOS 1.1.208 (210) usunięto porzuconą wersję macOS: jej pliki, ikony, ustawienia projektu i gałęzie we wspólnym kodzie, a także ekrany i diagnostykę tras, z których korzystała tylko ona. Funkcje aplikacji na iPhone'a się nie zmieniają.
+
 W iOS 1.1.207 (209) usunięto nieużywane elementy: pakiet Firebase, nieaktywne oceny miejsc Mangrove, stare ikony pogody i osierocony kod. Działanie aplikacji się nie zmienia.
 
 W iOS 1.1.206 (208) usunięto zgłaszanie zdarzeń drogowych i sterowanie głosem: asystenta „Astra”, Skróty oraz mikrofon w wyszukiwarce. Aplikacja nie prosi już o dostęp do mikrofonu ani rozpoznawania mowy. Komunikaty głosowe nawigacji działają bez zmian. [Audio](docs/AUDIO.md).

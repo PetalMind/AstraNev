@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 
 /// Geometria prezentacji panelu na zegarze renderera, bez aktualizacji stanu SwiftUI co klatkę.
@@ -56,4 +55,3 @@ struct NavigationCameraViewportTransition {
         return value
     }
 }
-#endif

@@ -34,7 +34,7 @@ Personalizacja nie zmienia ETA, dystansu ani manewrów. Wykorzystywana jest w pl
 
 Zapamiętane geometrie nie są odtwarzane jako gotowe trasy nawigacyjne. Silnik może wygenerować dodatkowy wariant przez punkty z historii, ale Valhalla ponownie wyznacza drogę według aktualnego profilu i ograniczeń. Punkty te mają typ `via`, więc nie stają się postojami użytkownika. Brak poprawnego wariantu historycznego nie blokuje zwykłego planowania. Automatyczne planowanie ładowania EV nie dodaje historycznych punktów; personalizacja jedynie porządkuje wykonalne plany.
 
-Średnie czasy opisują zarejestrowane przejazdy. Oszczędność względem nieprzejechanej alternatywy pozostaje niedostępna, ponieważ porównanie z ETA dostawcy nie byłoby pomiarem. Diagnostyka zapisuje końcową kolejność osobno od wyniku bazowego. Odtworzenie diagnostyki zachowuje zapisaną kolejność, nie rekonstruuje dawnego profilu uczenia.
+Średnie czasy opisują zarejestrowane przejazdy. Oszczędność względem nieprzejechanej alternatywy pozostaje niedostępna, ponieważ porównanie z ETA dostawcy nie byłoby pomiarem.
 
 ## Dowody i wygaszanie
 
@@ -52,7 +52,7 @@ Preferowany dojazd przechowuje kierunek przyjazdu i punkt wejścia. Kierunek prz
 
 Migracja formatu 1.1.76 zachowuje przejazdy, potwierdzenia i usunięcia. Dawne konteksty czterogodzinne są przeliczane z dat przejazdów na dwugodzinne. Dawne liczniki propozycji, których nie zapisano, nie są odtwarzane z częstotliwości przejazdu. Import ma osobny powód diagnostyczny i nie udaje nowego przejazdu.
 
-W istniejącej diagnostyce routingu dodano aktualny rozmiar SQLite (z plikami pomocniczymi, jeżeli istnieją), liczby przejazdów, śladów, odcinków, dopasowanych propozycji, wzorców i dowodów. Zapis decyzji zawiera rzeczywistą wagę personalizacji i składowe pewności, siły, dopasowania oraz aktualności. Dziennik pokazuje ostatnie powody zmian. Nie wysyła tych danych poza urządzenie.
+Ekran diagnostyki personalizacji usunięto w iOS 1.1.208. Dane uczenia nie są wysyłane poza urządzenie.
 
 
 ## Powtarzane warianty i odzysk po przerwach GPS

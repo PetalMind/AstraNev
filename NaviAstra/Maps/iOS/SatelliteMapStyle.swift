@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import MapLibre
 import Network
@@ -218,4 +217,3 @@ final class SatelliteMapStyle {
         if let anchor { style.insertLayer(layer, below: anchor) } else { style.addLayer(layer) }
     }
 }
-#endif

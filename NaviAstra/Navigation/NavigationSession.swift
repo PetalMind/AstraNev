@@ -174,7 +174,6 @@ final class NavigationSession {
             if authorization == .denied || authorization == .restricted {
                 self.state.errorMessage = "Włącz dostęp do lokalizacji w ustawieniach urządzenia."
             } else {
-#if os(iOS)
                 if self.usesJourneyVoiceGuidance,
                    self.state.status == .navigating,
                    !self.locationManager.backgroundLocationModeEnabled {
@@ -186,9 +185,6 @@ final class NavigationSession {
                 } else {
                     self.state.errorMessage = nil
                 }
-#else
-                self.state.errorMessage = nil
-#endif
             }
             self.refreshEnergyPolicy()
         }

@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapLibre
 import SwiftUI
 import UIKit
@@ -152,4 +151,3 @@ struct OfflineAreaSelectionMask: View {
         .accessibilityHidden(true)
     }
 }
-#endif

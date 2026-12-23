@@ -1,6 +1,6 @@
 # Atlas krytycznej geometrii dróg iOS
 
-Atlas używa rzeczywistych funkcji normalizacji, topologii, nawierzchni i strzałek z aplikacji iOS. Driver pomija wyłącznie zewnętrzną osłonę `#if os(iOS)` i kompiluje algorytmy jako narzędzie diagnostyczne CoreGraphics. Nie buduje zamrożonej aplikacji macOS.
+Atlas używa rzeczywistych funkcji normalizacji, topologii, nawierzchni i strzałek z aplikacji iOS. Driver kompiluje algorytmy jako narzędzie diagnostyczne CoreGraphics.
 
 ## Zakres
 

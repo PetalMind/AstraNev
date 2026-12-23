@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import CoreLocation
 import MapLibre
@@ -314,4 +313,3 @@ enum MapStreetFurnitureGeometry {
         return Part(outline: outline, base: base, top: top, material: material)
     }
 }
-#endif

@@ -1,8 +1,6 @@
 import SwiftUI
 import AVFoundation
-#if os(iOS)
 import UIKit
-#endif
 
 extension ContentView {
     var savedPlaceShortcuts: [PlaceShortcut] {
@@ -153,14 +151,6 @@ extension ContentView {
         let limit = navigationStore.state.speedLimitKph
         let aboveLimit = speedWarningsEnabled && (current.map { value in limit.map { value > $0 + 5 } ?? false } ?? false)
         let speedDescription = current.map { "Prędkość \($0) kilometrów na godzinę" } ?? "Prędkość niedostępna"
-#if !os(iOS)
-        let accessibilityDescription = [
-            limit.map { "Limit \($0) kilometrów na godzinę" },
-            speedDescription,
-            navigationStore.state.speedLimitSource.map { "Źródło limitu: \($0.shortTitle)" }
-        ].compactMap { $0 }.joined(separator: ", ")
-#endif
-#if os(iOS)
         let freshDistanceFix = navigationStore.state.location.map { abs(now.timeIntervalSince($0.timestamp)) <= 10 } == true
         let remaining = limit != nil && freshDistanceFix
             ? DrivingSpeedInstrument.remainingDistanceLabel(navigationStore.state.speedLimitRemainingMeters) : nil
@@ -178,10 +168,6 @@ extension ContentView {
                             accessibilityDescription: description, fresh: fresh, compact: compact,
                             remainingDistanceText: remaining)
         }
-#else
-        legacySpeedCard(current: current, limit: limit, aboveLimit: aboveLimit,
-                        accessibilityDescription: accessibilityDescription, fresh: fresh, compact: compact)
-#endif
     }
 
     private func legacySpeedCard(current: Int?, limit: Int?, aboveLimit: Bool,
@@ -204,21 +190,12 @@ extension ContentView {
                             .overlay(Circle().strokeBorder(Color(naviHex: NaviAstraColorPalette.roadSignRed), lineWidth: 4))
                             .shadow(color: .black.opacity(0.12), radius: 9, y: 4)
                             .accessibilityHidden(true)
-#if os(iOS)
                         if let remainingDistanceText {
                             Text(remainingDistanceText)
                                 .font(.caption2.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(Color.naviTextPrimary)
                                 .fixedSize()
                         }
-#else
-                        if let source = navigationStore.state.speedLimitSource {
-                            Text(source.shortTitle)
-                                .font(.system(size: 8, weight: .semibold))
-                                .foregroundStyle(Color.naviTextPrimary.opacity(0.82))
-                                .lineLimit(1)
-                        }
-#endif
                     }
                     .frame(minWidth: signWidth, maxWidth: remainingDistanceText == nil ? signWidth : nil)
                 }
@@ -241,9 +218,7 @@ extension ContentView {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityDescription)
-#if os(iOS)
             .accessibilityIdentifier("driving-speed-instrument")
-#endif
 
             if current == nil {
                 Label(navigationStore.state.location == nil
@@ -300,19 +275,11 @@ extension ContentView {
     }
 
     private var showsSpeedLimitStatusMessage: Bool {
-#if os(iOS)
         !(isNavigating && isOnRoadDrivingLeg)
-#else
-        true
-#endif
     }
 
     var nextNavigationRoadSafetyAlert: RoadSafetyAlert? {
-#if os(iOS)
         MapDisplayPriorityEngine.upcomingAlerts(in: navigationStore.state).first { !$0.type.isTrafficIncident }
-#else
-        MapDisplayPriorityEngine.upcomingAlerts(in: navigationStore.state).first
-#endif
     }
 
     @ViewBuilder
@@ -341,13 +308,6 @@ extension ContentView {
         .padding(.vertical, 12)
         .astraPanel(radius: AstraGlass.Radius.tile)
         .accessibilityElement(children: .combine)
-    }
-
-    func circleSurface<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        content()
-            .frame(width: 48, height: 48)
-            .contentShape(Circle())
-            .astraGlass(Circle(), interactive: true)
     }
 
     func sectionHeading(_ title: String) -> some View {
@@ -519,15 +479,6 @@ extension ContentView {
         isSavingPlace = false
     }
 
-    func toggleDestinationFavorite() {
-        guard let destination = navigationStore.state.destination else { return }
-        if isDestinationFavorite {
-            showFavoriteRemovalConfirmation = true
-            return
-        }
-        addFavoriteWithFeedback(destination, pulse: true, failureToast: false)
-    }
-
     @discardableResult
     func addFavoriteWithFeedback(_ destination: Destination, customName: String? = nil,
                                  pulse: Bool = false, failureToast: Bool = true) -> Bool {
@@ -580,11 +531,9 @@ extension ContentView {
                 favoritePulseScale = 1
             }
         }
-        #if os(iOS)
         let haptic = UIImpactFeedbackGenerator(style: .light)
         haptic.prepare()
         haptic.impactOccurred()
-#endif
     }
 
     func removeFavorite(for destination: Destination) -> Bool {
@@ -619,11 +568,6 @@ extension ContentView {
     func arrivalTime(_ seconds: TimeInterval) -> String {
         PolishRegionalFormat.time(
             navigationStore.state.estimatedArrival ?? Date().addingTimeInterval(max(0, seconds)))
-    }
-
-    func timeAllowingZero(_ seconds: TimeInterval) -> String {
-        guard seconds > 30 else { return "0 min" }
-        return time(seconds)
     }
 
     func delayLabel(_ seconds: TimeInterval) -> String {

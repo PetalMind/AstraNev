@@ -58,11 +58,9 @@ struct ValhallaPreferencesView: View {
                                message: "Niższa wartość preferuje łagodniejsze trasy, jeśli istnieje alternatywa.",
                                value: $draft.advanced.useHills)
             }
-            #if os(iOS)
             AstraFormSection("Komunikacja publiczna", symbol: "tram.fill") {
                 TransitPreferencesFields(preferences: $draft.transit)
             }
-            #endif
             AstraFormSection("Dojazd i wybór trasy", symbol: "arrow.triangle.branch",
                              footer: "„Strona ruchu” oznacza prawą stronę w Polsce, a lewą w krajach z ruchem lewostronnym.") {
                 Picker("Wybór trasy drogowej", selection: Binding(
@@ -88,10 +86,8 @@ struct ValhallaPreferencesView: View {
         .formStyle(.grouped)
         .astraScreen()
         .environment(\.locale, PolishRegionalFormat.locale)
-        #if os(iOS)
         .scrollDismissesKeyboard(.interactively)
         .navigationBarTitleDisplayMode(.inline)
-        #endif
         .navigationTitle("Profile i preferencje")
         .onAppear { draft = navigation.state.routingPreferences; loaded = true }
         .onChange(of: draft) { _, value in
@@ -126,9 +122,7 @@ struct ValhallaPreferencesView: View {
                 TextField(title, value: value, format: .number.precision(.fractionLength(1...2)).locale(PolishRegionalFormat.locale))
                     .multilineTextAlignment(.trailing)
                     .monospacedDigit()
-                    #if os(iOS)
                     .keyboardType(.decimalPad)
-                    #endif
                 Text(unit).foregroundStyle(Color.naviTextSecondary).accessibilityHidden(true)
             }
         }

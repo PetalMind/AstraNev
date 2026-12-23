@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import MapLibre
 import OSLog
@@ -832,4 +831,3 @@ final class NaviAstraMapStyle {
                 blue: CGFloat(hex & 255) / 255, alpha: 1)
     }
 }
-#endif

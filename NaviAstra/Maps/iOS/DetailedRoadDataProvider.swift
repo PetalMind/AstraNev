@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 
 nonisolated struct DetailedRoadSnapshot: Sendable {
@@ -95,4 +94,3 @@ actor DetailedRoadGeometryCache {
         return graphics
     }
 }
-#endif

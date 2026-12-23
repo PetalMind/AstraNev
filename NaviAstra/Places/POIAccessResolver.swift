@@ -110,12 +110,10 @@ actor POIAccessResolver {
     private func fetchFeatures(near center: Coordinate, poi: POIMetadata,
                                cacheKey: String) async -> [Feature]? {
         if let cached = featureCache[cacheKey], cached.expiresAt > Date() { return cached.values }
-        #if os(iOS)
         let offline = await MainActor.run {
             OfflineRoutingStore.shared.preferOffline || OfflineRoutingStore.shared.networkUnavailable
         }
         if offline { return nil }
-        #endif
         let radius = 250
         var selectors: [String] = []
         if let objectID = OpenStreetMapObjectID(poi.osmID) {

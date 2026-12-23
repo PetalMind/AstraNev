@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 
 struct IOSPlannedTripCard: View {
@@ -98,4 +97,3 @@ struct AstraTripEndpoints: View {
         .font(.subheadline)
     }
 }
-#endif

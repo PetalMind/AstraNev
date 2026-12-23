@@ -511,7 +511,6 @@ struct NavigationCameraCriticalTests {
         let resumed = dateline.coordinate(following: east, timestamp: 25)
         #expect(resumed == east && !dateline.isActive)
 
-#if os(iOS)
         let expanded = CameraPadding(top: 190, left: 24, bottom: 520, right: 24)
         let peek = CameraPadding(top: 190, left: 24, bottom: 240, right: 24)
         let medium = CameraPadding(top: 190, left: 24, bottom: 380, right: 24)
@@ -547,7 +546,6 @@ struct NavigationCameraCriticalTests {
             #expect(reducedMotion == medium && !viewport.isAnimating,
                     "Redukcja ruchu musi wyłączać także animację obszaru kamery")
         }
-#endif
     }
 
     private struct DrivingScenario {

@@ -299,7 +299,6 @@ nonisolated enum RoadRoutingContext {
     @TaskLocal static var planningTime: ValhallaPlanningTime?
     @TaskLocal static var preferenceDate: Date?
     @TaskLocal static var allowsPersonalization = true
-    @TaskLocal static var publishesAssessments = true
     @TaskLocal static var personalRoutingHints = false
     @TaskLocal static var closurePolygons: [[[Double]]] = []
     @TaskLocal static var congestionAvoidancePolygons: [[[Double]]] = []

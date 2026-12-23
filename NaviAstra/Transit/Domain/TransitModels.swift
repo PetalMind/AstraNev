@@ -118,10 +118,6 @@ nonisolated enum TransitStopMode: String, CaseIterable, Hashable, Sendable {
         case .ferry: "Prom"
         }
     }
-
-    var accentHex: UInt32 {
-        NaviAstraColorPalette.transitFallback
-    }
 }
 
 nonisolated struct TransitMapViewport: Equatable, Sendable {

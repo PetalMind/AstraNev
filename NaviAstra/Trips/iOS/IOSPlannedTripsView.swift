@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 
 struct IOSPlannedTripsView: View {
@@ -131,4 +130,3 @@ enum IOSTripUserMessage {
         return "Nie udało się ustawić części przypomnień. Plan jest zapisany; sprawdź powiadomienia w ustawieniach systemu."
     }
 }
-#endif

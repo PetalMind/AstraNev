@@ -31,9 +31,7 @@ struct FuelStopQuickSheet: View {
                     }
                     .astraScreen(tint: .astraSuccess)
                     .navigationTitle(vehicle == nil ? "Tankowanie" : "Na której stacji tankujesz?")
-#if os(iOS)
                     .navigationBarTitleDisplayMode(.inline)
-#endif
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("Anuluj", systemImage: "xmark") { dismiss() }

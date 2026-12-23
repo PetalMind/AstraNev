@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 
 struct IOSTripPlaceSearch: View {
@@ -185,4 +184,3 @@ struct IOSTripPlaceSearch: View {
     }
 
 }
-#endif

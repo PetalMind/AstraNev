@@ -141,9 +141,7 @@ struct RouteHistoryView: View {
         .astraScreen()
         .navigationTitle("Historia przejazdów")
         .searchable(text: $searchText, prompt: "Szukaj celu lub adresu")
-        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        #endif
         .toolbar {
             if !embeddedInNavigation {
                 ToolbarItem(placement: .cancellationAction) {
@@ -359,9 +357,7 @@ struct RouteHistoryView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        #if os(iOS)
         .scrollDismissesKeyboard(.interactively)
-        #endif
     }
 
     private func tripLink(_ trip: TripRecord) -> some View {
@@ -428,9 +424,7 @@ struct RouteHistoryView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        #if os(iOS)
         .scrollDismissesKeyboard(.interactively)
-        #endif
     }
 }
 
@@ -442,15 +436,11 @@ private struct TripHistoryRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 13) {
-                #if os(iOS)
                 if trip.trace.contains(where: { !$0.startsSegment }) {
                     TripMapThumbnail(trip: trip)
                 } else {
                     placeholder
                 }
-                #else
-                placeholder
-                #endif
                 VStack(alignment: .leading, spacing: 4) {
                     Text(trip.destination.name)
                         .font(.headline).foregroundStyle(Color.naviTextPrimary)

@@ -9,13 +9,8 @@ extension ContentView {
             stationID = identity.cacheKey
         }
         fuelStopEntryCandidates = [FuelStopStation(id: stationID, identity: identity)]
-#if os(iOS)
         placeStore.selectedMapPlaces = []
         showsFuelStopEntry = true
-#else
-        openFuelEntryAfterPlaceDismiss = true
-        placeStore.selectedMapPlaces = []
-#endif
     }
 
     var fuelStopMonitoringKey: String {

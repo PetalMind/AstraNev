@@ -210,11 +210,7 @@ struct SearchEngine {
         // the actual departure point when presenting a route distance or time.
         let routeOrigin = context.origin
         let identities = SearchResultIdentityRegistry()
-        #if os(iOS)
         let usesLocalEstimates = OfflineRoutingStore.shared.preferOffline || OfflineRoutingStore.shared.networkUnavailable
-        #else
-        let usesLocalEstimates = false
-        #endif
         let progressive: ProgressiveSearchEstimates?
         if (intent.intent == .brand || intent.intent == .category), !intent.alongRoute,
            context.mode != .transit, let origin = routeOrigin {
@@ -310,32 +306,26 @@ struct SearchEngine {
                 })
             }
             requests.append(.init {
-                #if os(iOS)
                 if let searchCenter, PhotonCategorySearchProvider.supports(intent, endpoint: photon.endpoint) {
                     return try await PhotonCategorySearchProvider(endpoint: photon.endpoint)
                         .search(intent, near: searchCenter)
                 }
-                #endif
                 return try await photon.search(providerQuery, near: searchCenter, addressesOnly: false, osmTag: photonTag)
             })
             if intent.intent == .place || intent.intent == .unknown, !intent.alongRoute,
                PhotonSearchProvider.houseNumber(in: providerQuery) == nil {
                 requests.append(.init { try await photon.towns(providerQuery, near: searchCenter) })
             }
-            #if os(iOS)
             if let searchCenter, MapKitCategorySearchProvider.supports(intent) {
                 requests.append(.init {
                     try await MapKitCategorySearchProvider().search(intent, near: searchCenter)
                 })
             }
-            #endif
             requests.append(.init {
-                #if os(iOS)
                 if let searchCenter, intent.photonTag == "amenity:fuel",
                    MapKitCategorySearchProvider.supports(intent) {
                     return try await MapKitCategorySearchProvider().searchTextFallback(intent, near: searchCenter)
                 }
-                #endif
                 return try await MapKitSearchProvider().search(providerQuery, near: searchCenter)
             })
             if includeContacts, intent.intent != .category, ContactsAccessStatus.current().canReadContacts {

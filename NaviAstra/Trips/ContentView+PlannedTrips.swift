@@ -1,7 +1,6 @@
 import SwiftUI
 
 extension ContentView {
-    private var tripPlaces: [Destination] { placeStore.places.map(\.navigationDestination) }
     private var tripCurrentOrigin: Destination? {
         guard let location = navigationStore.state.location, location.accuracy >= 0,
               location.accuracy <= 100, Date().timeIntervalSince(location.timestamp) < 120 else { return nil }
@@ -23,26 +22,16 @@ extension ContentView {
 
     var planTripButton: some View {
         Button("Zaplanuj na później", systemImage: "calendar.badge.plus") {
-#if os(iOS)
             beginIOSPlanning(seed: tripDraft, returnToLibrary: false)
-#else
-            plannedTripDraft = tripDraft
-            appRouter.present(.planTrip)
-#endif
         }
         .disabled(navigationStore.state.routePlan == nil || isNavigating)
     }
 
     @ViewBuilder var planTripSheet: some View {
-#if os(iOS)
         iosTripWorkspace(IOSPlannedTripPresentation(seed: plannedTripDraft))
-#else
-        PlannedTripEditor(service: tripPlanning, seed: plannedTripDraft, places: tripPlaces, currentOrigin: tripCurrentOrigin)
-#endif
     }
 
     @ViewBuilder var plannedTripsSheet: some View {
-#if os(iOS)
         IOSPlannedTripsView(service: tripPlanning, focusTripID: tripCoordinator.libraryFocusID,
             navigationIsActive: isNavigating,
             onCreate: { beginIOSPlanning(seed: nil, returnToLibrary: true) },
@@ -50,15 +39,8 @@ extension ContentView {
             onStart: openPlannedTrip,
             onHistory: { appRouter.present(.history) },
             onClose: { tripCoordinator.libraryFocusID = nil; appRouter.dismiss(.plannedTrips) })
-#else
-        PlannedTripsView(service: tripPlanning, places: tripPlaces, currentOrigin: tripCurrentOrigin,
-            onOpen: openPlannedTrip,
-            onHistory: { appRouter.present(.history) },
-            onClose: { appRouter.dismiss(.plannedTrips) })
-#endif
     }
 
-#if os(iOS)
     func beginIOSPlanning(seed: PlannedTrip?, returnToLibrary: Bool) {
         var presentation = IOSPlannedTripPresentation(seed: seed)
         presentation.draft = IOSPlannedTripDraft(seed: seed, currentOrigin: iosPlanningOrigin,
@@ -86,7 +68,6 @@ extension ContentView {
     func finishIOSPlanning() {
         tripCoordinator.finish(router: appRouter)
     }
-#endif
 
     func openPlannedTrip(_ trip: PlannedTrip) {
         guard !isNavigating else {

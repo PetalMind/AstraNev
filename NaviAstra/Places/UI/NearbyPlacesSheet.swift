@@ -634,9 +634,7 @@ struct NearbyPlacesSheet: View {
             .astraScreen()
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle(navigationTitle)
-#if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-#endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Zamknij", systemImage: "xmark") { dismiss() }

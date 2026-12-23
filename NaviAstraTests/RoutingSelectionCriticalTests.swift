@@ -75,7 +75,6 @@ struct RoutingSelectionCriticalTests {
         #expect(decoded.advanced.effectiveRoutePreference == .personalized)
     }
 
-    #if os(iOS)
     @Test(arguments: [170, 171, 442])
     func roadMatchingRetryKeepsTheRequestedItineraryAndRestrictions(errorCode: Int) async throws {
         var requests: [URLRequest] = []
@@ -523,7 +522,6 @@ struct RoutingSelectionCriticalTests {
         #expect(explanation.contains("dalej o 5 km"))
         #expect(explanation.contains("manewry kierunkowe: 0 zamiast 1"))
     }
-    #endif
 
     @Test func preferencesSurvivePersistenceAndRankingPreservesActualETA() throws {
         var preferences = try JSONDecoder().decode(RoutingPreferences.self, from: Data("{\"advanced\":{\"shortest\":true}}".utf8))
@@ -666,7 +664,6 @@ struct RoutingSelectionCriticalTests {
     }
 }
 
-#if os(iOS)
 @MainActor
 private final class PreviewComparisonTrafficProvider: TrafficProvider {
     let routes: [NavigationRoute]
@@ -705,4 +702,3 @@ private final class PreviewComparisonTrafficProvider: TrafficProvider {
     func rasterFlowTileURLTemplate(style: TrafficTileStyle) -> String? { nil }
     func rasterIncidentTileURLTemplate(style: TrafficTileStyle) -> String? { nil }
 }
-#endif

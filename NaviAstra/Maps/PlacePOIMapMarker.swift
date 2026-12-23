@@ -104,21 +104,3 @@ extension PlacePOIMapMarkerKind {
 enum PlacePOIMapPalette {
     static func backgroundHex(dark: Bool) -> UInt32 { dark ? 0x26313D : 0xFFFFFF }
 }
-
-#if os(macOS)
-import AppKit
-
-extension PlacePOIMapPalette {
-    static func accentColor(dark: Bool) -> NSColor {
-        let appearance = NSAppearance(named: dark ? .darkAqua : .aqua) ?? NSAppearance.currentDrawing()
-        let fallback = NSColor(naviHex: dark
-            ? NaviAstraColorPalette.brandPrimaryNight : NaviAstraColorPalette.brandPrimaryDay)
-        guard let namedColor = NSColor(named: NSColor.Name("AccentColor")) else { return fallback }
-        var resolvedColor: NSColor?
-        appearance.performAsCurrentDrawingAppearance {
-            resolvedColor = namedColor.usingColorSpace(.deviceRGB)
-        }
-        return resolvedColor ?? fallback
-    }
-}
-#endif

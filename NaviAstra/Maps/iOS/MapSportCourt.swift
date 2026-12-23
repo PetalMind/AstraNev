@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import simd
 
@@ -264,4 +263,3 @@ struct MapSportCourt {
 
     private func rotated(_ angle: Double) -> SIMD2<Double> { SIMD2(cos(angle), sin(angle)) }
 }
-#endif

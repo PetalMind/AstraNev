@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import Testing
 @testable import NaviAstra
@@ -33,4 +32,3 @@ struct VoiceGuidanceQueueCriticalTests {
         #expect(!VoicePendingGuidancePolicy.supersedes("arrival|A", with: "maneuver|A|stage-1"))
     }
 }
-#endif

@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import Testing
 @testable import NaviAstra
@@ -134,4 +133,3 @@ struct VoiceGuidancePhrasesCriticalTests {
         #expect((result.first?.distanceFromRoute ?? 0) > 3_000)
     }
 }
-#endif

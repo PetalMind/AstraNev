@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 
 struct IOSPlannedTripWorkspace: View {
@@ -458,4 +457,3 @@ extension IOSPlannedTripWorkspace {
         }
     }
 }
-#endif

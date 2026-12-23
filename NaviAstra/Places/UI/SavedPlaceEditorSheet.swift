@@ -76,9 +76,7 @@ struct SavedPlaceEditorSheet: View {
             .astraSheet()
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Edytuj miejsce")
-#if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
-#endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Anuluj", systemImage: "xmark") { dismiss() }

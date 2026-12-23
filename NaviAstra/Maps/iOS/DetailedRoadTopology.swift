@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import CoreGraphics
 
@@ -566,4 +565,3 @@ nonisolated enum DetailedRoadTopology {
         return inside
     }
 }
-#endif

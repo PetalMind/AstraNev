@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import MapLibre
 import simd
@@ -250,4 +249,3 @@ final class MapForestRenderer {
         })
     }
 }
-#endif

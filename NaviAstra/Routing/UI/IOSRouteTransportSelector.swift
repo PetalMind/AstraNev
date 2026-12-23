@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 
 /// Wybór środka transportu: płynąca kapsuła, a przy dużym tekście siatka 2 × 2.
@@ -56,4 +55,3 @@ struct IOSRouteTransportSelector: View {
         .accessibilityLabel("Sposób podróży")
     }
 }
-#endif

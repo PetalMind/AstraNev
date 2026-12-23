@@ -420,7 +420,6 @@ nonisolated struct TrafficIncident: Identifiable, Sendable {
     var alertSymbolName: String { cause == .policeCheckpoint ? "shield.fill" : category.mapSymbolName }
 
     var visualAlert: (title: String, symbolName: String)? {
-#if os(iOS)
         // A provider can group a jam with a separate hazard at the same location.
         if category == .jam || ((category == .cluster || category == .unknown) && events.contains { $0.category == .jam }) {
             if let title = cause.label {
@@ -431,17 +430,14 @@ nonisolated struct TrafficIncident: Identifiable, Sendable {
             })?.category else { return nil }
             return (hazard.mapLabel, hazard.mapSymbolName)
         }
-#endif
         return (alertTitle, alertSymbolName)
     }
 
-#if os(iOS)
     func mapAlert(showsCongestion: Bool) -> (title: String, symbolName: String)? {
         if let visualAlert { return visualAlert }
         guard showsCongestion, category == .jam || events.contains(where: { $0.category == .jam }) else { return nil }
         return (TrafficIncidentCategory.jam.mapLabel, TrafficIncidentCategory.jam.mapSymbolName)
     }
-#endif
 
     var detailDescriptions: [String] {
         var seen = Set<String>()
@@ -449,8 +445,6 @@ nonisolated struct TrafficIncident: Identifiable, Sendable {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty && $0 != alertTitle && seen.insert($0).inserted }
     }
-
-    var mapTitle: String { alertTitle }
 
     var mapSubtitle: String {
         var details = [severity.mapLabel] + detailDescriptions

@@ -2,16 +2,12 @@
 
 - Zwracaj się do użytkownika „Stworco”.
 - Nie twórz pojedynczych testów ani nie proś o testowanie prostych funkcjonalności. Testowanie wykonuj tylko przy zmianach w funkcjonalnościach krytycznych.
-- Zwiększaj wersję aplikacji iOS przy zmianach w jej kodzie; nie zwiększaj wersji zamrożonej aplikacji macOS.
+- Zwiększaj wersję aplikacji iOS przy zmianach w jej kodzie.
 
 ## Zakres rozwoju: wyłącznie iOS
 
 - Aktywnie rozwijamy wyłącznie aplikację iOS oraz jej widżety. Dokumentacja funkcji, instrukcje budowania i zmiany agentów mają dotyczyć iOS.
-- Wersja macOS jest zamrożona i odłączona od aktywnych celów Xcode. Nie edytuj, nie rozwijaj, nie naprawiaj, nie buduj ani nie przywracaj tej wersji bez wyraźnego polecenia Stworcy dotyczącego macOS.
-- Chronione są: `NaviAstra/Maps/macOS/`, `NaviAstra/Maps/MacMapView.swift`, `NaviAstra/Maps/MacMapAnnotations.swift`, `NaviAstra/Maps/MacMapCameraAnimator.swift`, `Config/NaviAstra-macOS-Info.plist`, `NaviAstraMac.entitlements` i `archive/macos/`.
-- W `NaviAstra.xcodeproj/project.pbxproj` pozostaw bez zmian nieaktywne obiekty wersji macOS o identyfikatorach zaczynających się od `A200`. Nie dodawaj `NaviAstraMac` do listy celów, produktów ani aktywnych schematów.
-- W plikach współdzielonych pozostaw bez zmian gałęzie `#if os(macOS)` / `#elseif os(macOS)` i inne fragmenty przeznaczone tylko dla macOS. Wspólną logikę można zmieniać na potrzeby iOS; nie dodawaj przy tym dostosowań ani nowych funkcji dla macOS.
-- Zlecenie zmiany iOS lub kodu współdzielonego nie stanowi zgody na zmiany wersji macOS. Nie używaj jej kompilacji jako zastępstwa weryfikacji iOS.
+- Wersja macOS została porzucona i usunięta w iOS 1.1.208. Nie przywracaj jej i nie dodawaj kodu, zasobów, celów ani warunków `#if os(...)` dla macOS bez wyraźnego polecenia Stworcy.
 
 ## Język i formatowanie
 

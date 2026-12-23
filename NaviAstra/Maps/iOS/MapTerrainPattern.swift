@@ -1,4 +1,3 @@
-#if os(iOS)
 import CoreGraphics
 
 /// Small, seamless fields of flat facets, for ground materials.
@@ -108,4 +107,3 @@ enum MapTerrainPattern {
         return context.makeImage()
     }
 }
-#endif

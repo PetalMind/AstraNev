@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 
 /// The complete glyph contract is shared by the iOS sprite renderer and the road atlas.
@@ -59,4 +58,3 @@ nonisolated enum DetailedRoadArrowGeometry {
         return paths
     }
 }
-#endif

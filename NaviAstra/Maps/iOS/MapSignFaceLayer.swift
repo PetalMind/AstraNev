@@ -1,4 +1,3 @@
-#if os(iOS)
 import MapLibre
 import MetalKit
 import UIKit
@@ -158,4 +157,3 @@ final class MapSignFaceLayer: MLNCustomStyleLayer {
     }
     """
 }
-#endif

@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import MapLibre
 
@@ -57,4 +56,3 @@ nonisolated struct OfflineMapBounds: Codable, Equatable, Sendable {
                             ne: CLLocationCoordinate2D(latitude: north, longitude: east))
     }
 }
-#endif

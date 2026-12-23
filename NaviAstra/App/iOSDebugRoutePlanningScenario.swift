@@ -1,4 +1,4 @@
-#if DEBUG && os(iOS)
+#if DEBUG
 import Foundation
 
 /// An explicit UI regression scenario for the physical-device test runner.

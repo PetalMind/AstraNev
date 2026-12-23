@@ -238,13 +238,11 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
     }
 
     private func routeData(for request: URLRequest, mode: TransportMode) async throws -> (Data, Bool) {
-        #if os(iOS)
         let store = OfflineRoutingStore.shared
         if store.preferOffline || (store.networkUnavailable && store.activePack != nil) {
             guard let body = request.httpBody else { throw RoutingError.invalidResponse }
             return (try await OfflineRoutingEngine.shared.route(request: body, pack: store.activePack, mode: mode), true)
         }
-        #endif
         do {
             try await ValhallaRequestGate.shared.waitUntilAllowed(for: endpoint)
             let (data, response) = try await routeTransport(request)
@@ -252,7 +250,6 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
             return (data, false)
         } catch {
             try RoadRoutingContext.checkCancellation()
-            #if os(iOS)
             let connectionErrors: [URLError.Code] = [.notConnectedToInternet, .networkConnectionLost,
                 .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .timedOut]
             if let failure = error as? URLError, connectionErrors.contains(failure.code), let pack = store.activePack {
@@ -260,7 +257,6 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
                 guard let body = request.httpBody else { throw RoutingError.invalidResponse }
                 return (try await OfflineRoutingEngine.shared.route(request: body, pack: pack, mode: mode), true)
             }
-            #endif
             if error is URLError { throw RoutingError.network }
             throw error
         }

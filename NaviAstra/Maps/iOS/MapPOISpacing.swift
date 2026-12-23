@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 
 /// O pokazaniu punktu decyduje wolne miejsce wokół niego, a nie sam poziom zbliżenia.
@@ -75,4 +74,3 @@ nonisolated enum MapPOISpacing {
         return result
     }
 }
-#endif

@@ -1,6 +1,6 @@
 # Ulepszenia wyznaczania tras w iOS
 
-Zmiany dotyczą aktywnej aplikacji iOS i jej współdzielonej logiki. Wersja macOS pozostaje zamrożona.
+Zmiany dotyczą aktywnej aplikacji iOS.
 
 ## Stan weryfikacji
 
@@ -54,4 +54,4 @@ Planowanie bliskiego wyjazdu porównuje ruch na wariantach. Potwierdzona blokada
 
 Historia przejazdu samochodowego zachowuje przewidywane ETA co minutę i po zmianie trasy, maksymalnie 1440 obserwacji (starsze próbki są przerzedzane). Same obserwacje jakości nie zawierają współrzędnych ani nazw celu. Dotychczasowy zapis śladu GPS pozostaje osobną częścią historii.
 
-W diagnostyce można odtworzyć pomiary z ukończonych przejazdów z pokryciem zapisu co najmniej 80% i wyeksportować JSON. Raport porównuje historyczne przewidywania z rzeczywistym czasem przyjazdu oraz pokazuje liczbę przeliczeń. Przerwane przejazdy nie są traktowane jako dotarcie do celu. Zmiana celu lub postojów w trakcie jazdy unieważnia pomiar jakości tego przejazdu, aby nie przypisywać zmiany planu błędowi ETA. Różnica czasu nadal obejmuje nieplanowane postoje, a liczba przeliczeń nie dowodzi, że były zbędne. Dane do kalibracji zbierają się dopiero podczas rzeczywistych podróży; nie zastępujemy ich wynikami syntetycznymi.
+`RouteQualityReplay` odtwarza w testach pomiary z ukończonych przejazdów z pokryciem zapisu co najmniej 80%; ekran raportu usunięto w iOS 1.1.208. Porównuje historyczne przewidywania z rzeczywistym czasem przyjazdu oraz pokazuje liczbę przeliczeń. Przerwane przejazdy nie są traktowane jako dotarcie do celu. Zmiana celu lub postojów w trakcie jazdy unieważnia pomiar jakości tego przejazdu, aby nie przypisywać zmiany planu błędowi ETA. Różnica czasu nadal obejmuje nieplanowane postoje, a liczba przeliczeń nie dowodzi, że były zbędne. Dane do kalibracji zbierają się dopiero podczas rzeczywistych podróży; nie zastępujemy ich wynikami syntetycznymi.

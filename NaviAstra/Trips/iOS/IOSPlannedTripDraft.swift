@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import Observation
 import OSLog
@@ -286,4 +285,3 @@ final class IOSPlannedTripDraft {
     func invalidatePreview() { cancelCalculation(); calculatedKey = nil }
     func cancel() { cancelCalculation(); geocodingTask?.cancel() }
 }
-#endif

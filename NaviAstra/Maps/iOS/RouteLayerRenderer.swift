@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import MapLibre
 import QuartzCore
@@ -983,4 +982,3 @@ final class RouteLayerRenderer {
     }
 
 }
-#endif

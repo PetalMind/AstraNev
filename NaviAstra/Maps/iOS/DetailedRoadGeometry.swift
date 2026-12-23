@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import CoreGraphics
 
@@ -456,4 +455,3 @@ nonisolated enum DetailedRoadGeometry {
         return nil
     }
 }
-#endif
