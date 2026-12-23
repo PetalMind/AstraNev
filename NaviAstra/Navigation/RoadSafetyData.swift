@@ -537,11 +537,18 @@ nonisolated struct RoadDataSnapshot: Codable, Sendable {
 
 protocol RoadDataProvider: Sendable {
     func load(for route: [Coordinate]) async throws -> RoadDataSnapshot
+    /// Delivers the road ahead of `position` first; `onPartial` gets everything loaded so far.
+    func load(for route: [Coordinate], from position: Double,
+              onPartial: @escaping @Sendable (RoadDataSnapshot) async -> Void) async throws -> RoadDataSnapshot
     func loadSpeedLimits(near coordinate: Coordinate) async throws -> RoadDataSnapshot?
     func loadSpeedLimits(near coordinate: Coordinate, along corridor: [Coordinate]) async throws -> RoadDataSnapshot?
 }
 
 extension RoadDataProvider {
+    func load(for route: [Coordinate], from position: Double,
+              onPartial: @escaping @Sendable (RoadDataSnapshot) async -> Void) async throws -> RoadDataSnapshot {
+        try await load(for: route)
+    }
     func loadSpeedLimits(near coordinate: Coordinate) async throws -> RoadDataSnapshot? { nil }
     func loadSpeedLimits(near coordinate: Coordinate, along corridor: [Coordinate]) async throws -> RoadDataSnapshot? {
         try await loadSpeedLimits(near: coordinate)
@@ -603,27 +610,22 @@ struct OpenStreetMapRoadDataProvider: RoadDataProvider {
     }
 
     func load(for route: [Coordinate]) async throws -> RoadDataSnapshot {
+        try await load(for: route, from: 0) { _ in }
+    }
+
+    func load(for route: [Coordinate], from position: Double,
+              onPartial: @escaping @Sendable (RoadDataSnapshot) async -> Void) async throws -> RoadDataSnapshot {
         guard route.count > 1 else { throw RoadDataError.invalidRoute }
-        let cacheKey = Self.cacheKey(route)
-        if let cached = await RoadDataLocalCache.shared.snapshot(for: cacheKey) { return cached }
-        let query = Self.query(route: route)
-        let endpoints = [endpoint] + MapRoadPOIEndpoint.urls.filter { $0 != endpoint }
-        var response: OverpassResponse?
-        var lastError: Error = RoadDataError.unavailable
-        for endpoint in endpoints {
-            do {
-                response = try await Self.download(query: query, endpoint: endpoint)
-                break
-            } catch {
-                try Task.checkCancellation()
-                lastError = error
-            }
-        }
-        guard let decoded = response else { throw lastError }
-        try Task.checkCancellation()
-        let snapshot = await Self.roadSnapshot(from: decoded)
-        await RoadDataLocalCache.shared.store(snapshot, for: cacheKey)
-        return snapshot
+        let endpoint = endpoint
+        return try await RoadDataSections.load(for: route, from: position, cached: { section in
+            await RoadDataLocalCache.shared.snapshot(for: Self.sectionCacheKey(section.coordinates))
+        }, download: { section in
+            // The transport itself falls back to the second server.
+            let response = try await Self.download(query: Self.query(route: section.coordinates), endpoint: endpoint)
+            let snapshot = await Self.roadSnapshot(from: response)
+            await RoadDataLocalCache.shared.store(snapshot, for: Self.sectionCacheKey(section.coordinates))
+            return snapshot
+        }, onPartial: onPartial)
     }
 
     private static func download(query: String, endpoint: URL, priority: Bool = false) async throws -> OverpassResponse {
@@ -673,8 +675,16 @@ struct OpenStreetMapRoadDataProvider: RoadDataProvider {
     }
 
     private static func cacheKey(_ route: [Coordinate]) -> String {
+        "road-safety-v7-" + hash(sampled(route, maxStep: 800))
+    }
+
+    nonisolated private static func sectionCacheKey(_ section: [Coordinate]) -> String {
+        "road-section-v1-" + hash(section)
+    }
+
+    nonisolated private static func hash(_ coordinates: [Coordinate]) -> String {
         var hash: UInt64 = 14_695_981_039_346_656_037
-        for coordinate in sampled(route, maxStep: 800) {
+        for coordinate in coordinates {
             for value in [coordinate.latitude, coordinate.longitude] {
                 let quantized = Int64((value * 100_000).rounded())
                 for byte in withUnsafeBytes(of: quantized.littleEndian, Array.init) {
@@ -682,11 +692,12 @@ struct OpenStreetMapRoadDataProvider: RoadDataProvider {
                 }
             }
         }
-        return "road-safety-v7-" + String(format: "%016llx", hash)
+        return String(format: "%016llx", hash)
     }
 
-    private static func query(route: [Coordinate]) -> String {
-        let centers = sampled(route, maxStep: 800).map {
+    nonisolated private static func query(route: [Coordinate]) -> String {
+        // Overpass measures `around` from the line joining these points.
+        let centers = RoadDataSections.simplified(route).map {
             String(format: "%.5f,%.5f", locale: Locale(identifier: "en_US_POSIX"), arguments: [$0.latitude, $0.longitude])
         }.joined(separator: ",")
         let roads = "way(around:120,\(centers))[highway~\"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street|service|track|road)$\"]"
@@ -694,23 +705,10 @@ struct OpenStreetMapRoadDataProvider: RoadDataProvider {
         [out:json][timeout:25];
         (
           \(roads);
-          \(roads)[maxspeed];
-          \(roads)[maxheight];
-          \(roads)[maxweight];
-          \(roads)["maxweightrating:hgv"];
-          \(roads)[hgv="no"];
           node(around:120,\(centers))[maxweight];
           node(around:120,\(centers))["maxweightrating:hgv"];
           node(around:120,\(centers))[hgv="no"];
           node(around:120,\(centers))[maxheight];
-          \(roads)[\"maxspeed:forward\"];
-          \(roads)[\"maxspeed:backward\"];
-          \(roads)[\"maxspeed:conditional\"];
-          \(roads)[\"maxspeed:forward:conditional\"];
-          \(roads)[\"maxspeed:backward:conditional\"];
-          \(roads)[\"source:maxspeed\"~\"^PL:\"];
-          \(roads)[\"maxspeed:type\"~\"^PL:\"];
-          \(roads)[\"zone:traffic\"~\"^PL:\"];
           node(around:120,\(centers))[highway=\"speed_camera\"];
           node(around:120,\(centers))[enforcement=\"traffic_signals\"];
           node(around:120,\(centers))[\"camera:type\"=\"red_light\"];

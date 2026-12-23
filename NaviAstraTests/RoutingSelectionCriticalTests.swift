@@ -201,6 +201,77 @@ struct RoutingSelectionCriticalTests {
         #expect(RouteProgressGeometry(coordinates: points).length == geometry.length)
     }
 
+    @Test func longRouteLoadsSignsInPartsAndKeepsThemWhenTheServerFails() async throws {
+        actor Server {
+            struct Busy: Error {}
+            var saved: [String: RoadDataSnapshot] = [:]
+            var requests: [Double] = []
+            var partial: [Int] = []
+            var failing = false
+            private static func key(_ section: RoadDataSection) -> String {
+                "\(section.coordinates.first!)-\(section.coordinates.count)-\(section.coordinates.last!)"
+            }
+            func cached(_ section: RoadDataSection) -> RoadDataSnapshot? { saved[Self.key(section)] }
+            func received(_ snapshot: RoadDataSnapshot) { partial.append(snapshot.alerts.count) }
+            func setFailing(_ value: Bool) { failing = value; requests = []; partial = [] }
+            func download(_ section: RoadDataSection) throws -> RoadDataSnapshot {
+                requests.append(section.endDistance)
+                if failing, requests.count > 2 { throw Busy() }
+                // Boundary signs are deliberately present in both neighbouring sections.
+                let snapshot = RoadDataSnapshot(speedSegments: [], alerts: section.coordinates.map {
+                    RoadSafetyAlert(id: "sign-\($0.latitude)-\($0.longitude)", type: .speedCamera, coordinate: $0,
+                                    source: .openStreetMap)
+                }, fetchedAt: .now, roadSegments: [])
+                saved[Self.key(section)] = snapshot
+                return snapshot
+            }
+        }
+        let route = (0..<6_000).map {
+            Coordinate(latitude: 50 + Double($0) * 0.0004, longitude: 20 + 0.004 * sin(Double($0) / 15))
+        }
+        let server = Server()
+        func load(_ route: [Coordinate], from position: Double = 0) async throws -> RoadDataSnapshot {
+            try await RoadDataSections.load(for: route, from: position, cached: { await server.cached($0) },
+                                            download: { try await server.download($0) },
+                                            onPartial: { await server.received($0) })
+        }
+        let sections = RoadDataSections.split(route)
+        #expect(sections.count > 5)
+        #expect(sections.first?.coordinates.first == route.first && sections.last?.coordinates.last == route.last)
+        #expect(zip(sections, sections.dropFirst()).allSatisfy { $0.coordinates.last == $1.coordinates.first })
+
+        // The server fails halfway: the driver keeps the nearest signs.
+        await server.setFailing(true)
+        let interrupted = try await load(route)
+        #expect(interrupted.unavailableSources == ["OpenStreetMap"])
+        #expect(interrupted.alerts.count == sections[0].coordinates.count + sections[1].coordinates.count - 1)
+        #expect(await server.requests.count == 4)
+
+        // A later attempt never shows less than before, asks only for the rest,
+        // and begins with the road ahead.
+        await server.setFailing(false)
+        let position = sections[3].endDistance - 1
+        let complete = try await load(route, from: position)
+        #expect(complete.unavailableSources == nil && complete.alerts.count == route.count)
+        #expect(await server.requests.first == sections[3].endDistance)
+        #expect(await server.requests.last == sections[2].endDistance)
+        #expect(await server.partial.first == interrupted.alerts.count)
+
+        // After a detour at the start the unchanged remainder needs no download.
+        await server.setFailing(false)
+        let detour = (0..<200).map { Coordinate(latitude: 50 + Double($0) * 0.0004, longitude: 20.05) }
+        _ = try await load(detour + route.dropFirst(200))
+        #expect(await server.requests.count <= 2)
+
+        // Fewer points in the request, but the corridor still follows every bend.
+        let line = RoadDataSections.simplified(sections[1].coordinates)
+        #expect(line.count < sections[1].coordinates.count / 2)
+        let geometry = RouteProgressGeometry(coordinates: line)
+        #expect(sections[1].coordinates.allSatisfy {
+            (geometry.nearestProjection(to: $0)?.distanceFromRoute ?? .infinity) < 12
+        })
+    }
+
     @Test func roadMatchingRetryStopsAfterOneAttemptAndSkipsUnrelatedFailures() async {
         let noRoad = #"{"error_code":171}"#
         for (status, body, expectedCount) in [

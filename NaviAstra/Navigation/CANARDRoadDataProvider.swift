@@ -195,30 +195,44 @@ struct CombinedRoadDataProvider: RoadDataProvider {
     }
 
     func load(for route: [Coordinate]) async throws -> RoadDataSnapshot {
-        guard CANARDRoadDataProvider.covers(route) else { return try await osm.load(for: route) }
-        async let osmResult = RoadSafetyFetch.capture { try await osm.load(for: route) }
-        async let canardResult = RoadSafetyFetch.capture { try await CANARDRoadDataProvider.shared.load() }
-        let (osmData, canardData) = await (osmResult, canardResult)
-        try Task.checkCancellation()
-        switch (osmData, canardData) {
-        case (.success(let base), .success(let official)):
-            return await Self.combined(base, official)
-        case (.success(let base), .failure):
-            return RoadDataSnapshot(speedSegments: base.speedSegments, alerts: base.alerts,
-                                    fetchedAt: base.fetchedAt, unavailableSources: ["CANARD"],
-                                    roadSegments: base.roadSegments)
-        case (.failure, .success(let official)):
-            return RoadDataSnapshot(speedSegments: [], alerts: official.alerts,
-                                    fetchedAt: official.fetchedAt, unavailableSources: ["OpenStreetMap"])
-        case (.failure(let error), .failure): throw error
+        try await load(for: route, from: 0) { _ in }
+    }
+
+    func load(for route: [Coordinate], from position: Double,
+              onPartial: @escaping @Sendable (RoadDataSnapshot) async -> Void) async throws -> RoadDataSnapshot {
+        guard CANARDRoadDataProvider.covers(route) else {
+            return try await osm.load(for: route, from: position, onPartial: onPartial)
+        }
+        let official = Task { await RoadSafetyFetch.capture { try await CANARDRoadDataProvider.shared.load() } }
+        do {
+            let base = try await osm.load(for: route, from: position) { partial in
+                await onPartial(Self.combined(partial, official.value))
+            }
+            let result = await Self.combined(base, official.value)
+            try Task.checkCancellation()
+            return result
+        } catch {
+            try Task.checkCancellation()
+            guard case .success(let devices) = await official.value else { throw error }
+            try Task.checkCancellation()
+            return RoadDataSnapshot(speedSegments: [], alerts: devices.alerts,
+                                    fetchedAt: devices.fetchedAt, unavailableSources: ["OpenStreetMap"])
         }
     }
 
     /// Every official device is compared with every OSM alert, so keep it off the main actor.
     @concurrent private static func combined(_ base: RoadDataSnapshot,
-                                             _ official: RoadDataSnapshot) async -> RoadDataSnapshot {
-        RoadDataSnapshot(speedSegments: base.speedSegments, alerts: merge(base.alerts, official.alerts),
-                         fetchedAt: min(base.fetchedAt, official.fetchedAt), roadSegments: base.roadSegments)
+                                             _ official: Result<RoadDataSnapshot, Error>) async -> RoadDataSnapshot {
+        switch official {
+        case .success(let devices):
+            return RoadDataSnapshot(speedSegments: base.speedSegments, alerts: merge(base.alerts, devices.alerts),
+                                    fetchedAt: min(base.fetchedAt, devices.fetchedAt),
+                                    unavailableSources: base.unavailableSources, roadSegments: base.roadSegments)
+        case .failure:
+            return RoadDataSnapshot(speedSegments: base.speedSegments, alerts: base.alerts, fetchedAt: base.fetchedAt,
+                                    unavailableSources: (base.unavailableSources ?? []) + ["CANARD"],
+                                    roadSegments: base.roadSegments)
+        }
     }
 
     nonisolated static func merge(_ osm: [RoadSafetyAlert], _ official: [RoadSafetyAlert]) -> [RoadSafetyAlert] {

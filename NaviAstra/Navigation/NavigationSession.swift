@@ -932,34 +932,20 @@ final class NavigationSession {
         roadDataTask = Task { @MainActor [weak self] in
             guard let self else { return }
             do {
-                let snapshot = try await provider.load(for: roadCoordinates)
+                let position = self.state.roadAlertRouteDistance
+                let snapshot = try await provider.load(for: roadCoordinates, from: position) { [weak self] partial in
+                    let alerts = await partial.matchedAlertsInBackground(on: roadCoordinates)
+                    await self?.applyRoadData(partial, alerts: alerts, status: .loading,
+                                              routeID: routeID, generation: generation)
+                }
                 let alerts = await snapshot.matchedAlertsInBackground(on: roadCoordinates)
-                guard !Task.isCancelled, generation == self.roadDataGeneration,
-                      self.state.route?.id == routeID,
-                      self.usesRoadVoiceGuidance else { return }
-                self.speedLimitDistanceTracker.sourcesChanged()
-                self.roadDataSnapshot = snapshot
-                self.state.roadSafetyAlerts = alerts
-                self.state.roadAlertRoadSegments = snapshot.roadSegments ?? snapshot.speedSegments
-                self.state.roadSafetyStatus = snapshot.unavailableSources.flatMap { sources in
+                let status: RoadSafetyStatus = snapshot.unavailableSources.flatMap { sources in
                     sources.isEmpty ? nil : .partial("Niedostępne źródło: " + sources.joined(separator: ", "))
                 } ?? .available
-                self.updateProgress()
-                if let location = self.state.location,
-                   self.state.status == .navigating || self.state.status == .rerouting,
-                   self.state.transportMode == .car {
-                    self.refreshSpeedLimit(for: location, force: true)
-                }
-                if snapshot.unavailableSources?.isEmpty == false {
-                    try await Task.sleep(nanoseconds: 60_000_000_000)
-                    guard !Task.isCancelled, generation == self.roadDataGeneration,
-                          self.state.route?.id == routeID, self.usesRoadVoiceGuidance else { return }
-                    self.loadRoadData(for: route, isRetry: true)
-                }
+                self.applyRoadData(snapshot, alerts: alerts, status: status, routeID: routeID, generation: generation)
+                guard snapshot.unavailableSources?.isEmpty == false else { return }
             } catch {
-                guard !Task.isCancelled, generation == self.roadDataGeneration,
-                      self.state.route?.id == routeID,
-                      self.usesRoadVoiceGuidance else { return }
+                guard self.acceptsRoadData(routeID: routeID, generation: generation) else { return }
                 self.speedLimitDistanceTracker.sourcesChanged()
                 self.state.speedLimitRemainingMeters = nil
                 self.roadDataSnapshot = nil
@@ -967,6 +953,30 @@ final class NavigationSession {
                 self.state.roadAlertRoadSegments = nil
                 self.state.roadSafetyStatus = .unavailable(RoutingErrorMessage.text(for: error))
             }
+            // Saved sections are not downloaded again; only the missing ones are.
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+            guard self.acceptsRoadData(routeID: routeID, generation: generation) else { return }
+            self.loadRoadData(for: route, isRetry: true)
+        }
+    }
+
+    private func acceptsRoadData(routeID: UUID, generation: Int) -> Bool {
+        !Task.isCancelled && generation == roadDataGeneration && state.route?.id == routeID && usesRoadVoiceGuidance
+    }
+
+    private func applyRoadData(_ snapshot: RoadDataSnapshot, alerts: [RoadSafetyAlert], status: RoadSafetyStatus,
+                               routeID: UUID, generation: Int) {
+        guard acceptsRoadData(routeID: routeID, generation: generation) else { return }
+        speedLimitDistanceTracker.sourcesChanged()
+        roadDataSnapshot = snapshot
+        state.roadSafetyAlerts = alerts
+        state.roadAlertRoadSegments = snapshot.roadSegments ?? snapshot.speedSegments
+        state.roadSafetyStatus = status
+        updateProgress()
+        if let location = state.location,
+           state.status == .navigating || state.status == .rerouting,
+           state.transportMode == .car {
+            refreshSpeedLimit(for: location, force: true)
         }
     }
 
