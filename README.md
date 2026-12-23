@@ -2,6 +2,8 @@
 
 Natywna aplikacja nawigacyjna dla iOS w SwiftUI. Mapa używa MapLibre Native i kafli OpenFreeMap.
 
+W iOS 1.1.206 (208) usunięto zgłaszanie zdarzeń drogowych i sterowanie głosem: asystenta „Astra”, Skróty oraz mikrofon w wyszukiwarce. Aplikacja nie prosi już o dostęp do mikrofonu ani rozpoznawania mowy. Komunikaty głosowe nawigacji działają bez zmian. [Audio](docs/AUDIO.md).
+
 W iOS 1.1.205 (207) przejścia dla pieszych i progi zwalniające są namalowane na jezdni zamiast oznaczone pinezkami. [Szczegóły drogowe](docs/ROAD_GUIDANCE_AND_POI.md#szczegóły-drogowe).
 
 W iOS 1.1.204 (206) liczba miejsc na mapie zależy od wolnego miejsca wokół nich, bezimienne parkingi nie zasłaniają już okolicy, znaki nie nachodzą na siebie, a odległości mają jeden polski zapis. [Odstępy i liczba miejsc](docs/OTOCZENIE_MAPY.md#odstępy-i-liczba-miejsc).
@@ -16,7 +18,7 @@ W iOS 1.1.199 (201) boiska mają linie o właściwych proporcjach, pobocza i dok
 
 W iOS 1.1.198 (200) wszystkie budynki mają wspólną paletę i światło, a z bliska nowe elewacje i dachy. Modele budynków Kenney usunięto. [Wygląd budynków](docs/OTOCZENIE_MAPY.md#wygląd-budynków).
 
-W iOS 1.1.197 (199) przyciski mapy podczas jazdy stoją pionowo przy prawej krawędzi i są większe. Zgłoszenie zdarzenia i podgląd całej trasy są dostępne jednym stuknięciem. [Przyciski podczas jazdy](docs/ASTRA_GLASS.md#przyciski-podczas-jazdy).
+W iOS 1.1.197 (199) przyciski mapy podczas jazdy stoją pionowo przy prawej krawędzi i są większe. Podgląd całej trasy jest dostępny jednym stuknięciem. [Przyciski podczas jazdy](docs/ASTRA_GLASS.md#przyciski-podczas-jazdy).
 
 W iOS 1.1.196 (198) dolny panel pokazuje pełny czas i dystans, a zwinięty panel jazdy także korki. Można go unieść za całą powierzchnię i zostaje na miejscu podczas liczenia trasy. [Dolny panel mapy](docs/ASTRA_GLASS.md#dolny-panel-mapy).
 
@@ -48,7 +50,7 @@ Kamera samochodowa „Nurt” dostosowuje widok do czasu do manewru, krzywizny t
 
 ## Dostępne funkcje
 
-- Wyszukiwanie miejsc przez Photon i Apple MapKit, z GUGiK UUG do zatwierdzonych polskich adresów i reverse geocodingu wskazanego punktu w Polsce; pole obsługuje też wyszukiwanie głosem po polsku. Osobny zakres wyszukuje przystanki w obszarach z danymi Transitous oraz lokalne stacje i linie kolejowe i MPK Łódź. Tryby podróży to Auto, Pieszo, Rower i Komunikacja publiczna. Dotknięcie POI na mapie otwiera kartę bez zmiany celu; jeśli pod dotknięciem jest kilka obiektów, można wybrać właściwy. Karta pokazuje od razu podstawowe dane, a adres, godziny, telefon, stronę, dostępność dla wózków i oznaczenia parkingu dociąga z OpenStreetMap. Godziny i status na przewidywany przyjazd są widoczne także w zwykłych wynikach wyszukiwania. Braki uzupełnia oficjalny lokalizator Biedronki, dane strukturalne strony konkretnej placówki i powiązana encja Wikidata. Cache ma osobne terminy dla godzin, kontaktu i adresu. Podczas nawigacji karta proponuje dodanie miejsca jako przystanku i szacuje czas objazdu. Valhalla wyznacza trasy samochodowe, piesze i rowerowe; GPS, rerouting i komunikaty głosowe działają dla tych tras.
+- Wyszukiwanie miejsc przez Photon i Apple MapKit, z GUGiK UUG do zatwierdzonych polskich adresów i reverse geocodingu wskazanego punktu w Polsce. Osobny zakres wyszukuje przystanki w obszarach z danymi Transitous oraz lokalne stacje i linie kolejowe i MPK Łódź. Tryby podróży to Auto, Pieszo, Rower i Komunikacja publiczna. Dotknięcie POI na mapie otwiera kartę bez zmiany celu; jeśli pod dotknięciem jest kilka obiektów, można wybrać właściwy. Karta pokazuje od razu podstawowe dane, a adres, godziny, telefon, stronę, dostępność dla wózków i oznaczenia parkingu dociąga z OpenStreetMap. Godziny i status na przewidywany przyjazd są widoczne także w zwykłych wynikach wyszukiwania. Braki uzupełnia oficjalny lokalizator Biedronki, dane strukturalne strony konkretnej placówki i powiązana encja Wikidata. Cache ma osobne terminy dla godzin, kontaktu i adresu. Podczas nawigacji karta proponuje dodanie miejsca jako przystanku i szacuje czas objazdu. Valhalla wyznacza trasy samochodowe, piesze i rowerowe; GPS, rerouting i komunikaty głosowe działają dla tych tras.
 - Karta parkingu pokazuje znane z OSM opłaty i warunki, taryfę, godziny, limit postoju, dostęp, pojemność oraz reguły dla lewej i prawej strony ulicy. Brak tagu opłaty nie jest traktowany jako informacja o bezpłatnym postoju; bieżąca liczba wolnych miejsc nie jest dostępna.
 - Planowanie tras komunikacją publiczną, wyszukiwanie przystanków, tablice odjazdów, komunikaty i przystanki na mapie korzystają z Transitous w regionach objętych jego źródłami danych. Realtime zależy od konkretnego feedu; rzeczywiste pozycje pojazdów pochodzą obecnie wyłącznie z miejskiego feedu MPK Łódź. Przy komunikatach głosowych aplikacja prowadzi do przystanku, ostrzega dwa przystanki przed wysiadką i zapowiada przesiadkę. Rozpoczęta na pierwszym planie sesja lokalizacji jest utrzymywana podczas aktywnego prowadzenia w tle, także z uprawnieniem „Podczas używania”; zakończenie podróży wyłącza aktualizacje nawigacyjne.
 - Lokalny indeks rozkładów kolejowych i MPK pozostaje dostępny dla uzupełniającego wyszukiwania stacji i linii oraz lokalnych tablic, niezależnie od routingu Transitous. Krajowy feed pochodzi z [mkuran.pl/gtfs](https://mkuran.pl/gtfs/) i jest przetwarzany z danych PKP PLK oraz Kolei Mazowieckich; nie obejmuje WKD, a feed realtime może okresowo zatrzymywać aktualizacje. Planowanie EV filtruje ładowarki po złączach, mocy i znanym statusie OSM oraz dolicza szacowany czas ładowania.
@@ -69,7 +71,7 @@ Szczegółowy opis algorytmu i danych używanych do wyznaczania tras komunikacj�
 
 Podstawy wyznaczania tras samochodowych, preferencje kierowcy, wpływ ruchu na ETA i wybór wariantu, objazdy, planowanie EV oraz ograniczenia opisuje [docs/CAR_ROUTING.md](docs/CAR_ROUTING.md).
 
-Pomiary TomTom są uzupełniane kaskadowo o oficjalne komunikaty GDDKiA przy braku zdarzeń lub niedostępności źródła. Zgłoszenia lokalne zapisują rodzaj zdarzenia, świeżą pozycję GPS i bieżący czas; są ważne przez 30 minut. Przycisk „Zgłoś” jest ukryty podczas aktywnej nawigacji. Uczenie tras działa lokalnie i automatycznie, także bez paczki offline; powtarzany własny wariant może zmieniać kolejne propozycje Valhalli. Własne współdzielenie jest opcjonalne i domyślnie nie jest skonfigurowane. Komunikaty i zgłoszenia nie są dodatkowymi pomiarami prędkości. Zakres, źródła, ograniczenia bezpłatności, prywatność i wynik instalacji opisuje [docs/TOMTOM.md](docs/TOMTOM.md).
+Pomiary TomTom są uzupełniane kaskadowo o oficjalne komunikaty GDDKiA przy braku zdarzeń lub niedostępności źródła. Uczenie tras działa lokalnie i automatycznie, także bez paczki offline; powtarzany własny wariant może zmieniać kolejne propozycje Valhalli. Komunikaty GDDKiA nie są dodatkowymi pomiarami prędkości. Zakres, źródła, ograniczenia bezpłatności, prywatność i wynik instalacji opisuje [docs/TOMTOM.md](docs/TOMTOM.md).
 
 Opis palety barw interfejsu, tras, zdarzeń oraz mapy znajduje się w [docs/COLORS.md](docs/COLORS.md).
 

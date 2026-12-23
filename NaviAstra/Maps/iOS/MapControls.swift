@@ -45,14 +45,14 @@ extension ContentView {
     private var showsNavigationTools: Bool {
         let panelIsLow = placeStore.selectedMapPlaces.isEmpty
             ? navigationPanelDetent == .peek : selectedMapPlaceDetent == .peek
-        return panelIsLow && !isMapBottomSheetDragging && !voiceAssistant.isPresented
+        return panelIsLow && !isMapBottomSheetDragging
     }
 
     private func drivingControlsColumn(target: CGFloat) -> some View {
         GlassEffectContainer(spacing: 8) {
             VStack(spacing: DrivingControlsLayout.spacing) {
                 if showsNavigationTools {
-                    drivingTools(vertical: true, size: target)
+                    drivingTools(size: target)
                         .transition(.opacity)
                 }
                 mapPositionControl(size: target)
@@ -72,7 +72,7 @@ extension ContentView {
             Spacer(minLength: 0)
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: condensed ? 6 : 10) {
-                    drivingTools(vertical: false, size: controlSize)
+                    drivingTools(size: controlSize)
                         .fixedSize()
                     mapPositionControl(size: controlSize)
                 }
@@ -81,23 +81,10 @@ extension ContentView {
     }
 
     /// Tylko działania potrzebne w trakcie jazdy. Wygląd i warstwy mapy są w panelu podróży.
-    private func drivingTools(vertical: Bool, size: CGFloat) -> some View {
-        let layout = vertical
-            ? AnyLayout(VStackLayout(spacing: 4))
-            : AnyLayout(HStackLayout(spacing: 0))
-
-        return layout {
-            voiceGuidanceControl(size: size)
-            Menu { quickRoadReportMenuItems } label: {
-                mapToolLabel(symbol: "exclamationmark.bubble.fill", size: size)
-            }
-            .accessibilityLabel("Zgłoś zdarzenie drogowe")
-            .accessibilityHint("Wybierz rodzaj, aby od razu zapisać zgłoszenie lokalnie przy bieżącej pozycji GPS")
-            VoiceAssistantButton(assistant: voiceAssistant, controlSize: size)
-        }
-        .buttonStyle(.plain)
-        .padding(vertical ? .vertical : .horizontal, 3)
-        .astraGlass(Capsule(), interactive: true)
+    private func drivingTools(size: CGFloat) -> some View {
+        voiceGuidanceControl(size: size)
+            .buttonStyle(.plain)
+            .astraGlass(Circle(), interactive: true)
     }
 
     private func voiceGuidanceControl(size: CGFloat) -> some View {
@@ -158,7 +145,6 @@ extension ContentView {
                 voiceGuidanceControl(size: controlSize)
             }
 
-            VoiceAssistantButton(assistant: voiceAssistant, controlSize: controlSize)
         }
         .buttonStyle(.plain)
         .padding(compact ? .horizontal : .vertical, 3)

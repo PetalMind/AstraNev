@@ -217,10 +217,6 @@ extension ContentView {
     private func mapBottomControlsBody(in geometry: GeometryProxy) -> some View {
         VStack(spacing: mapBottomControlsSpacing) {
 #if os(iOS)
-            quickRoadReportFeedbackView
-                .padding(.trailing, isNavigating && isOnRoadDrivingLeg && !isMapBottomSheetExpanded
-                    ? DrivingControlsLayout.reservedWidth(screenHeight: geometry.size.height) : 0)
-                .padding(.horizontal, usesFullBleedNavigationPanel ? 16 : 0)
             if isNavigating && isOnRoadDrivingLeg {
                 drivingMapDock(maximumAlertsHeight: geometry.size.height < 500 ? 64 : 128,
                                screenHeight: geometry.size.height)
@@ -234,7 +230,7 @@ extension ContentView {
                     .padding(.horizontal, usesFullBleedNavigationPanel ? 16 : 0)
             }
 #endif
-            mapConversationOrNavigationPanel(in: geometry)
+            navigationMapPanel(in: geometry)
                 .onGeometryChange(for: CGFloat.self) {
                     max(0, geometry.frame(in: .global).maxY - $0.frame(in: .global).minY) +
                         (isNavigating ? 8 : geometry.safeAreaInsets.bottom + 12)
@@ -253,33 +249,9 @@ extension ContentView {
         }
     }
 
-    @ViewBuilder
-    private func mapConversationOrNavigationPanel(in geometry: GeometryProxy) -> some View {
-#if os(iOS)
-        ZStack(alignment: .bottom) {
-            // Keep the drawer and its scroll position alive during a conversation.
-            navigationMapPanel(in: geometry)
-                .frame(height: voiceAssistant.isPresented ? 0 : nil)
-                .clipped()
-                .opacity(voiceAssistant.isPresented ? 0 : 1)
-                .allowsHitTesting(!voiceAssistant.isPresented)
-                .accessibilityHidden(voiceAssistant.isPresented)
-
-            if voiceAssistant.isPresented {
-                VoiceAssistantPanel(assistant: voiceAssistant)
-                    .padding(.horizontal, usesFullBleedNavigationPanel ? 16 : 0)
-                    .padding(.bottom, usesFullBleedNavigationPanel ? geometry.safeAreaInsets.bottom + 12 : 0)
-            }
-        }
-#else
-        navigationMapPanel(in: geometry)
-#endif
-    }
-
     private var mapBottomControlsSpacing: CGFloat {
 #if os(iOS)
-        if isNavigating && isOnRoadDrivingLeg && isMapBottomSheetExpanded
-            && drivingRoadAlertsHeight <= 0 && quickRoadReportFeedback == nil {
+        if isNavigating && isOnRoadDrivingLeg && isMapBottomSheetExpanded && drivingRoadAlertsHeight <= 0 {
             return 0
         }
 #endif
@@ -754,14 +726,6 @@ extension ContentView {
                     .padding(.top, 104)
             }
             .modifier(rootConfirmationDialogs)
-            #if os(iOS)
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .background { voiceAssistant.suspend() }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification)) { _ in
-                voiceAssistant.suspend()
-            }
-            #endif
     }
 
     private var rootConfirmationDialogs: ContentViewRootDialogs {

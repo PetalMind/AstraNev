@@ -1,6 +1,6 @@
 # Audio i komunikaty głosowe
 
-Dokument opisuje obsługę głosu w aplikacji iOS: automatyczne komunikaty nawigacyjne, polecenia i dialog asystenta, Skróty oraz wspólną sesję audio. Aplikacja korzysta z `AVSpeechSynthesizer` i polskiego rozpoznawacza `SFSpeechRecognizer`. Mikrofon uruchamia się po wybraniu przycisku lub odpowiedniego Skrótu; aplikacja nie nasłuchuje stale słowa wybudzającego.
+Dokument opisuje komunikaty głosowe nawigacji w aplikacji iOS i ich sesję audio. Aplikacja korzysta z `AVSpeechSynthesizer`. Od wersji 1.1.206 nie używa mikrofonu ani rozpoznawania mowy: usunięto asystenta „Astra”, polecenia głosowe, Skróty i dyktowanie w wyszukiwarce. Dyktowanie w polu wyszukiwania zapewnia klawiatura iOS.
 
 ## Architektura
 
@@ -14,107 +14,9 @@ VoiceAnnouncementScheduler
   priorytety, kolejka, przerwania, odstęp, deduplikacja
         ↓
 VoiceAudioCoordinator + AVSpeechSynthesizer → AVAudioSession
-
-Przycisk „Astra” na mapie
-        ↓
-SearchSpeechInput → VoiceCommandParser → VoiceAssistant
-                                         ↓
-                      VoiceNavigationActions / NavigationStore
-                                         ↓
-                      VoiceAudioCoordinator → odpowiedź głosowa
-
-Uwierzytelniony Skrót → VoiceIntentBridge → VoiceAssistant.open/submit
 ```
 
-`NavigationSession` dostarcza kontekst GPS i trasę. `VoiceGuidanceEngine` zamienia go na komunikaty, a prywatny `VoiceAnnouncementScheduler` ustala ich kolejność. `VoiceAudioCoordinator` rozdziela dostęp do audio między mikrofon, prowadzenie i odpowiedzi asystenta. Pytania odczytują aktualny stan podróży. Jednoznaczne polecenie prowadzenia do zapisanego miejsca, kontaktu lub konkretnego celu oraz wybór najbliższej placówki od razu trafiają do istniejącej sesji nawigacji. Niejednoznaczne propozycje, postoje i preferencje wymagają wyboru lub potwierdzenia w `VoiceAssistant`.
-
-## Etap 1 — polecenia, pytania i panel na mapie
-
-Przycisk mikrofonu „Astra” w dolnej grupie narzędzi mapy otwiera kompaktowy pasek rozmowy przy dolnej krawędzi. Na czas rozmowy pasek zastępuje dolny panel, zachowując jego stan i przewijanie; nie zajmuje miejsca przy manewrach. Dwuwierszowy podgląd pokazuje bieżącą wypowiedź lub odpowiedź. Dotknięcie tekstu otwiera pełną treść w arkuszu. Przyciski potwierdzenia nazywają czynność, np. „Dodaj postój” lub „Zmień cel”; głosowe „tak” działa jak wcześniej. Są też anulowanie, następna propozycja i zamknięcie rozmowy. Pola dotykowe mają co najmniej 44 pkt, a powierzchnia respektuje ograniczenie przezroczystości i zwiększony kontrast.
-
-Po zakończonej odpowiedzi pasek znika po 4 sekundach. Odliczanie zaczyna się po zakończeniu odczytu, a komunikat po błędzie nasłuchu otrzymuje taki sam czas na przeczytanie. Nowe polecenie kasuje poprzednie odliczanie. Aktywne nasłuchiwanie, oczekujący wybór lub potwierdzenie, rozpoczęta zmiana trasy oraz otwarta pełna treść rozmowy chronią panel przed automatycznym zamknięciem. Po zamknięciu pełnej treści bezczynny panel dostaje nowe 4 sekundy. Zamknięcie paska nie kończy prowadzenia.
-
-Pasek odróżnia przygotowanie mikrofonu, rzeczywiste słuchanie, kończenie rozpoznawania, obliczanie i odpowiedź. Gotowość sygnalizuje dopiero po uruchomieniu silnika audio; rozpoznawacz otrzymuje strumień od jego początku. Słupki reagują na zmierzony poziom PCM, nie na zapętloną animację. Dotknięcie słupków kończy wypowiedź i czeka na wynik końcowy — nie wykonuje widocznego tekstu częściowego. Wykorzystywany jest tryb dyktowania i kontekst pełnych poleceń, w tym „znajdź stację paliw po trasie”. Sam fragment „stację paliw” nie dopowiada brakującej intencji.
-
-| Obszar | Przykłady obsługiwanych poleceń |
-|---|---|
-| Cel i prowadzenie | „Prowadź do domu”, „Prowadź do pracy”, „Prowadź do Gdańska, ul. Długa 12”, „Rozpocznij nawigację”, „Zakończ nawigację” |
-| Czas i odległość | „Kiedy dojadę?”, „Ile kilometrów zostało?”, „Ile czasu zostało?” |
-| Najbliższy manewr | „Powtórz”, „Który pas?”, „Który zjazd z ronda?” |
-| Ruch | „Czy są korki?”, „Jakie są utrudnienia?” |
-| Komunikacja miejska | „Za ile wysiadam?”, „Gdzie mam przesiadkę?”, „Jaka jest następna linia?” |
-| Komunikaty i mapa | „Wycisz komunikaty”, „Włącz głos”, „Mów mniej”, „Mów więcej”, „Mów wolniej”, „Astra, głośniej”, „Ciszej”, „Pokaż całą trasę”, „Wróć do prowadzenia” |
-
-Parser działa lokalnie, bez LLM, serwera asystenta i klucza API. Rozpoznaje określone pełne polskie frazy i ich warianty, także z początkowym zwrotem „Astra”. Obsługuje m.in. „Gdzie mogę zaparkować?”, „Potrzebuję miejsca parkingowego” i „Gdzie mogę zatankować po drodze?”. Zwrot „Astra” nie uruchamia mikrofonu samoczynnie. Nierozpoznane polecenie otrzymuje ogólną odpowiedź „Nie zrozumiałam polecenia” i przykłady. Nie wykonuje poleceń na podstawie pojedynczego znalezionego słowa: samo „stop” lub „zakończ” nie kończy podróży. Nazwy własne i adresy pozostają w oryginalnym zapisie. Dom i praca są rozwiązywane na podstawie zapisanych miejsc.
-
-„Powtórz” odczytuje manewr dla bieżącej pozycji, a nie ostatnie nagranie. Odpowiedzi wymagają aktualnej pozycji, postępu dla bieżącej trasy oraz, dla trasy drogowej, wiarygodnego dopasowania do jej geometrii. Brak pasów, numeru zjazdu lub danych o ruchu daje polski komunikat o niedostępności. Dane ruchu starsze niż 180 sekund nie służą do odpowiedzi; brak pomiarów nie jest interpretowany jako brak korków. W komunikacji rozkład jest odróżniany od danych bieżących.
-
-W trybie poleceń częściowa transkrypcja służy wyłącznie do wyświetlania. Polecenie może zostać przekazane najwyżej raz i wyłącznie po wyniku oznaczonym przez rozpoznawacz jako końcowy (`isFinal`). `VoiceRecognitionDeliveryGate` odrzuca wyniki częściowe, duplikaty i spóźnione wyniki wcześniejszej sesji.
-
-Automatyczne zakończenie wypowiedzi wymaga jednocześnie co najmniej 2,5 sekundy bez aktualizacji transkrypcji oraz bez aktywności w bieżących buforach PCM mikrofonu. Sama przerwa w dostarczaniu transkrypcji nie wystarcza. `VoiceRecognitionEndpointPolicy` sprawdza też, czy bufory audio nadal napływają. Po wykryciu ciszy albo ręcznym zakończeniu aplikacja zatrzymuje dopisywanie audio, wywołuje `endAudio()` i czeka do 6 sekund na wynik końcowy; samo zakończenie audio nie wykonuje polecenia. Mikrofon zachowuje rezerwację sesji audio, aby komunikat nawigacji nie dostał się do rozpoznawanego wejścia. Nasłuch ma limit 30 sekund; po przejściu do finalizacji obowiązuje osobny limit 6 sekund. Przekroczenie limitu kończy próbę polskim komunikatem i nigdy nie wykonuje ostatniego częściowego wyniku. Głośne otoczenie może opóźnić wykrycie ciszy.
-
-## Etap 2 — wybór miejsc i zmiany podróży
-
-„Prowadź do dom”, „Prowadź do domu”, „Prowadź do pracy” oraz dokładna nazwa pojedynczego zapisanego miejsca rozpoczynają prowadzenie bez pytania „Tak”. Przypisany dom lub praca ma pierwszeństwo; przy braku takiego przypisania rozpoznawane jest również zwykłe zapisane miejsce nazwane „Dom” lub „Praca”. Kilka zapisów o tej samej nazwie pozostaje lokalną listą; wskazanie numeru adresu od razu rozpoczyna prowadzenie. Brak zapisanego domu/pracy daje komunikat o potrzebie zapisania adresu. Błąd obliczenia nie jest ogłaszany jako rozpoczęte prowadzenie.
-
-Po zapisanych miejscach `VoiceDestinationResolver` sprawdza udostępnione aplikacji kontakty. „Prowadź do Ania Kowalska” z dokładną nazwą kontaktu i jednym adresem uruchamia prowadzenie bez potwierdzenia. Obsługiwane są odwrócona kolejność imienia i nazwiska, polskie znaki oraz zapisany pseudonim; dopisanie „dom” albo „praca” wybiera etykietę adresu. Liczba pasujących osób i adresów jest ustalana lokalnie przed geokodowaniem. Niepowodzenie jednego z kilku adresów nie zamienia pozostałego w jednoznaczny cel. Wieloznaczny geokoder wymaga uzupełnienia adresu. Do geokodera trafia tylko pasujący adres, a nazwisko rozpoznanego kontaktu nie trafia do publicznego wyszukiwania miejsc. Ta ścieżka korzysta z już nadanego dostępu do Kontaktów; zwykłe polecenie nie wywołuje systemowej prośby o uprawnienie.
-
-„Prowadź do Poczta Polska”, „Prowadź do Orlen” lub rozpoznana kategoria wybierają najbliższy zgodny punkt i rozpoczynają prowadzenie. Poczta Polska wymaga placówki `post_office` z pasującą nazwą/operatorami, a nie automatu paczkowego ani punktu odbioru w sklepie. Dopisana miejscowość, ulica i numer ograniczają wybór; kod paczkomatu wskazuje konkretny punkt. Porównywane są odległości drogowe, jeśli wszystkie wyniki je mają; przy niepełnych pomiarach cała grupa jest porównywana geometrycznie. Nie miesza się tych dwóch miar. Wybór najbliższego wymaga aktualnego GPS, nie środka mapy. Duża zmiana pozycji podczas wyszukiwania wymaga powtórzenia polecenia.
-
-Dokładna nazwa pojedynczego publicznego POI lub pełny adres z zgodnym numerem budynku także uruchamia prowadzenie od razu. Sama miejscowość, środek ulicy i niejednoznaczne wyniki pozostają propozycjami. Dla takich celów i postojów asystent odczytuje do trzech propozycji pojedynczo. „Następna” tylko odczytuje kolejną propozycję. Przy wyborze celu „Wybierz drugi”, „Wybierz drugą” lub „Wybierz numer 2” od razu rozpoczynają prowadzenie do wskazanego adresu, bez kolejnego pytania. „Tak” nadal akceptuje aktualnie odczytaną propozycję. Wybór postoju zachowuje osobne potwierdzenie dodania. „Anuluj” odrzuca oczekujące polecenie. Adres można poprawić frazą „Nie, chodziło o Kraków” albo „Popraw adres na Kraków, Wawel”; poprawka uruchamia wyszukiwanie celu; prowadzenie zaczyna się dopiero po wskazaniu numeru lub „Tak”.
-
-Rozpoczęcie prowadzenia do nowego celu oznacza wyjazd teraz, również po wcześniejszym planie na inną godzinę. Zamknięcie i ponowne otwarcie rozmowy w trakcie obliczeń nie pozostawia paska w stanie „Sprawdzam…” po ich zakończeniu i nie odtwarza nieaktualnego komunikatu sukcesu.
-
-| Zmiana | Obsługiwane przykłady i zachowanie |
-|---|---|
-| Postój po drodze | „Znajdź stację paliw po trasie”, „Dodaj ładowarkę”, „Znajdź restaurację po drodze”, „Znajdź MOP po trasie” — odczyt propozycji i potwierdzenie dodania |
-| Miejsce przy celu | „Znajdź parking przy celu” — wyszukiwanie w okolicy celu; wybrany wynik jest dodawany jako postój |
-| Usunięcie postoju | „Usuń następny postój” — nazwa kolejnego nieodwiedzonego ręcznego postoju i, jeśli dostępny, nowy czas podróży przed potwierdzeniem |
-| Preferencje | „Omijaj autostrady”, „Wybierz trasę bez opłat” — propozycja czasu dalszej jazdy przed zastosowaniem ustawienia |
-
-Postoje są obsługiwane dla samochodu, roweru i marszu; zmiana preferencji autostrad/opłat dotyczy samochodu. Podany dodatkowy czas przejazdu pochodzi z obliczeń trasy. Jeśli znany jest tylko czas dojazdu do miejsca, asystent wyraźnie odróżnia go od dodatkowego czasu całej podróży. Nieobsługiwane dodatkowe filtry, np. „najtańszy”, nie są po cichu pomijane przez parser.
-
-Propozycja czasu po zmianie preferencji lub usunięciu postoju korzysta z pełnego `calculateRoutes` w odizolowanej sesji. Zachowuje dostawcę tras, ustawienia pojazdu, potwierdzone zamknięcia oraz kontekst baterii EV; uwzględnia ponowne planowanie ładowania. Podczas prowadzenia punktem początkowym jest aktualny GPS, a lista postojów obejmuje pozostałą część podróży. W podglądzie używany jest wybrany punkt początkowy, ręczne postoje i zaplanowany czas wyjazdu lub przyjazdu, z odpowiednią strefą czasową. Samo obliczenie propozycji nie zmienia aktywnej podróży, zapisanych preferencji, punktów dojazdu ani historii i nie publikuje diagnostyki czy ocen personalizacji. Zatwierdzenie ponownie przelicza trasę; wynik może różnić się od propozycji po zmianie warunków.
-
-Osobne polecenia rozpoczęcia i zakończenia prowadzenia, dodanie/usunięcie postoju oraz zastosowanie preferencji wymagają „Tak”. Przy kilku adresach wybór numeru jest już ostatecznym poleceniem prowadzenia. Wybór jest sprawdzany względem aktualnej listy i kontekstu podróży; błędny numer, wygasła lista lub ręczna zmiana trasy nie uruchamiają nawigacji. Odpowiedzi na pytania, regulacja mowy i sterowanie mapą nie wymagają potwierdzenia. Po pytaniu asystenta nasłuch może wznowić się bez ponownego dotykania ekranu dopiero wtedy, gdy syntezator potwierdzi zakończenie całej odpowiedzi przez `didFinish`.
-
-Potwierdzenie oraz lista propozycji są przypisane do celu, trasy, postojów, preferencji, trybu i stanu podróży. Wygasają po 90 sekundach lub przy zmianie tego kontekstu. Powtórzone „Tak” nie uruchamia ponownie tej samej zmiany. Błąd rozpoznawania lub przerwanie nasłuchu zachowuje aktualny szkic adresu, bez ponownego wyszukiwania i bez automatycznego włączenia mikrofonu. Szkic i propozycje są odrzucane po zmianie podróży lub upływie 90 sekund. Zamknięcie panelu usuwa oczekujące potwierdzenie i wybór. Po uruchomieniu trasy krótko zachowany szkic pozwala wyłącznie na jawne poprawienie adresu, np. „numer domu 24B”; sam nie może ponownie uruchomić trasy. Przerwana odpowiedź również nie włącza mikrofonu. Już zatwierdzona i rozpoczęta zmiana trasy kończy swoje obliczenia również po zamknięciu panelu.
-
-### Pełny adres i doprecyzowanie celu (iOS 1.1.171)
-
-Wypowiedź trafia do parsera w całości dopiero po końcowym wyniku rozpoznawania. Numery takie jak „24 B”, „czternaście a” i „numer dwadzieścia cztery litera be” są normalizowane bez odrzucania ulicy i miejscowości. Daty w nazwach ulic, np. „11 Listopada”, i kody pocztowe pozostają częścią adresu. Powtarzany identyczny wynik częściowy nie przedłuża już bez końca oczekiwania na ciszę. Po odpowiedzi syntezatora nasłuch czeka krótko na wyciszenie wyjścia audio, uwzględniając jego opóźnienie.
-
-Przy braku dokładnego adresu asystent zachowuje zapytanie i pyta o miejscowość lub korektę. Odpowiedź „Nowa Wieś” doprecyzowuje poprzedni adres; „numer domu 26B” albo „litera B” zmienia tylko numer. „Popraw adres na…” zastępuje cały adres, a „nie” odrzuca propozycję i otwiera doprecyzowanie. „Anuluj” kończy oczekującą zmianę. Po błędzie połączenia „spróbuj ponownie” świadomie ponawia zapisane pełne zapytanie. Doprecyzowany wynik wymaga wyboru numeru propozycji lub „tak”.
-
-Wyszukiwanie głosowe korzysta również z zapasowego dostawcy GUGiK. Adres miejscowości z numerem budynku nie wymaga nazwy ulicy. Wynik z innym numerem lub inną miejscowością nie jest podstawiany zamiast żądanego adresu. Rozpoznanie pisowni i pokrycie adresowe nadal zależą od Apple Speech i danych dostawców; nie stosujemy wyjątków dla przykładowych miejsc. Odmieniona lub błędna nazwa, której nie da się jednoznacznie potwierdzić w danych, może wymagać ponownego podania nazwy bez odmiany. Próby na symulatorze nie zastępują odsłuchu mikrofonu, głośnika i Bluetooth na urządzeniu.
-
-„Inna trasa”, „Trasa alternatywna” i „Objazd” działają w podglądzie oraz podczas aktywnego prowadzenia samochodem, rowerem i pieszo. W podglądzie proponują kolejny gotowy wariant. Podczas prowadzenia Astra oblicza nową propozycję od aktualnej pozycji, zachowując cel oraz pozostałe zaplanowane postoje w ich kolejności. Zaplanowane postoje ładowania również pozostają obowiązkowe. Jeżeli zasięg wymaga dodatkowych ładowarek, Astra wymienia je przed potwierdzeniem. Obliczanie propozycji nie zmienia aktywnej trasy ani zapisu podróży. Astra odczytuje szacowany czas dalszej podróży i pyta „Zmienić trasę?”. Dopiero „Tak” lub przycisk „Zmień trasę” stosuje zaakceptowany wariant; „Anuluj” pozostawia prowadzenie bez zmian.
-
-Potwierdzenie wymaga aktualnego planu, ważnej pozycji GPS i możliwości dalszej jazdy po zaproponowanym wariancie. Zmiana celu, postojów, ustawień lub bieżącej trasy, utrata wiarygodnej lokalizacji albo zjechanie poza proponowany wariant unieważniają propozycję. Wtedy trzeba ponownie poprosić o inną trasę. Astra nie zastępuje zaakceptowanej propozycji innym, nieodczytanym wariantem. Brak rzeczywiście innej trasy lub błąd obliczeń daje polski komunikat i zachowuje dotychczasowe prowadzenie. Zmiana nie rozpoczyna nowej podróży; aktualizuje geometrię, postęp, wskazówki i dane ruchu w istniejącej sesji. W komunikacji miejskiej wybór innego połączenia pozostaje dostępny w podglądzie podróży.
-
-### Miejsca i zgłoszenia
-
-„Znajdź parking” lub „Znajdź stację” podczas podróży oraz na podglądzie trasy szuka wzdłuż trasy i proponuje postój. Bez wyznaczonej trasy szuka w pobliżu, a wybrane miejsce staje się celem podróży.
-
-„Zgłoś wypadek”, „Zgłoś korek”, „Zgłoś kontrolę”, „Zgłoś zagrożenie” i „Zgłoś roboty” zapisują zdarzenie tak samo jak przycisk „Zgłoś zdarzenie” w panelu jazdy: na tym urządzeniu, na 30 minut i tylko przy świeżej, dokładnej pozycji GPS.
-
-## Etap 3 — Skróty, rozpoznawanie offline i blokada ekranu
-
-`NaviAstraVoiceShortcuts` udostępnia: „Rozmowa głosowa”, „Do domu”, „Do pracy”, „Czas dojazdu” oraz „Wycisz komunikaty”. Akcja „Ustaw wyciszenie nawigacji” pozwala również ustawić parametr wyciszenia na wyłączony. Wszystkie intencje otwierają aplikację na pierwszym planie, wymagają uwierzytelnienia (`requiresAuthentication`) i są wykonywane w procesie głównej aplikacji. Nie ma intencji kończącej podróż ani potwierdzającej oczekującą zmianę.
-
-`VoiceIntentBridge.attach(assistant:)` podłącza asystenta. `enqueue(_:)` przechowuje najnowsze żądanie, jeżeli aplikacja dopiero się uruchamia. `resumePendingRequest()` dostarcza je dokładnie raz po podłączeniu asystenta, aktywacji aplikacji i udostępnieniu chronionych danych. Obsługują to zdarzenia cyklu życia, bez stałego opóźnienia startu. Nowsze żądanie zastępuje wcześniejsze, jeszcze niedostarczone.
-
-Polskie nazwy i frazy Skrótów nie oznaczają gwarancji polskojęzycznej obsługi przez Siri. Dostępność Siri zależy od języków i funkcji udostępnianych przez system. Własny asystent NaviAstry rozpoznaje i odpowiada po polsku; akcje są także dostępne w aplikacji Skróty.
-
-Astra zawsze wymaga lokalnego polskiego rozpoznawania mowy: sprawdza `supportsOnDeviceRecognition` przed uruchomieniem mikrofonu i ustawia `requiresOnDeviceRecognition`. Przy braku obsługi informuje po polsku o niedostępności i nie przechodzi na rozpoznawanie sieciowe. Ustawienie to obowiązuje także przy zapisanym wcześniej `voiceOfflineOnly = false`.
-
-W ustawieniach „Astra — polecenia głosowe” osobny przełącznik „Dyktowanie w wyszukiwarce tylko na urządzeniu” zapisuje `voiceOfflineOnly` i dotyczy zwykłego dyktowania w polu wyszukiwania. Wyłączony pozostawia wybór przetwarzania tego dyktowania systemowi Apple; nagranie z wyszukiwarki może być przetwarzane przez Apple przez internet. Nie zmienia lokalnego trybu Astry. Wyszukiwanie nowych miejsc, dane ruchu i obliczanie tras nadal mogą wymagać internetu — lokalność dotyczy rozpoznawania i interpretacji poleceń, a nie wszystkich źródeł mapy.
-
-Mikrofon asystenta działa wyłącznie przy aktywnej aplikacji i dostępnych chronionych danych. Przejście w tło lub blokada ekranu kończy rozmowę, usuwa potwierdzenia i zatrzymuje nasłuch. Powrót nie włącza mikrofonu samoczynnie; potrzebne jest kolejne jawne uruchomienie. Automatyczne komunikaty już aktywnej nawigacji nadal mogą działać w tle, zgodnie z uprawnieniami i systemową obsługą audio. Nie wdrożono stałego nasłuchu ani rozmowy z asystentem przez zablokowany ekran.
-
-## Głosowe wyszukiwanie
-
-Wyszukiwarka prosi system o osobne uprawnienia do rozpoznawania mowy i mikrofonu dopiero po dotknięciu przycisku mikrofonu. `SFSpeechRecognizer` używa polskiego locale, a rozpoznawane fragmenty na bieżąco uzupełniają pole zapytania i uruchamiają standardowe wyszukiwanie. Ponowne dotknięcie przycisku albo zamknięcie wyszukiwarki kończy nasłuchiwanie. Wymagane opisy prywatności są skonfigurowane dla iOS.
+`NavigationSession` dostarcza kontekst GPS i trasę. `VoiceGuidanceEngine` zamienia go na komunikaty, prywatny `VoiceAnnouncementScheduler` ustala ich kolejność, a `VoiceAudioCoordinator` przydziela sesję audio.
 
 ## Źródła i rodzaje komunikatów
 
@@ -157,7 +59,7 @@ Aktywna podróż komunikacją ogłasza dojście do kolejnego przystanku lub celu
 
 ### Przyjazd i przeliczenie trasy
 
-Przyjazd przechodzi przez wspólną metodę `arriveAtDestination()` i wypowiada „Jesteś na miejscu.”, o ile głos jest włączony. Komunikat ma priorytet krytyczny. Wykrycie przyjazdu należy do postępu nawigacji, niezależnie od otwarcia panelu asystenta.
+Przyjazd przechodzi przez wspólną metodę `arriveAtDestination()` i wypowiada „Jesteś na miejscu.”, o ile głos jest włączony. Komunikat ma priorytet krytyczny. Wykrycie przyjazdu należy do postępu nawigacji.
 
 Po udanym przeliczeniu trasy pada „Nowa trasa.”, a zaraz po nim pierwsza instrukcja. Gdy przeliczenie się nie uda, aplikacja mówi o tym raz i próbuje ponownie. Podobnie ogłasza utratę sygnału GPS i jego powrót. Reset po reroutingu zachowuje zakończone klucze semantyczne, a usuwa kolejkę i bieżącą wypowiedź. Dzięki temu ten sam manewr lub alert nie wraca tylko dlatego, że provider nadał trasie nowe ID.
 
@@ -177,7 +79,7 @@ Klucz `pending` blokuje dodanie tego samego zdarzenia drugi raz podczas oczekiwa
 
 Manewry są deduplikowane semantycznie na podstawie rodzaju, znormalizowanej nazwy ulicy i przybliżonej lokalizacji, osobno dla każdego etapu. Alerty i incydenty drogowe używają wspólnego klucza typu oraz przybliżonej lokalizacji i etapu, więc to samo zdarzenie nie wraca przy zmianie ID dostawcy ani między źródłami. Klucze zakończonych i rozpoczętych wypowiedzi przetrwają rerouting; rozpoczęcie nowej nawigacji czyści je.
 
-W iOS oczekująca wypowiedź wymaga aktualnego potwierdzenia przez źródło: najwyżej sprzed 2 sekund dla priorytetów krytycznego i bezpośredniego oraz 4 sekund dla pozostałych. Aktualizacje GPS odświeżają treść oczekującego zdarzenia. Przejście do późniejszego etapu usuwa wcześniejsze zapowiedzi, a zmiana następnego manewru usuwa oczekujące instrukcje poprzedniego. Po rozmowie odczytywana jest świeża instrukcja, a nie zgromadzone podczas nasłuchu zaległości.
+W iOS oczekująca wypowiedź wymaga aktualnego potwierdzenia przez źródło: najwyżej sprzed 2 sekund dla priorytetów krytycznego i bezpośredniego oraz 4 sekund dla pozostałych. Aktualizacje GPS odświeżają treść oczekującego zdarzenia. Przejście do późniejszego etapu usuwa wcześniejsze zapowiedzi, a zmiana następnego manewru usuwa oczekujące instrukcje poprzedniego. Po dłuższym oczekiwaniu na dźwięk odczytywana jest świeża instrukcja, a nie zaległości.
 
 ## Ustawienia i panel audio
 
@@ -190,21 +92,13 @@ Użytkownik może ustawić:
 - **Tempo:** suwak `0.38–0.62` przekazywany do `AVSpeechUtterance.rate`.
 - **Głośność komunikatu:** suwak `0–1` przekazywany do `AVSpeechUtterance.volume`; nie zmienia systemowej głośności ani muzyki.
 
-Polecenia „Głośniej” i „Ciszej” zmieniają głośność komunikatów o 0,15 w granicach 0–1. Nie zmieniają głośności systemowej. Przy osiągnięciu granicy Astra podaje ten fakt; przy zerze odpowiedź pozostaje tekstowa.
-
-Ustawienia są w sekcji „Komunikaty głosowe”; osobna sekcja „Astra — polecenia głosowe” zawiera ustawienie lokalnego rozpoznawania oraz objaśnienie zachowania w tle. Podczas prowadzenia przycisk głośnika przełącza mowę, a panel pod ikoną suwaków udostępnia opcje komunikatów w skrócie.
+Ustawienia są w sekcji „Komunikaty głosowe”. Podczas prowadzenia przycisk głośnika przełącza mowę, a panel pod ikoną suwaków udostępnia opcje komunikatów w skrócie.
 
 Wyłączenie głosu natychmiast zatrzymuje bieżącą wypowiedź, opróżnia kolejkę i unieważnia oczekujące aktywacje audio. Ponowne włączenie nie odtwarza anulowanych komunikatów; następne zdarzenia mogą zostać wygenerowane normalnie. Jawne zakończenie nawigacji zatrzymuje mowę i czyści deduplikację.
 
-Wyciszenie dotyczy automatycznych komunikatów. Asystent nadal odpowiada na jawnie zadane pytanie, korzystając z wybranego głosu, tempa i głośności. Głośność ustawiona na zero wycisza także te odpowiedzi; ich tekst pozostaje widoczny w panelu.
+## Sesja audio iOS
 
-## Wspólna sesja audio iOS
-
-`VoiceAudioCoordinator` jest właścicielem `AVAudioSession`. Mikrofon używa `.playAndRecord`, trybu `.measurement` i opcji `.defaultToSpeaker`, `.duckOthers`, `.allowBluetoothHFP`. Mowa używa `.playback`, `.spokenAudio` i `.duckOthers`. Mikrofon, komunikat nawigacji i odpowiedź asystenta nie przejmują sesji jednocześnie. Identyfikatory właściciela i generacji odrzucają spóźnione operacje po zatrzymaniu albo zmianie rozmowy.
-
-Zwykłe komunikaty czekają podczas krótkiej rozmowy. Krytyczna lub bezpośrednia wskazówka może przerwać mikrofon i odpowiedź asystenta; nasłuchiwanie nie uruchomi się ponownie w trakcie tej wskazówki. Nie można rozpocząć nagrywania podczas pilnego komunikatu. Rozmowa telefoniczna, zmiana dostępnego urządzenia audio albo reset usług audio kończą bieżący nasłuch czytelnym komunikatem. Ponowienie wymaga jawnej akcji użytkownika, gdy wejście jest już dostępne.
-
-`speakReply(_:completion:)` rozróżnia zakończenie odpowiedzi od anulowania. Tylko `didFinish` zgłasza powodzenie; anulowanie, błąd aktywacji, przerwanie przez wskazówkę, zmianę urządzenia audio lub przekroczenie 30 sekund zgłasza niepowodzenie. Asystent pokazuje wtedy „Odpowiedź została przerwana”, usuwa oczekujące potwierdzenie i wymaga ponowienia polecenia. Zakończenie sesji lub samo wywołanie callbacku nie jest traktowane jako odtworzenie pytania do końca.
+`VoiceAudioCoordinator` jest właścicielem `AVAudioSession`. Mowa używa `.playback`, `.spokenAudio` i `.duckOthers`. Rozmowa telefoniczna lub reset usług audio przerywa bieżący komunikat; po zakończeniu przerwy odczytywane są nowe wskazówki.
 
 Jeśli aktywacja sesji się nie powiedzie lub zwróci brak aktywacji, komunikat nie jest oznaczany jako wypowiedziany. Bieżąca próba jest zwalniana i może zostać ponowiona, gdy źródło zdarzenia ponownie ją zgłosi. Błąd nie ma osobnego komunikatu w interfejsie. Konfiguracja iOS deklaruje tryb audio w tle w `UIBackgroundModes`; podróże z odcinkiem komunikacji proszą też o uprawnienie lokalizacyjne „Zawsze”.
 
@@ -214,16 +108,7 @@ Systemowy głos `pl-PL` może nie być dostępny — wtedy automatyczny wybór p
 
 | Obszar | Plik i symbol |
 |---|---|
-| Wyszukiwanie głosowe | [`SearchSpeechInput.swift`](../NaviAstra/Search/SearchSpeechInput.swift) — uprawnienia, przechwytywanie audio i polska transkrypcja |
-| Rozpoznawanie poleceń | [`VoiceCommand.swift`](../NaviAstra/Voice/VoiceCommand.swift) — `VoiceCommand`, `VoiceQuery`, `VoiceCommandParser.parse(_:)` |
-| Dialog i potwierdzenia | [`VoiceAssistant.swift`](../NaviAstra/Voice/VoiceAssistant.swift), [`VoiceAssistant+Dialog.swift`](../NaviAstra/Voice/VoiceAssistant+Dialog.swift), [`VoiceDialogContext.swift`](../NaviAstra/Voice/VoiceDialogContext.swift) — stan rozmowy, propozycje, ważność kontekstu |
-| Odpowiedzi i wyszukiwanie | [`VoiceNavigationActions.swift`](../NaviAstra/Voice/VoiceNavigationActions.swift) — aktualne dane podróży, zapisane cele, propozycje postojów |
-| Propozycja wariantu | [`NavigationSession+VoiceQuote.swift`](../NaviAstra/Voice/NavigationSession+VoiceQuote.swift) — `voiceRouteEstimate`, odizolowane obliczenie pełnej trasy z postojami, czasem planu i EV |
-| Alternatywa podczas prowadzenia | [`NavigationSession+VoiceAlternative.swift`](../NaviAstra/Voice/NavigationSession+VoiceAlternative.swift) — odizolowana propozycja, kontrola postojów i aktualności, zastosowanie po potwierdzeniu |
-| Zmiany aktywnej podróży | [`NavigationSession+VoiceEditing.swift`](../NaviAstra/Voice/NavigationSession+VoiceEditing.swift) — zmiana celu/preferencji, dodanie i usunięcie ręcznego postoju |
-| Panel i ustawienia poleceń | [`VoiceAssistantPanel.swift`](../NaviAstra/Voice/VoiceAssistantPanel.swift) — `VoiceAssistantButton`, `VoiceAssistantPanel`, `VoiceAssistantSettings` |
-| Skróty i uruchomienie aplikacji | [`VoiceAppIntents.swift`](../NaviAstra/Voice/VoiceAppIntents.swift) — intencje, `NaviAstraVoiceShortcuts`, `VoiceIntentBridge` |
-| Właściciel sesji audio | [`VoiceAudioCoordinator.swift`](../NaviAstra/Voice/VoiceAudioCoordinator.swift) — nasłuch, prowadzenie, odpowiedzi i przerwania |
+| Właściciel sesji audio | [`VoiceAudioCoordinator.swift`](../NaviAstra/Navigation/VoiceAudioCoordinator.swift) — sesja mowy i przerwania |
 | Ustawienia głosu i kolejka | [`VoiceGuidanceEngine.swift`](../NaviAstra/Navigation/VoiceGuidanceEngine.swift) — `VoiceGuidancePreferences`, `VoiceGuidanceEngine`, `VoiceAnnouncementScheduler` |
 | Progi zapowiedzi | [`GuidanceQualityEngine.swift`](../NaviAstra/Navigation/Engine/GuidanceQualityEngine.swift) — `GuidanceQuality.stage(at:)` |
 | Integracja z GPS, podróżą i przyjazdem | [`NavigationSession+Progress.swift`](../NaviAstra/Navigation/NavigationSession+Progress.swift) — `updateProgress()`, `updateJourneyVoiceProgress()`, `updateTransitVoice(for:journey:)`, `arriveAtDestination()` |

@@ -104,7 +104,7 @@ extension ContentView {
             }
             Section("Usługi nawigacyjne") {
                 settingsCategory("Ruch drogowy",
-                                 subtitle: TrafficCredential.read() != nil ? "TomTom, GDDKiA i zgłoszenia" : "GDDKiA i zgłoszenia · bez pomiaru TomTom",
+                                 subtitle: TrafficCredential.read() != nil ? "TomTom i GDDKiA" : "GDDKiA · bez pomiaru TomTom",
                                  icon: "car.side.fill") {
                     settingsPage("Ruch drogowy") { settingsTrafficSection }
                 }
@@ -292,9 +292,6 @@ extension ContentView {
     private var settingsGuidancePage: some View {
         settingsPage("Głos i ostrzeżenia") {
             settingsVoiceSection
-            #if os(iOS)
-            VoiceAssistantSettings(assistant: voiceAssistant)
-            #endif
             settingsGuidanceSection
         }
     }
@@ -591,9 +588,6 @@ extension ContentView {
                 AstraRow("Bieżące warunki", subtitle: "Korki i utrudnienia w okolicy", symbol: "car.side.fill",
                          tint: .astraWarning) { EmptyView() }
             }
-            Text("Zgłoszenia zapisane lokalnie są widoczne tylko na tym urządzeniu.")
-                .font(.footnote)
-                .foregroundStyle(Color.naviTextSecondary)
         }
     }
 
@@ -778,20 +772,7 @@ extension ContentView {
 
             trafficConditions
 
-#if os(iOS)
-            AstraActionButton("Zgłoś zdarzenie lub kontrolę", symbol: "plus.bubble.fill", kind: .secondary) {
-                showsRoadReportEditor = true
-            }
-            .sheet(isPresented: $showsRoadReportEditor) {
-                let location = navigationStore.state.location
-                let reliable = location.map { $0.accuracy >= 0 && $0.accuracy <= 50 &&
-                    (-5...60).contains(Date().timeIntervalSince($0.timestamp)) } == true
-                RoadReportEditor(coordinate: reliable ? location?.coordinate : nil, locationTimestamp: location?.timestamp) {
-                    navigationStore.refreshTraffic(force: true)
-                }
-            }
-#endif
-            AstraFootnote("Dane: TomTom i GDDKiA. Zgłoszenia użytkowników mogą być niepotwierdzone.")
+            AstraFootnote("Dane: TomTom i GDDKiA.")
         }
         .font(.subheadline)
         .astraCard()
@@ -824,7 +805,7 @@ extension ContentView {
             if let incidents = navigationStore.state.traffic?.incidents {
                 if navigationStore.state.traffic?.incidentDataAvailable == true {
                     Text(incidents.isEmpty
-                         ? "W dostępnych danych nie znaleziono zgłoszeń dla tego obszaru."
+                         ? "W dostępnych danych nie znaleziono utrudnień dla tego obszaru."
                          : "Utrudnienia w pobliżu: \(incidents.count)")
                         .font(incidents.isEmpty ? .subheadline : .headline)
                         .foregroundStyle(Color.naviTextPrimary)

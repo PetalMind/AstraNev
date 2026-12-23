@@ -126,24 +126,6 @@ final class NavigationStore {
 
     func begin() { session.begin() }
     func stop() { session.stop() }
-    #if os(iOS)
-    func voiceRouteEstimate(preferences: RoutingPreferences, removingWaypointID: UUID? = nil) async -> TimeInterval? {
-        await session.voiceRouteEstimate(preferences: preferences, removingWaypointID: removingWaypointID)
-    }
-    func applyVoicePreferences(_ preferences: RoutingPreferences) async {
-        await session.applyVoicePreferences(preferences)
-    }
-    func removeVoiceWaypoint(_ id: UUID) async { await session.removeVoiceWaypoint(id) }
-    func replaceVoiceDestination(_ destination: Destination) async { await session.replaceVoiceDestination(destination) }
-    var nextVoiceWaypoint: Destination? { session.nextVoiceWaypoint }
-    func addVoiceWaypoint(_ destination: Destination) async { await session.addVoiceWaypoint(destination) }
-    func voiceAlternativeRoute() async throws -> VoiceAlternativeRouteProposal {
-        try await session.voiceAlternativeRoute()
-    }
-    func applyVoiceAlternativeRoute(_ proposal: VoiceAlternativeRouteProposal) async throws {
-        try await session.applyVoiceAlternativeRoute(proposal)
-    }
-    #endif
     func refreshTraffic(force: Bool = false, forceRouteRefresh: Bool = true) {
         session.refreshTraffic(force: force, forceRouteRefresh: forceRouteRefresh)
     }

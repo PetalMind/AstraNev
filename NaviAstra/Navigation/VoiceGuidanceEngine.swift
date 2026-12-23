@@ -671,12 +671,12 @@ private final class VoiceAnnouncementScheduler: NSObject, AVSpeechSynthesizerDel
         }
         do {
             let granted = try VoiceAudioCoordinator.shared.beginGuidance(
-                owner: audioOwner, urgent: current.priority.bypassesCooldown,
+                owner: audioOwner,
                 onInterrupted: { [weak self] in
                     guard let self else { return }
                     self.interruptCurrent(startNext: false)
                     self.audioSessionActive = false
-                    // Defer until the new microphone owner has installed its lease.
+                    // Defer until the interruption has released the audio session.
                     Task { @MainActor [weak self] in
                         await Task.yield()
                         self?.pump()
@@ -693,7 +693,7 @@ private final class VoiceAnnouncementScheduler: NSObject, AVSpeechSynthesizerDel
                 speak(freshUtterance, identifier: freshID)
             } else {
                 isWaitingForAudio = true
-                // Retain the instruction while a short voice dialog owns audio.
+                // Retain the instruction while another speaker owns audio.
                 // Its generation prevents delayed work after stop/rerouting/mute.
                 cooldownTask?.cancel()
                 cooldownTask = Task { @MainActor [weak self] in

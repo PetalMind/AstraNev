@@ -122,7 +122,7 @@ enum IOSSettingsCategory: String, CaseIterable, Identifiable, Hashable {
         case .history: "GPS ślad ocena prowadzenia"
         case .map: "dzień noc satelitarna 3D budynki pogoda kategorie miejsca fotoradary"
         case .offline: "bez internetu pobieranie obszar paczki"
-        case .traffic: "korki TomTom zgłoszenia GDDKiA"
+        case .traffic: "korki TomTom utrudnienia GDDKiA"
         case .transit: "autobus tramwaj pociąg MPK Transitous"
         case .advanced: "zasięg podróży obszary omijane"
         case .privacy: "licencje źródła internet dane lokalne"

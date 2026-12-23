@@ -11,7 +11,6 @@ struct ContentView: View {
     @Namespace var transportSelectionNamespace
 #if os(iOS)
     @State var tripCoordinator = IOSPlannedTripCoordinator()
-    let voiceAssistant: VoiceAssistant
 #endif
     @State var plannedTripDraft: PlannedTrip?
     @State var pendingPlannedTripID: UUID?
@@ -31,10 +30,6 @@ struct ContentView: View {
     @State var fuelStopEntryCandidates: [FuelStopStation] = []
     @State var weatherStore = WeatherStore()
     @State var showsWeatherDetails = false
-#if os(iOS)
-    @State var showsRoadReportEditor = false
-    @State var quickRoadReportFeedback: QuickRoadReportFeedback?
-#endif
     @AppStorage("weatherEnabled") var weatherEnabled = true
     @AppStorage("weatherIntensity") var weatherIntensity = WeatherEffectIntensity.subtle.rawValue
     @AppStorage("weatherAnimations") var weatherAnimations = true
@@ -133,10 +128,6 @@ struct ContentView: View {
         self.transitStore = dependencies.transitStore
         self.mapStore = dependencies.mapStore
         self.placeStore = dependencies.placeStore
-        #if os(iOS)
-        self.voiceAssistant = dependencies.voiceAssistant ?? VoiceAssistant(
-            navigationStore: dependencies.navigationStore, placeStore: dependencies.placeStore)
-        #endif
         #if DEBUG && os(iOS)
         if IOSDebugDrivingScenario.isEnabled {
             _navigationPanelDetent = State(initialValue: IOSDebugDrivingScenario.panelDetent)

@@ -31,7 +31,6 @@ struct DestinationSearchSheet: View {
     @State private var showSaveAlert = false
     @State private var contactsAccessStatus = ContactsAccessStatus.current()
     @State private var isRequestingContactsAccess = false
-    @State private var speechInput = SearchSpeechInput()
     @FocusState private var isSearchFocused: Bool
     @State private var activeSearchContext: SearchContext?
     @State private var previousQuery = ""
@@ -321,12 +320,6 @@ struct DestinationSearchSheet: View {
                 }
                 #endif
                 searchField
-                if speechInput.isListening {
-                    searchHint("Słucham… Powiedz nazwę miejsca lub przystanku.", symbol: "waveform", tint: .accentColor)
-                }
-                if let message = speechInput.errorMessage {
-                    searchHint(message, symbol: "exclamationmark.triangle.fill", tint: .astraWarning)
-                }
                 if let savedPlaceNotice {
                     searchHint(savedPlaceNotice, symbol: "checkmark.circle.fill", tint: .astraSuccess)
                         .transition(.opacity)
@@ -393,12 +386,6 @@ struct DestinationSearchSheet: View {
     }
 
     private func handleScenePhaseChange(_ phase: ScenePhase) {
-        if phase == .background {
-            if speechInput.isStarting || speechInput.isListening {
-                speechInput.stop(keepAudioSessionActive: navigationStore.state.status == .navigating)
-            }
-            return
-        }
         guard phase == .active, !isRequestingContactsAccess else { return }
         navigationStore.refreshSearchLocation()
         let previousStatus = contactsAccessStatus
@@ -409,7 +396,6 @@ struct DestinationSearchSheet: View {
     }
 
     private func cleanUpSearch() {
-        speechInput.stop(keepAudioSessionActive: navigationStore.state.status == .navigating)
         searchStore.cancelSearches()
         let closingSearchID = searchStore.currentRequestID
         Task { @MainActor in
@@ -570,14 +556,12 @@ struct DestinationSearchSheet: View {
                 .onChange(of: query) { _, value in startSearch(value) }
                 .onSubmit {
                     isSearchFocused = false
-                    speechInput.stop(keepAudioSessionActive: hasActiveRoute)
                     startSearch(query, includeUUGFallback: true, immediately: true)
                 }
                 .accessibilityLabel(searchScope == .places ? "Szukaj miejsca lub adresu" : "Szukaj linii lub przystanku")
 
             if !query.isEmpty {
                 Button {
-                    speechInput.stop(keepAudioSessionActive: hasActiveRoute)
                     query = ""
                     isSearchFocused = true
                 } label: {
@@ -589,46 +573,14 @@ struct DestinationSearchSheet: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Wyczyść wyszukiwanie")
             }
-
-            Button(action: toggleSpeechInput) {
-                Group {
-                    if speechInput.isStarting {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Image(systemName: speechInput.isListening ? "stop.fill" : "mic.fill")
-                            .foregroundStyle(speechInput.isListening
-                                ? Color.astraOnAccent : Color.accentColor)
-                            .symbolEffect(.pulse, isActive: speechInput.isListening && !reduceMotion)
-                    }
-                }
-                .frame(width: AstraGlass.target, height: AstraGlass.target)
-                .background(speechInput.isListening ? Color.astraDanger : Color.accentColor.opacity(0.14), in: Circle())
-                .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(speechInput.isListening || speechInput.isStarting
-                                ? "Zatrzymaj wyszukiwanie głosowe" : "Wyszukaj głosowo")
-            .accessibilityHint("Wypowiedz nazwę miejsca, adresu, linii lub przystanku.")
         }
         .font(.body.weight(.medium))
         .padding(.leading, 18)
-        .padding(.trailing, 6)
+        .padding(.trailing, query.isEmpty ? 18 : 6)
         .frame(minHeight: 56)
         .astraPlate(in: Capsule())
         .overlay {
             Capsule().strokeBorder(Color.accentColor.opacity(isSearchFocused ? 0.6 : 0), lineWidth: 1.5)
-        }
-    }
-
-    private func toggleSpeechInput() {
-        isSearchFocused = false
-        if speechInput.isListening || speechInput.isStarting {
-            speechInput.stop(keepAudioSessionActive: navigationStore.state.status == .navigating)
-        } else {
-            speechInput.start(keepAudioSessionActive: navigationStore.state.status == .navigating) { transcript in
-                query = transcript
-            }
         }
     }
 
@@ -1094,7 +1046,6 @@ struct DestinationSearchSheet: View {
     private func selectResult(_ result: SearchResult) {
         guard !searchStore.isShowingPreviousResults else { return }
         searchStore.cancelSearches()
-        speechInput.stop(keepAudioSessionActive: hasActiveRoute)
         isSearchFocused = false
         if let kind = savingKind {
             saveDestination(result.navigationDestination, as: kind,
@@ -1141,7 +1092,6 @@ struct DestinationSearchSheet: View {
 
     private func handleDestination(_ destination: Destination, contactIdentifier: String?) {
         isSearchFocused = false
-        speechInput.stop(keepAudioSessionActive: hasActiveRoute)
         searchStore.cancelSearches()
         searchStore.discardPreviousResults()
         guard let kind = savingKind else {

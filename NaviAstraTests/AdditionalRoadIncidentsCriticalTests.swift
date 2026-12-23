@@ -30,28 +30,6 @@ struct AdditionalRoadIncidentsCriticalTests {
         #expect(throws: TrafficError.self) { try GDDKiAIncidentParser.decode(malicious, at: now) }
     }
 
-    @Test func unverifiedReportsExpirePersistAndNeverInventTrafficOrReroutes() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let file = directory.appendingPathComponent("reports.json")
-        let store = LocalRoadReportStore(fileURL: file)
-        let now = Date()
-        let point = Coordinate(latitude: 52.23, longitude: 21.01)
-        let report = try store.add(kind: .police, coordinate: point, at: now)
-        let incident = report.incident(at: now)
-        #expect(incident.cause == .policeCheckpoint)
-        #expect(!incident.affectsRouting && incident.routingDelaySeconds == nil)
-        #expect(!LocalRoadReportStore.valid(report, at: now.addingTimeInterval(1_801)))
-        #expect(LocalRoadReportStore(fileURL: file).reports.count == 1)
-        let shared = report.incident(source: .community, at: now)
-        let merged = RoadIncidentMerger.merge([incident, shared], at: now)
-        #expect(merged.count == 1)
-        #expect(Set(merged[0].sources) == Set([.local, .community]))
-        #expect(!merged[0].affectsRouting)
-        try store.remove(report.id)
-        #expect(LocalRoadReportStore(fileURL: file).reports.isEmpty)
-    }
-
     @Test func duplicateIndependentSourcesKeepReliableGeometryAndSingleDelay() throws {
         let now = Date(), point = Coordinate(latitude: 52.23, longitude: 21.01)
         let tomTom = TrafficIncident(id: "tomtom/1", description: "Wypadek", coordinate: point, delaySeconds: 90,

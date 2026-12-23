@@ -47,7 +47,7 @@ W poziomym układzie telefonu miejsca nad mapą jest mało, więc trzy wysokośc
 Układ opisuje `DrivingControlsLayout` w `NaviAstra/Maps/iOS/MapControls.swift`.
 
 - W pionie telefonu przyciski stoją w kolumnie przy prawej krawędzi, a prędkość i limit po lewej. W poziomie zostaje jeden rząd, bo kolumna nie mieści się między kartą manewru i panelem.
-- Od góry: komunikaty głosowe, zgłoszenie zdarzenia, asystent Astra, a najniżej osobny przycisk mapy. Wygląd i warstwy są w panelu podróży.
+- Od góry: komunikaty głosowe, a niżej osobny przycisk mapy. Wygląd i warstwy są w panelu podróży.
 - Przycisk mapy pokazuje całą trasę, gdy kamera śledzi auto. Po przesunięciu mapy zmienia się w wypełniony kolorem powrót do prowadzenia.
 - Cel dotyku ma 56 pt, a na niskich telefonach 48 pt. W dawnym rzędzie obok licznika mieściły się przyciski 44 pt.
 - Pełna kolumna jest widoczna nad zwiniętym panelem. Gdy panel jest wyżej lub przesuwa go palec, zostaje sam przycisk mapy, więc kolumna nie zasłania karty manewru.

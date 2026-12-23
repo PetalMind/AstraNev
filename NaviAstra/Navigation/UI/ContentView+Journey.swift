@@ -321,26 +321,27 @@ extension ContentView {
     }
 
     private var drivingNavigationPrimaryActions: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-            Menu {
-                ForEach(activeJourneyNearbyCategories) { category in
-                    Button(category.title, systemImage: category.symbol) {
-                        presentNearbyAfterMenuDismissal(category)
+        VStack(spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                Menu {
+                    ForEach(activeJourneyNearbyCategories) { category in
+                        Button(category.title, systemImage: category.symbol) {
+                            presentNearbyAfterMenuDismissal(category)
+                        }
                     }
+                } label: {
+                    AstraTileLabel(title: "Po trasie", symbol: "magnifyingglass", prominent: true)
                 }
-            } label: {
-                AstraTileLabel(title: "Po trasie", symbol: "magnifyingglass", prominent: true)
+                Button {
+                    addingWaypoint = true
+                    appRouter.present(.search)
+                } label: {
+                    AstraTileLabel(title: "Dodaj przystanek", symbol: "plus.circle.fill")
+                }
+                .disabled(navigationStore.state.waypoints.count >= 8)
+                .accessibilityHint(navigationStore.state.waypoints.count >= 8
+                    ? "Osiągnięto limit ośmiu przystanków" : "Wyszukaj miejsce i dodaj je do trasy")
             }
-            Button {
-                addingWaypoint = true
-                appRouter.present(.search)
-            } label: {
-                AstraTileLabel(title: "Dodaj przystanek", symbol: "plus.circle.fill")
-            }
-            .disabled(navigationStore.state.waypoints.count >= 8)
-            .accessibilityHint(navigationStore.state.waypoints.count >= 8
-                ? "Osiągnięto limit ośmiu przystanków" : "Wyszukaj miejsce i dodaj je do trasy")
-            quickRoadReportButton
             Button { presentNearby(.parking, nearDestination: true) } label: {
                 AstraTileLabel(title: "Parking przy celu", symbol: "parkingsign", tint: .astraInfo)
             }

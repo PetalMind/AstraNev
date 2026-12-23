@@ -2,20 +2,17 @@ import Foundation
 import CryptoKit
 
 nonisolated enum RoadIncidentSource: String, Codable, Sendable, CaseIterable, Hashable {
-    case tomTom, gddkia, local, community
+    case tomTom, gddkia
     var title: String {
         switch self {
         case .tomTom: "TomTom"
         case .gddkia: "GDDKiA"
-        case .local: "Zgłoszenie lokalne · niepotwierdzone"
-        case .community: "Zgłoszenie wspólne · niepotwierdzone"
         }
     }
     var url: URL? {
         switch self {
         case .tomTom: URL(string: "https://www.tomtom.com/traffic-index/")
         case .gddkia: URL(string: "https://www.gov.pl/web/gddkia/dane-xml")
-        case .local, .community: nil
         }
     }
 }
@@ -147,29 +144,22 @@ struct CombinedTrafficProvider: TrafficProvider {
     }
     func snapshot(near point: Coordinate, incidentRadiusMeters: Double) async throws -> TrafficSnapshot {
         let boxes = [TrafficBoundingBox.around(point, radiusMeters: incidentRadiusMeters)]
-        async let shared = try? SharedRoadReportsClient.incidents(in: boxes)
         let live = try? await tomTom?.snapshot(near: point, incidentRadiusMeters: incidentRadiusMeters)
         let (additional, failure): ([TrafficIncident], String?) = (live?.incidentDataAvailable == true && live?.incidents.isEmpty == false)
             ? ([], nil) : await officialIncidents(in: boxes)
-        let sharedIncidents = await shared
         try Task.checkCancellation()
-        let local = LocalRoadReportStore.shared.incidents(in: boxes)
         let notices = [live?.partialError, failure,
-                       SharedRoadReportsClient.endpoint != nil && sharedIncidents == nil ? "Wspólne zgłoszenia chwilowo niedostępne." : nil, tomTom == nil ? "Pomiar prędkości TomTom niedostępny bez klucza." : live == nil ? "Dane TomTom chwilowo niedostępne." : nil].compactMap { $0 }
+                       tomTom == nil ? "Pomiar prędkości TomTom niedostępny bez klucza." : live == nil ? "Dane TomTom chwilowo niedostępne." : nil].compactMap { $0 }
         return TrafficSnapshot(flow: live?.flow,
-            incidents: RoadIncidentMerger.merge((live?.incidents ?? []) + additional + local + (sharedIncidents ?? [])), updatedAt: Date(),
-            partialError: notices.isEmpty ? nil : notices.joined(separator: " "), incidentDataAvailable: live?.incidentDataAvailable == true || failure == nil || !local.isEmpty ||
-                (SharedRoadReportsClient.endpoint != nil && sharedIncidents != nil))
+            incidents: RoadIncidentMerger.merge((live?.incidents ?? []) + additional), updatedAt: Date(),
+            partialError: notices.isEmpty ? nil : notices.joined(separator: " "), incidentDataAvailable: live?.incidentDataAvailable == true || failure == nil)
     }
     func incidents(in boxes: [TrafficBoundingBox]) async throws -> [TrafficIncident] {
-        async let shared = try? SharedRoadReportsClient.incidents(in: boxes)
         let live = try? await tomTom?.incidents(in: boxes)
         let (additional, failure): ([TrafficIncident], String?) = live?.isEmpty == false ? ([], nil) : await officialIncidents(in: boxes)
-        let sharedIncidents = await shared
         try Task.checkCancellation()
-        if live == nil, failure != nil, sharedIncidents == nil || SharedRoadReportsClient.endpoint == nil,
-           LocalRoadReportStore.shared.incidents(in: boxes).isEmpty { throw TrafficError.sourceUnavailable("ruchu i utrudnień") }
-        return RoadIncidentMerger.merge((live ?? []) + additional + LocalRoadReportStore.shared.incidents(in: boxes) + (sharedIncidents ?? []))
+        if live == nil, failure != nil { throw TrafficError.sourceUnavailable("ruchu i utrudnień") }
+        return RoadIncidentMerger.merge((live ?? []) + additional)
     }
     private func officialIncidents(in boxes: [TrafficBoundingBox]) async -> ([TrafficIncident], String?) {
         guard boxes.contains(where: { $0.maxLatitude >= 48 && $0.minLatitude <= 56 && $0.maxLongitude >= 13 && $0.minLongitude <= 25 }) else {
@@ -189,16 +179,11 @@ nonisolated enum RoadIncidentMerger {
     static func merge(_ incidents: [TrafficIncident], at now: Date = Date()) -> [TrafficIncident] {
         var merged: [TrafficIncident] = []
         let sorted = incidents.filter { $0.isActive(at: now) }.sorted {
-            ($0.sources.contains(.tomTom) ? 0 : $0.sources.contains(.gddkia) ? 1 : 2) <
-            ($1.sources.contains(.tomTom) ? 0 : $1.sources.contains(.gddkia) ? 1 : 2)
+            ($0.sources.contains(.tomTom) ? 0 : 1) < ($1.sources.contains(.tomTom) ? 0 : 1)
         }
         for incident in sorted {
             let duplicate = merged.firstIndex { existing in
                 if existing.id == incident.id { return true }
-                let reports: Set<RoadIncidentSource> = [.local, .community]
-                if !Set(existing.sources).isDisjoint(with: reports), !Set(incident.sources).isDisjoint(with: reports),
-                   let left = existing.id.split(separator: "/").last.flatMap({ UUID(uuidString: String($0)) }),
-                   let right = incident.id.split(separator: "/").last.flatMap({ UUID(uuidString: String($0)) }), left == right { return true }
                 // Require a common road identifier, cause/category, nearby geometry
                 // and compatible starts. Proximity alone never merges police reports.
                 guard existing.category == incident.category, existing.cause == incident.cause,

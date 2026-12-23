@@ -56,7 +56,7 @@ Stabilna tożsamość wierszy nie zamraża rankingu: rzeczywiste dane dojazdu mo
 - Ostrzeżenie o zamknięciu przy dojeździe jest pokazywane tylko wtedy, gdy dostępne są godziny i czas podróży.
 - Pole i akcje mają polskie etykiety dostępności; opis działania wyniku odpowiada aktualnemu zadaniu.
 - Nowy wiersz używa fontów semantycznych, pozwala rozwinąć adres przy dużym tekście i respektuje ograniczenie ruchu.
-- Przyciski informacji, czyszczenia, mikrofonu i dodawania zapewniają obszar dotyku co najmniej 44 pkt.
+- Przyciski informacji, czyszczenia i dodawania zapewniają obszar dotyku co najmniej 44 pkt.
 - Komunikaty, liczby, czas podróży i ustawienia regionalne pozostają polskie.
 
 ## Wzorce konkurencji i znaczenie dla NaviAstra

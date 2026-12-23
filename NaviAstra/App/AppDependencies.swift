@@ -11,9 +11,6 @@ struct AppDependencies {
     let routePlanningStore: RoutePlanningStore
     let transitStore: TransitStore
     let mapStore: MapStore
-    #if os(iOS)
-    var voiceAssistant: VoiceAssistant?
-    #endif
 
     static func live() -> AppDependencies {
         let configuredAddress = UserDefaults.standard.string(forKey: "routingServer") ?? ""
@@ -38,7 +35,7 @@ struct AppDependencies {
         }
         session.onHistoryMaintenance = { [weak placeStore] in placeStore?.retryPendingHistoryWrites() }
         let navigationStore = NavigationStore(session: session)
-        var dependencies = AppDependencies(
+        let dependencies = AppDependencies(
             tripPlanning: .shared,
             energyStore: energyStore,
             router: AppRouter(),
@@ -48,21 +45,12 @@ struct AppDependencies {
             routePlanningStore: RoutePlanningStore(),
             transitStore: TransitStore(repository: transitDataProvider),
             mapStore: MapStore())
-        #if os(iOS)
-        dependencies.voiceAssistant = VoiceAssistant(navigationStore: navigationStore, placeStore: placeStore)
-        if let voiceAssistant = dependencies.voiceAssistant {
-            VoiceIntentBridge.shared.attach(assistant: voiceAssistant)
-        }
-        #endif
         #if DEBUG && os(iOS)
         if IOSDebugDrivingScenario.isEnabled {
             IOSDebugDrivingScenario.prepare(dependencies.navigationStore)
         } else {
             IOSDebugRoutePlanningScenario.prepare(dependencies.navigationStore)
         }
-        #if targetEnvironment(simulator)
-        dependencies.voiceAssistant?.prepareVisualAudit()
-        #endif
         #endif
         return dependencies
     }
