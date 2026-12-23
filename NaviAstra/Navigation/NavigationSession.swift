@@ -933,12 +933,13 @@ final class NavigationSession {
             guard let self else { return }
             do {
                 let snapshot = try await provider.load(for: roadCoordinates)
+                let alerts = await snapshot.matchedAlertsInBackground(on: roadCoordinates)
                 guard !Task.isCancelled, generation == self.roadDataGeneration,
                       self.state.route?.id == routeID,
                       self.usesRoadVoiceGuidance else { return }
                 self.speedLimitDistanceTracker.sourcesChanged()
                 self.roadDataSnapshot = snapshot
-                self.state.roadSafetyAlerts = snapshot.matchedAlerts(on: roadCoordinates)
+                self.state.roadSafetyAlerts = alerts
                 self.state.roadAlertRoadSegments = snapshot.roadSegments ?? snapshot.speedSegments
                 self.state.roadSafetyStatus = snapshot.unavailableSources.flatMap { sources in
                     sources.isEmpty ? nil : .partial("Niedostępne źródło: " + sources.joined(separator: ", "))

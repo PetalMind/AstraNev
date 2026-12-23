@@ -717,7 +717,7 @@ enum CameraPlanner {
             let routeProjection: RouteProjection? = route.flatMap { route in
                 guard route.journey == nil, let location,
                       let projection = precomputedRouteProjection ??
-                        MapMatcher.project(position, onto: route.coordinates),
+                        RouteProgressGeometry(route).nearestProjection(to: position),
                       isValidRouteProjection(projection, for: location) else { return nil }
                 return projection
             }

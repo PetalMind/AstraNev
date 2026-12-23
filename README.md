@@ -2,6 +2,8 @@
 
 Natywna aplikacja nawigacyjna dla iOS w SwiftUI. Mapa używa MapLibre Native i kafli OpenFreeMap.
 
+W iOS 1.1.209 (211) trasa samochodowa nie nadkłada już kilkunastu kilometrów, żeby zaoszczędzić kilka sekund, a droga z ograniczeniem czasowym nie kończy planowania błędem. Po zmianie trasy znaki, drogi i zdarzenia są przeliczane poza wątkiem ekranu i nie liczone od nowa przy każdym odczycie GPS. Na długich trasach znaki zachowują właściwą odległość.
+
 W iOS 1.1.208 (210) usunięto porzuconą wersję macOS: jej pliki, ikony, ustawienia projektu i gałęzie we wspólnym kodzie, a także ekrany i diagnostykę tras, z których korzystała tylko ona. Funkcje aplikacji na iPhone'a się nie zmieniają.
 
 W iOS 1.1.207 (209) usunięto nieużywane elementy: pakiet Firebase, nieaktywne oceny miejsc Mangrove, stare ikony pogody i osierocony kod. Działanie aplikacji się nie zmienia.

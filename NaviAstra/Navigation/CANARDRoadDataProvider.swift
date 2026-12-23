@@ -202,9 +202,7 @@ struct CombinedRoadDataProvider: RoadDataProvider {
         try Task.checkCancellation()
         switch (osmData, canardData) {
         case (.success(let base), .success(let official)):
-            return RoadDataSnapshot(speedSegments: base.speedSegments,
-                                    alerts: Self.merge(base.alerts, official.alerts), fetchedAt: min(base.fetchedAt, official.fetchedAt),
-                                    roadSegments: base.roadSegments)
+            return await Self.combined(base, official)
         case (.success(let base), .failure):
             return RoadDataSnapshot(speedSegments: base.speedSegments, alerts: base.alerts,
                                     fetchedAt: base.fetchedAt, unavailableSources: ["CANARD"],
@@ -214,6 +212,13 @@ struct CombinedRoadDataProvider: RoadDataProvider {
                                     fetchedAt: official.fetchedAt, unavailableSources: ["OpenStreetMap"])
         case (.failure(let error), .failure): throw error
         }
+    }
+
+    /// Every official device is compared with every OSM alert, so keep it off the main actor.
+    @concurrent private static func combined(_ base: RoadDataSnapshot,
+                                             _ official: RoadDataSnapshot) async -> RoadDataSnapshot {
+        RoadDataSnapshot(speedSegments: base.speedSegments, alerts: merge(base.alerts, official.alerts),
+                         fetchedAt: min(base.fetchedAt, official.fetchedAt), roadSegments: base.roadSegments)
     }
 
     nonisolated static func merge(_ osm: [RoadSafetyAlert], _ official: [RoadSafetyAlert]) -> [RoadSafetyAlert] {

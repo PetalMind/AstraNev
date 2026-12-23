@@ -29,7 +29,7 @@ Domyślny samochód korzysta z profilu `auto`. Tryb drogowy pozwala też wybrać
 
 Graf serwera reprezentuje połączenia dróg oraz ich zasady dostępu, kierunki i ograniczenia skrętów. Ich poprawność zależy od danych i sposobu przygotowania grafu. Podstawowe prędkości zależą m.in. od tagów OSM i domyślnych wartości klas dróg; `speed` używane do obliczeń i `speed_limit` do prezentacji są odrębnymi polami. Szczegóły opisuje [dokumentacja prędkości Valhalli](https://valhalla.github.io/valhalla/concepts/speeds/).
 
-Domyślnie NaviAstra ustawia `shortest = false` (użytkownik może włączyć najkrótszą trasę), `maneuver_penalty = 12`, `service_penalty = 30` i `use_living_streets = 0`. Jeżeli unikanie autostrad jest wyłączone, przekazuje `use_highways = 1`; włączenie unikania ustawia 0. Pozostałe wagi pozostawia profilowi i konfiguracji serwera. Nie sprawdza daty aktualizacji jego grafu ani dostępności jego danych historycznego i bieżącego ruchu.
+Domyślnie NaviAstra ustawia `shortest = false` (użytkownik może włączyć najkrótszą trasę), `maneuver_penalty = 12`, `service_penalty = 30`, `use_living_streets = 0` i `use_distance = 0.3`. Ten ostatni parametr sprawia, że każdy dodatkowy kilometr ma koszt; bez niego silnik wybierał obwodnicę dłuższą o kilkanaście kilometrów, by zyskać kilka sekund. `use_highways` trafia do żądania tylko przy włączonym unikaniu autostrad (wartość 0); wartość 1 dodatkowo faworyzowała dłuższe drogi szybkie. Pozostałe wagi pozostawia profilowi i konfiguracji serwera. Nie sprawdza daty aktualizacji jego grafu ani dostępności jego danych historycznego i bieżącego ruchu.
 
 Ważne rozróżnienie: prośba o polskie instrukcje, informacje o pasach, zjazdach z rond i przekraczanych granicach dotyczy odpowiedzi i prowadzenia. Sama nie oznacza dodatkowego kryterium wyboru drogi.
 
@@ -60,7 +60,7 @@ Ostatni przypadek może poprowadzić do pobliskiej drogi zamiast właściwego wj
 | Unikaj promów | `use_ferry = 0` | Ogranicza preferencję korzystania z promów |
 | Unikaj dróg gruntowych | `exclude_unpaved = true` | Żąda wykluczenia dróg nieutwardzonych |
 
-Domyślnie wszystkie cztery opcje są wyłączone. Niewłączone opcje opłat, promów i dróg gruntowych nie trafiają do żądania. Preferencja autostrad jest przekazywana jawnie. Pierwsze trzy opcje są preferencjami, a nie bezwarunkowym zakazem. Efekt zależy od odpowiednich oznaczeń dróg i obsługi parametrów przez serwer.
+Domyślnie wszystkie cztery opcje są wyłączone. Niewłączone opcje opłat, promów i dróg gruntowych nie trafiają do żądania. Preferencja autostrad także trafia do żądania dopiero po włączeniu unikania. Pierwsze trzy opcje są preferencjami, a nie bezwarunkowym zakazem. Efekt zależy od odpowiednich oznaczeń dróg i obsługi parametrów przez serwer.
 
 Dodatkowe ustawienia obejmują najkrótszą trasę (`shortest`), stronę dojazdu do celu (`preferred_side`: `either`, `same`, `opposite`) oraz do ośmiu omijanych obszarów (`exclude_polygons`). Każdy obszar musi mieć 3–32 różne, poprawne wierzchołki, niezerowe pole i brak przecięć krawędzi. Poligony są wysyłane jako zamknięte pierścienie w kolejności długość, szerokość geograficzna. Parametry są wspólne dla zwykłych tras, EV, objazdów i optymalizacji przystanków.
 
@@ -74,7 +74,7 @@ Można dodać do ośmiu punktów pośrednich. Zwykłe wyznaczanie odwiedza je w 
 
 Osobna akcja optymalizacji korzysta z `/optimized_route`, zachowuje początek i cel, sprawdza zwrócone indeksy, zmienia kolejność przystanków i ponownie wyznacza trasę. Nie uruchamia się automatycznie przy każdym planowaniu. Jej timeout wynosi 25 s. Samo `/optimized_route` jest wykonywane na serwerze i nie korzysta z lokalnego mechanizmu zastępczego dla `/route`.
 
-Bez punktów pośrednich aplikacja prosi o dwie alternatywy, więc może otrzymać do trzech tras łącznie. Nie musi otrzymać wszystkich. Dla trasy z punktami pośrednimi wysyła `alternates = 0`. Wspólny ranking drogowy uwzględnia preferencję kierowcy. Domyślna „Najszybsza” porównuje czas Valhalli, „Najkrótsza” porównuje dystans, a „Zrównoważona” i „Wygodna” porównują znormalizowane składowe czasu, dystansu, manewrów, znanej nawierzchni i pokrycia ruchem. Przy remisie decydują czas, dystans i kolejność wejściowa. Ranking obejmuje wszystkie profile pojazdów w trybie `.car`, wyznaczanie, EV i objazdy. Ocena wygody nie jest dopisywana do ETA. Szczegóły i wagi opisuje sekcja 17.
+Bez punktów pośrednich aplikacja prosi o dwie alternatywy, więc może otrzymać do trzech tras łącznie. Nie musi otrzymać wszystkich. Dla trasy z punktami pośrednimi wysyła `alternates = 0`. Wspólny ranking drogowy uwzględnia preferencję kierowcy. Domyślna „Najszybsza” porównuje czas Valhalli z kosztem 10 sekund za kilometr i nie poleca wariantu wolniejszego od najszybszego o więcej niż 5% lub 2 minuty, „Najkrótsza” porównuje dystans, a „Zrównoważona” i „Wygodna” porównują znormalizowane składowe czasu, dystansu, manewrów, znanej nawierzchni i pokrycia ruchem. Przy remisie decydują czas, dystans i kolejność wejściowa. Ranking obejmuje wszystkie profile pojazdów w trybie `.car`, wyznaczanie, EV i objazdy. Ocena wygody nie jest dopisywana do ETA. Szczegóły i wagi opisuje sekcja 17.
 
 Dostawca zwraca gotowe warianty bez dodatkowego zapytania Overpass o światła. Pole liczby świateł nie jest obecnie używane w rankingu; bez długości cyklu i faz nie można z niego ustalić rzeczywistego opóźnienia.
 
@@ -201,13 +201,15 @@ Kamera samochodowa ustawia pozycję na 86% wysokości odsłoniętej mapy, z zach
 
 ## 14. Planowanie na godzinę wyjazdu lub przyjazdu
 
-Żądanie drogowe zawsze zawiera `date_time`:
+Żądanie drogowe zawiera `date_time`:
 
 | Wybór użytkownika | Parametr | Ustalenie strefy czasowej |
 |---|---|---|
 | Wyjazd teraz | `type = 0` | Nie wymaga dodatkowego geokodowania |
 | Wyjazd o godzinie | `type = 1`, `value = YYYY-MM-DDTHH:mm` | Strefa początku podróży |
 | Przyjazd do godziny | `type = 2`, `value = YYYY-MM-DDTHH:mm` | Strefa celu podróży |
+
+Serwer potrafi odpowiedzieć „brak trasy” (kod 442) dla całej podróży, gdy prowadzi ona przez drogę z ograniczeniem czasowym. Aplikacja ponawia wtedy żądanie z promieniem 50 m wokół punktów, a jeśli kod się powtórzy, trzeci raz bez `date_time`. Taka trasa nie jest sprawdzona pod kątem godzin zakazów; szczegóły trasy pokazują „Ograniczenia zależne od czasu”, jeżeli serwer je oznaczył.
 
 Strefę czasową aplikacja uzyskuje przez odwrotne geokodowanie MapKit. Brak wyniku kończy planowanie komunikatem błędu. Na iOS preferowanie offline lub wykryty brak sieci blokują planowanie na wskazaną godzinę; dostępny pozostaje wyjazd teraz.
 
@@ -258,7 +260,7 @@ Przykładowy JSON dla zwykłego auta bez przystanków, z wyjazdem teraz i unikan
   "costing_options": {
     "auto": {
       "maneuver_penalty": 12.0,
-      "use_highways": 1.0,
+      "use_distance": 0.3,
       "use_living_streets": 0.0,
       "service_penalty": 30.0,
       "use_tolls": 0.0,
@@ -282,7 +284,7 @@ Odpowiedź zawiera trasę główną i opcjonalne alternatywy. Aplikacja dekoduje
 
 ### Jak interpretować wynik
 
-- „Najszybsza” oznacza najlepszy czas wśród otrzymanych i porównanych wariantów, w granicach dostępnych danych.
+- „Najszybsza” oznacza najlepszy czas wśród otrzymanych i porównanych wariantów, w granicach dostępnych danych. Przy niemal równym czasie wygrywa krótsza droga.
 - „Unikaj” opłat, autostrad i promów jest preferencją profilu. Nie gwarantuje braku takich odcinków.
 - „Najkrótsza” zmienia profil obliczania w Valhalli oraz ranking wariantów w aplikacji na dystans. Dotyczy też wykonalnych planów EV i objazdów.
 - Brak danych TomTom nie oznacza pustej drogi. Dane ruchu nie są bezpośrednio wgrywane do grafu Valhalli.
@@ -295,7 +297,7 @@ Preferencję można wybrać w „Profile i preferencje” → „Dojazd i wybór
 
 | Preferencja | Kryterium porównania |
 |---|---|
-| Najszybsza | Pozostały czas; w początkowym wyborze czas Valhalli, w porównaniu podczas jazdy ETA z ruchem |
+| Najszybsza | Pozostały czas i 10 sekund za kilometr; w początkowym wyborze czas Valhalli, w porównaniu podczas jazdy ETA z ruchem |
 | Najkrótsza | Dystans; serwer otrzymuje również `shortest = true` |
 | Zrównoważona | Znormalizowane koszty czasu, dystansu, manewrów, znanej nawierzchni i pokrycia ruchem |
 | Wygodna | Te same znormalizowane składowe z większą wagą manewrów |

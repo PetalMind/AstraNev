@@ -11,7 +11,8 @@ extension NavigationSession {
         if projectedStopsRouteID != route.id || projectedStopCoordinates != coordinates {
             projectedStopsRouteID = route.id
             projectedStopCoordinates = coordinates
-            projectedStopDistances = coordinates.map { MapMatcher.project($0, onto: route.coordinates)?.alongRoute }
+            let geometry = RouteProgressGeometry(route)
+            projectedStopDistances = coordinates.map { geometry.nearestProjection(to: $0)?.alongRoute }
         }
         return stops.indices.compactMap { index in
             guard let position = projectedStopDistances[index], position >= traveled else { return nil }

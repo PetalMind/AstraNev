@@ -116,21 +116,59 @@ nonisolated struct NavigationRouteMatch: Sendable {
 }
 
 nonisolated struct RouteProgressGeometry: Sendable {
-    private struct Cell: Hashable, Sendable {
+    private nonisolated struct Cell: Hashable, Sendable {
         let latitude: Int
         let longitude: Int
     }
+
+    /// Immutable measurements shared by every geometry of the same route. GPS updates,
+    /// alerts, traffic and the map ask for it many times a second.
+    private nonisolated final class Storage: Sendable {
+        let coordinates: [Coordinate]
+        let segmentLengths: [Double]
+        let cumulativeDistances: [Double]
+        let segmentIndicesByCell: [Cell: [Int]]
+        let unindexedSegments: [Int]
+
+        init(coordinates: [Coordinate]) {
+            self.coordinates = coordinates
+            var lengths: [Double] = []
+            var distances = [0.0]
+            lengths.reserveCapacity(max(0, coordinates.count - 1))
+            distances.reserveCapacity(coordinates.count)
+            var cellSegments: [Cell: [Int]] = [:]
+            var unindexed: [Int] = []
+            for (index, pair) in zip(coordinates, coordinates.dropFirst()).enumerated() {
+                let (start, end) = pair
+                let segmentLength = start.distance(to: end)
+                lengths.append(segmentLength)
+                distances.append((distances.last ?? 0) + segmentLength)
+                if !RouteProgressGeometry.index(segment: index, from: start, to: end, in: &cellSegments) {
+                    unindexed.append(index)
+                }
+            }
+            segmentLengths = lengths
+            cumulativeDistances = distances
+            segmentIndicesByCell = cellSegments
+            unindexedSegments = unindexed
+        }
+    }
+
+    // Enough for route options, the previous route and itinerary legs.
+    private static let cache = ArrayIdentityCache<Coordinate, Storage>(capacity: 12, minimumCount: 32)
 
     private static let cellSize = 0.01
     private static let indexedProjectionRadius = 500.0
 
     let routeID: UUID?
-    let coordinates: [Coordinate]
-    private let segmentLengths: [Double]
-    let cumulativeDistances: [Double]
     let length: Double
-    private let segmentIndicesByCell: [Cell: [Int]]
-    private let unindexedSegments: [Int]
+    private let storage: Storage
+
+    var coordinates: [Coordinate] { storage.coordinates }
+    var cumulativeDistances: [Double] { storage.cumulativeDistances }
+    private var segmentLengths: [Double] { storage.segmentLengths }
+    private var segmentIndicesByCell: [Cell: [Int]] { storage.segmentIndicesByCell }
+    private var unindexedSegments: [Int] { storage.unindexedSegments }
 
     init(_ route: NavigationRoute) {
         self.init(routeID: route.id, coordinates: route.coordinates)
@@ -142,27 +180,8 @@ nonisolated struct RouteProgressGeometry: Sendable {
 
     private init(routeID: UUID?, coordinates: [Coordinate]) {
         self.routeID = routeID
-        self.coordinates = coordinates
-        var lengths: [Double] = []
-        var distances = [0.0]
-        lengths.reserveCapacity(max(0, coordinates.count - 1))
-        distances.reserveCapacity(coordinates.count)
-        var cellSegments: [Cell: [Int]] = [:]
-        var unindexed: [Int] = []
-        for (index, pair) in zip(coordinates, coordinates.dropFirst()).enumerated() {
-            let (start, end) = pair
-            let segmentLength = start.distance(to: end)
-            lengths.append(segmentLength)
-            distances.append((distances.last ?? 0) + segmentLength)
-            if !Self.index(segment: index, from: start, to: end, in: &cellSegments) {
-                unindexed.append(index)
-            }
-        }
-        segmentLengths = lengths
-        cumulativeDistances = distances
-        length = distances.last ?? 0
-        segmentIndicesByCell = cellSegments
-        unindexedSegments = unindexed
+        storage = Self.cache.value(for: coordinates) { Storage(coordinates: $0) }
+        length = storage.cumulativeDistances.last ?? 0
     }
 
     func distance(from startIndex: Int, through endIndex: Int) -> Double {

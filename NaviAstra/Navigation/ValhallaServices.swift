@@ -16,6 +16,8 @@ nonisolated struct ValhallaServerError: LocalizedError {
         }
     }
 
+    var foundNoPath: Bool { statusCode == 400 && serviceCode == 442 }
+
     var errorDescription: String? {
         switch (statusCode, serviceCode) {
         case (429, _):

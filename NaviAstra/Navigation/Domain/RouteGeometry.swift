@@ -22,12 +22,9 @@ struct RouteETAMarkerData: Equatable {
         var placedCoordinates: [Coordinate] = []
         return orderedRoutes.compactMap { route in
             guard route.coordinates.count > 1, route.expectedTravelTime.isFinite else { return nil }
-            let routeLength = RouteGeometrySplitter.length(of: route.coordinates)
-            guard routeLength.isFinite, routeLength > 0 else { return nil }
-            let candidates = [0.5, 0.35, 0.65, 0.2, 0.8].compactMap { fraction in
-                RouteGeometrySplitter.split(route.coordinates, atDistance: routeLength * fraction)
-                    .completed.last
-            }
+            let geometry = RouteProgressGeometry(route)
+            guard geometry.length.isFinite, geometry.length > 0 else { return nil }
+            let candidates = [0.5, 0.35, 0.65, 0.2, 0.8].compactMap { geometry.coordinate(at: geometry.length * $0) }
             guard let coordinate = candidates.max(by: { lhs, rhs in
                 clearance(of: lhs, from: placedCoordinates) < clearance(of: rhs, from: placedCoordinates)
             }) else { return nil }
@@ -155,24 +152,7 @@ enum RouteTrafficMapGeometry {
 
 enum RouteMapGeometry {
     static func activeLeg(in route: [Coordinate], from position: Coordinate?, through stops: [Destination]) -> RouteLegGeometry {
-        guard route.count > 1 else {
-            return RouteLegGeometry(targetID: nil, active: route, continuation: [])
-        }
-        guard !stops.isEmpty else {
-            return RouteLegGeometry(targetID: nil, active: route, continuation: [])
-        }
-
-        let currentDistance = position.flatMap { MapMatcher.project($0, onto: route)?.alongRoute } ?? 0
-        let nextStop = stops
-            .compactMap { stop -> (Destination, RouteProjection)? in
-                guard let projection = MapMatcher.project(stop.coordinate, onto: route),
-                      projection.distanceFromRoute <= 1_000,
-                      projection.alongRoute > currentDistance + 30 else { return nil }
-                return (stop, projection)
-            }
-            .min { $0.1.alongRoute < $1.1.alongRoute }
-
-        guard let (stop, projection) = nextStop else {
+        guard let (stop, projection) = nextStop(in: route, from: position, through: stops) else {
             return RouteLegGeometry(targetID: nil, active: route, continuation: [])
         }
 
@@ -190,6 +170,22 @@ enum RouteMapGeometry {
         }
 
         return RouteLegGeometry(targetID: stop.id, active: active, continuation: continuation)
+    }
+
+    /// Only the next stop, without copying the line. The map asks for it on every update.
+    static func nextStop(in route: [Coordinate], from position: Coordinate?,
+                         through stops: [Destination]) -> (Destination, RouteProjection)? {
+        guard route.count > 1, !stops.isEmpty else { return nil }
+        let geometry = RouteProgressGeometry(coordinates: route)
+        let currentDistance = position.flatMap { geometry.nearestProjection(to: $0)?.alongRoute } ?? 0
+        return stops
+            .compactMap { stop -> (Destination, RouteProjection)? in
+                guard let projection = geometry.project(stop.coordinate, within: 1_000),
+                      projection.distanceFromRoute <= 1_000,
+                      projection.alongRoute > currentDistance + 30 else { return nil }
+                return (stop, projection)
+            }
+            .min { $0.1.alongRoute < $1.1.alongRoute }
     }
 
     static func dashedSegments(_ coordinates: [Coordinate], dashLength: Double = 18, gapLength: Double = 10) -> [[Coordinate]] {

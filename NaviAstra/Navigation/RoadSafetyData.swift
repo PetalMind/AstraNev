@@ -1,6 +1,6 @@
 import Foundation
 
-enum SpeedLimitSource: String, Codable, Equatable, Sendable {
+nonisolated enum SpeedLimitSource: String, Codable, Equatable, Sendable {
     case explicitSign
     case openStreetMap
     case routingProvider
@@ -22,13 +22,13 @@ enum SpeedLimitSource: String, Codable, Equatable, Sendable {
     }
 }
 
-struct SpeedLimitResult: Equatable, Sendable {
+nonisolated struct SpeedLimitResult: Equatable, Sendable {
     let speedKph: Int
     let source: SpeedLimitSource
     let confidence: Double
 }
 
-enum RoadAlertType: String, Codable, Equatable, Sendable {
+nonisolated enum RoadAlertType: String, Codable, Equatable, Sendable {
     case speedCamera
     case averageSpeedStart
     case averageSpeedEnd
@@ -124,14 +124,14 @@ enum RoadAlertType: String, Codable, Equatable, Sendable {
     }
 }
 
-enum RoadAlertSource: String, Codable, Equatable, Sendable {
+nonisolated enum RoadAlertSource: String, Codable, Equatable, Sendable {
     case openStreetMap
     case canard
     case here
     case tomtom
 }
 
-struct RoadSafetyAlert: Identifiable, Codable, Equatable, Sendable {
+nonisolated struct RoadSafetyAlert: Identifiable, Codable, Equatable, Sendable {
     let id: String
     var type: RoadAlertType
     var coordinate: Coordinate
@@ -190,11 +190,11 @@ struct RoadSafetyAlert: Identifiable, Codable, Equatable, Sendable {
         return type.title
     }
 
-    func distanceText(from routeDistance: Double) -> String {
+    @MainActor func distanceText(from routeDistance: Double) -> String {
         PolishRegionalFormat.distance(max(0, (distanceAlongRoute ?? routeDistance) - routeDistance))
     }
 
-    func mapSubtitle(from routeDistance: Double) -> String {
+    @MainActor func mapSubtitle(from routeDistance: Double) -> String {
         let sign = signCode.flatMap(PolishRoadSign.displayCodes).map { "\($0) · " } ?? ""
         let attribution = source == .canard ? CANARDRoadDataProvider.attribution : "© OpenStreetMap contributors"
         if type == .heightLimitSign {
@@ -226,7 +226,8 @@ nonisolated struct RoadSignRouteContext: Codable, Equatable, Sendable {
     var roadID: Int64? = nil
 
     func applies(to route: [Coordinate], at sign: Coordinate) -> Bool {
-        guard let position = MapMatcher.project(sign, onto: route), position.distanceFromRoute <= 20,
+        let geometry = RouteProgressGeometry(coordinates: route)
+        guard let position = geometry.project(sign), position.distanceFromRoute <= 20,
               let roadPosition = MapMatcher.project(sign, onto: road),
               road.indices.contains(roadPosition.segment + 1),
               route.indices.contains(position.segment + 1) else { return false }
@@ -246,7 +247,6 @@ nonisolated struct RoadSignRouteContext: Codable, Equatable, Sendable {
             guard RoadGeometryAlignment.isAligned(sign, end, routeA, routeB, directed: true) else { return false }
         }
         // A branch crossing the route must not borrow a sign from that branch.
-        let geometry = RouteProgressGeometry(coordinates: route)
         for offset in [-12.0, 12.0] {
             guard let point = geometry.coordinate(at: max(0, min(geometry.length, position.alongRoute + offset))),
                   let match = MapMatcher.project(point, onto: road), match.distanceFromRoute <= 8 else { return false }
@@ -325,7 +325,7 @@ nonisolated enum PolishRoadSign {
     }
 }
 
-struct OSMRoadSpeedSegment: Codable, Equatable, Sendable {
+nonisolated struct OSMRoadSpeedSegment: Codable, Equatable, Sendable {
     let id: Int64
     let coordinates: [Coordinate]
     let tags: [String: String]
@@ -399,6 +399,9 @@ nonisolated struct RoadDataSnapshot: Codable, Sendable {
 
     func matchedAlerts(on route: [Coordinate]) -> [RoadSafetyAlert] {
         guard route.count > 1 else { return [] }
+        // The same measurement as driving progress. The flat approximation differs by
+        // about 0.5%, which moved signs by hundreds of metres on a long route.
+        let geometry = RouteProgressGeometry(coordinates: route)
         var unique: [String: RoadSafetyAlert] = [:]
         for original in alerts {
             var alert = original
@@ -424,17 +427,17 @@ nonisolated struct RoadDataSnapshot: Codable, Sendable {
             }
             // OSM way direction is unrelated to the user's travel direction.
             if let end = alert.restrictionEndCoordinate,
-               let startProjection = MapMatcher.project(alert.coordinate, onto: route),
-               let endProjection = MapMatcher.project(end, onto: route),
+               let startProjection = geometry.nearestProjection(to: alert.coordinate),
+               let endProjection = geometry.nearestProjection(to: end),
                endProjection.distanceFromRoute <= 45,
                endProjection.alongRoute < startProjection.alongRoute {
                 alert.coordinate = end
             }
-            guard let projection = MapMatcher.project(alert.routeAnchor ?? alert.coordinate, onto: route),
+            guard let projection = geometry.nearestProjection(to: alert.routeAnchor ?? alert.coordinate),
                   projection.distanceFromRoute <= (alert.type.isTrafficSign ? 45 : 60) else { continue }
             if let approach = alert.enforcementApproach, let exit = alert.enforcementExit {
-                guard let from = MapMatcher.project(approach, onto: route),
-                      let to = MapMatcher.project(exit, onto: route),
+                guard let from = geometry.nearestProjection(to: approach),
+                      let to = geometry.nearestProjection(to: exit),
                       to.alongRoute > from.alongRoute + 3 else { continue }
                 if alert.type == .averageSpeedStart || alert.type == .averageSpeedEnd {
                     // A trip may begin inside a measured section; retain its upcoming end.
@@ -451,7 +454,7 @@ nonisolated struct RoadDataSnapshot: Codable, Sendable {
             }
             var matched = alert
             if let otherEnd = alert.sectionOtherEnd,
-               let other = MapMatcher.project(otherEnd, onto: route) {
+               let other = geometry.nearestProjection(to: otherEnd) {
                 guard let otherContext = RoadAlertRoadResolver.context(at: otherEnd, roads: roads,
                                                                        requireDirection: true) else { continue }
                 if other.distanceFromRoute <= 8, otherContext.applies(to: route, at: otherEnd),
@@ -488,6 +491,14 @@ nonisolated struct RoadDataSnapshot: Codable, Sendable {
         return compacted.sorted { ($0.distanceAlongRoute ?? .infinity) < ($1.distanceAlongRoute ?? .infinity) }
     }
 
+    /// The same result away from the main actor, together with the road indexes
+    /// that the next GPS updates will use.
+    @concurrent func matchedAlertsInBackground(on route: [Coordinate]) async -> [RoadSafetyAlert] {
+        RoadSegmentIndex.prepare(roadSegments ?? speedSegments)
+        RoadSegmentIndex.prepare(speedSegments)
+        return matchedAlerts(on: route)
+    }
+
     private static func headingPenalty(_ heading: Double, segment: OSMRoadSpeedSegment,
                                        projection: RouteProjection, oneWay: Bool) -> Double {
         guard heading >= 0, heading <= 360,
@@ -509,10 +520,12 @@ nonisolated struct RoadDataSnapshot: Codable, Sendable {
 
     private func matchedSpeedSegment(at location: NavigationLocation, onWay wayID: Int64?)
         -> (segment: OSMRoadSpeedSegment, projection: RouteProjection)? {
-        let candidates = speedSegments.compactMap { segment -> (OSMRoadSpeedSegment, RouteProjection, Double)? in
+        let tolerance = max(12, min(35, location.accuracy))
+        let nearby = RoadSegmentIndex.roads(speedSegments, near: location.coordinate, within: tolerance)
+        let candidates = nearby.compactMap { segment -> (OSMRoadSpeedSegment, RouteProjection, Double)? in
             guard wayID == nil || segment.id == wayID, segment.coordinates.count > 1,
                   let projection = MapMatcher.project(location.coordinate, onto: segment.coordinates),
-                  projection.distanceFromRoute <= max(12, min(35, location.accuracy)) else { return nil }
+                  projection.distanceFromRoute <= tolerance else { return nil }
             let headingPenalty = Self.headingPenalty(location.course, segment: segment, projection: projection,
                                                      oneWay: segment.tags["oneway"] == "yes")
             return (segment, projection, projection.distanceFromRoute + headingPenalty)
@@ -576,8 +589,7 @@ struct OpenStreetMapRoadDataProvider: RoadDataProvider {
         for candidate in [endpoint] + MapRoadPOIEndpoint.urls.filter({ $0 != endpoint }) {
             do {
                 let decoded = try await Self.download(query: query, endpoint: candidate, priority: true)
-                let snapshot = RoadDataSnapshot(speedSegments: Self.speedSegments(from: decoded.elements),
-                                                alerts: [], fetchedAt: .now)
+                let snapshot = await Self.speedLimitSnapshot(from: decoded)
                 await RoadDataLocalCache.shared.store(snapshot, for: cacheKey)
                 await RoadDataLocalCache.shared.store(snapshot, for: "speed-limits-latest-v1")
                 return snapshot
@@ -609,9 +621,7 @@ struct OpenStreetMapRoadDataProvider: RoadDataProvider {
         }
         guard let decoded = response else { throw lastError }
         try Task.checkCancellation()
-        let snapshot = RoadDataSnapshot(speedSegments: Self.speedSegments(from: decoded.elements),
-                                        alerts: Self.alerts(from: decoded.elements), fetchedAt: .now,
-                                        roadSegments: Self.roadSegments(from: decoded.elements))
+        let snapshot = await Self.roadSnapshot(from: decoded)
         await RoadDataLocalCache.shared.store(snapshot, for: cacheKey)
         return snapshot
     }
@@ -632,7 +642,7 @@ struct OpenStreetMapRoadDataProvider: RoadDataProvider {
             guard let http = response as? HTTPURLResponse else { throw RoadDataError.invalidResponse }
             guard (200...299).contains(http.statusCode) else { throw RoadDataError.server(http.statusCode) }
             let decoded: OverpassResponse
-            do { decoded = try JSONDecoder().decode(OverpassResponse.self, from: data) }
+            do { decoded = try await Self.decode(data) }
             catch { throw RoadDataError.invalidResponse }
             guard decoded.remark == nil else { throw RoadDataError.unavailable }
             try Task.checkCancellation()
@@ -641,6 +651,25 @@ struct OpenStreetMapRoadDataProvider: RoadDataProvider {
             try Task.checkCancellation()
             throw error
         }
+    }
+
+    // A corridor of a long route has thousands of roads and signs. Decoding and
+    // matching them must not run on the main actor, where they stop the map.
+    @concurrent private static func decode(_ data: Data) async throws -> OverpassResponse {
+        try JSONDecoder().decode(OverpassResponse.self, from: data)
+    }
+
+    @concurrent private static func speedLimitSnapshot(from response: OverpassResponse) async -> RoadDataSnapshot {
+        let segments = speedSegments(from: response.elements)
+        RoadSegmentIndex.prepare(segments)
+        return RoadDataSnapshot(speedSegments: segments, alerts: [], fetchedAt: .now)
+    }
+
+    @concurrent private static func roadSnapshot(from response: OverpassResponse) async -> RoadDataSnapshot {
+        let roads = roadSegments(from: response.elements)
+        return RoadDataSnapshot(speedSegments: speedSegments(from: response.elements),
+                                alerts: alerts(from: response.elements, roads: roads), fetchedAt: .now,
+                                roadSegments: roads)
     }
 
     private static func cacheKey(_ route: [Coordinate]) -> String {
@@ -720,7 +749,7 @@ struct OpenStreetMapRoadDataProvider: RoadDataProvider {
         }
     }
 
-    private static func speedSegments(from elements: [OverpassElement]) -> [OSMRoadSpeedSegment] {
+    nonisolated private static func speedSegments(from elements: [OverpassElement]) -> [OSMRoadSpeedSegment] {
         var unique: [Int64: OSMRoadSpeedSegment] = [:]
         for element in elements where element.type == "way" {
             guard let tags = element.tags,
@@ -737,7 +766,7 @@ struct OpenStreetMapRoadDataProvider: RoadDataProvider {
         return Array(unique.values)
     }
 
-    private static func roadSegments(from elements: [OverpassElement]) -> [OSMRoadSpeedSegment] {
+    nonisolated private static func roadSegments(from elements: [OverpassElement]) -> [OSMRoadSpeedSegment] {
         elements.compactMap { element in
             guard element.type == "way", let tags = element.tags, tags["highway"] != nil,
                   let geometry = element.geometry, geometry.count > 1 else { return nil }
@@ -745,9 +774,15 @@ struct OpenStreetMapRoadDataProvider: RoadDataProvider {
         }
     }
 
-    private static func alerts(from elements: [OverpassElement]) -> [RoadSafetyAlert] {
+    nonisolated private static func alerts(from elements: [OverpassElement],
+                                           roads: [OSMRoadSpeedSegment]) -> [RoadSafetyAlert] {
         var unique: [String: RoadSafetyAlert] = [:]
         let ways = elements.filter { $0.type == "way" && $0.tags?["highway"] != nil }
+        var waysByNode: [Int64: [OverpassElement]] = [:]
+        for way in ways {
+            for node in Set(way.nodes ?? []) { waysByNode[node, default: []].append(way) }
+        }
+        let waysByID = Dictionary(ways.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let relations = elements.filter {
             $0.type == "relation" && $0.tags?["type"] == "enforcement" &&
                 ["maxspeed", "average_speed", "traffic_signals"].contains($0.tags?["enforcement"] ?? "")
@@ -806,7 +841,8 @@ struct OpenStreetMapRoadDataProvider: RoadDataProvider {
                                             signValue: sign.value,
                                             hasDirectionalSignTag: tags["traffic_sign:forward"] != nil
                                                 || tags["traffic_sign:backward"] != nil,
-                                            signRouteContext: signContext(for: directedNode, ways: ways))
+                                            signRouteContext: signContext(for: directedNode, ways: ways,
+                                                                          attached: waysByNode[element.id] ?? []))
                 unique[alert.id] = alert
             }
             }
@@ -890,7 +926,6 @@ struct OpenStreetMapRoadDataProvider: RoadDataProvider {
         }
         let nodes = Dictionary(elements.filter { $0.type == "node" }.map { ($0.id, $0) },
                                uniquingKeysWith: { first, _ in first })
-        let roads = roadSegments(from: elements)
         for (id, var alert) in unique {
             if (id.contains("-node-") || id.hasPrefix("osm-sign-") || id.hasPrefix("osm-node-")
                 || id.hasPrefix("osm-crossing-")),
@@ -899,7 +934,8 @@ struct OpenStreetMapRoadDataProvider: RoadDataProvider {
                     alert.signRouteContext = RoadAlertRoadResolver.context(at: alert.coordinate, roads: roads,
                                                                           requireDirection: false)
                 } else {
-                    alert.signRouteContext = alert.signRouteContext ?? signContext(for: node, ways: ways)
+                    alert.signRouteContext = alert.signRouteContext
+                        ?? signContext(for: node, ways: ways, attached: waysByNode[node.id] ?? [])
                 }
             } else if alert.type.isEnforcement, alert.enforcementApproach != nil,
                       alert.enforcementExit != nil {
@@ -907,7 +943,7 @@ struct OpenStreetMapRoadDataProvider: RoadDataProvider {
                                                                        roads: roads, requireDirection: false)
             } else if alert.signSource == .inferredFromRoadRestriction,
                       let wayID = Int64(id.split(separator: "-").last ?? ""),
-                      let way = ways.first(where: { $0.id == wayID }), let points = way.geometry {
+                      let way = waysByID[wayID], let points = way.geometry {
                 alert.signRouteContext = RoadSignRouteContext(road: points.map(\.coordinate),
                                                                forward: nil, travelBearing: nil, roadID: way.id)
             }
@@ -916,10 +952,10 @@ struct OpenStreetMapRoadDataProvider: RoadDataProvider {
         return Array(unique.values)
     }
 
-    private static func signContext(for node: OverpassElement, ways: [OverpassElement]) -> RoadSignRouteContext? {
+    nonisolated private static func signContext(for node: OverpassElement, ways: [OverpassElement],
+                                                attached: [OverpassElement]) -> RoadSignRouteContext? {
         guard let lat = node.lat, let lon = node.lon, let tags = node.tags else { return nil }
         let point = Coordinate(latitude: lat, longitude: lon)
-        let attached = ways.filter { $0.nodes?.contains(node.id) == true }
         let candidates = (attached.isEmpty ? ways : attached).compactMap { way -> (OverpassElement, Double)? in
             guard let points = way.geometry, let projection = MapMatcher.project(point, onto: points.map(\.coordinate)),
                   projection.distanceFromRoute <= 10 else { return nil }
@@ -948,7 +984,7 @@ struct OpenStreetMapRoadDataProvider: RoadDataProvider {
                                     travelBearing: bearing, roadID: selected.0.id)
     }
 
-    private static func trafficSign(from tags: [String: String])
+    nonisolated private static func trafficSign(from tags: [String: String])
         -> (type: RoadAlertType, code: String?, speedLimit: Int?, value: String?)? {
         if tags["highway"] == "stop" { return (.stopSign, "B-20", nil, nil) }
         if tags["highway"] == "give_way" { return (.giveWaySign, "A-7", nil, nil) }
@@ -1010,7 +1046,7 @@ struct OpenStreetMapRoadDataProvider: RoadDataProvider {
         return (type, displayCode, speed, signValue)
     }
 
-    private static func directionalSignTags(_ tags: [String: String]) -> [(String, [String: String])] {
+    nonisolated private static func directionalSignTags(_ tags: [String: String]) -> [(String, [String: String])] {
         let directions = ["forward", "backward"].compactMap { direction -> (String, [String: String])? in
             guard let raw = tags["traffic_sign:\(direction)"] else { return nil }
             var directed = tags
@@ -1025,7 +1061,7 @@ struct OpenStreetMapRoadDataProvider: RoadDataProvider {
         return directions.isEmpty ? [("", tags)] : directions
     }
 
-    private static func metricSignValue(_ rawValue: String?, unit: String) -> String? {
+    nonisolated private static func metricSignValue(_ rawValue: String?, unit: String) -> String? {
         guard let rawValue else { return nil }
         let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let number = trimmed.prefix { $0.isNumber || $0 == "." || $0 == "," }
@@ -1096,12 +1132,12 @@ enum RoadDataError: LocalizedError {
     }
 }
 
-private struct OverpassResponse: Decodable {
+private nonisolated struct OverpassResponse: Decodable, Sendable {
     let elements: [OverpassElement]
     let remark: String?
 }
 
-private struct OverpassElement: Decodable {
+private nonisolated struct OverpassElement: Decodable, Sendable {
     let type: String
     let id: Int64
     let lat: Double?
@@ -1112,14 +1148,14 @@ private struct OverpassElement: Decodable {
     let nodes: [Int64]?
 }
 
-private struct OverpassPoint: Decodable {
+private nonisolated struct OverpassPoint: Decodable, Sendable {
     let lat: Double
     let lon: Double
 
     var coordinate: Coordinate { Coordinate(latitude: lat, longitude: lon) }
 }
 
-private struct OverpassMember: Decodable {
+private nonisolated struct OverpassMember: Decodable, Sendable {
     let type: String?
     let ref: Int64?
     var osmID: String? {

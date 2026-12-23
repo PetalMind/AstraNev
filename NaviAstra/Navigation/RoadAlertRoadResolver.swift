@@ -5,7 +5,7 @@ import Foundation
 nonisolated enum RoadAlertRoadResolver {
     static func context(at point: Coordinate, roads: [OSMRoadSpeedSegment],
                         requireDirection: Bool) -> RoadSignRouteContext? {
-        let candidates = roads.compactMap { road -> (OSMRoadSpeedSegment, Double)? in
+        let candidates = RoadSegmentIndex.roads(roads, near: point, within: 25).compactMap { road -> (OSMRoadSpeedSegment, Double)? in
             guard let match = MapMatcher.project(point, onto: road.coordinates),
                   match.distanceFromRoute <= 25 else { return nil }
             return (road, match.distanceFromRoute)
@@ -27,11 +27,11 @@ nonisolated enum RoadAlertRoadResolver {
 
     static func belongsToRoute(_ context: RoadSignRouteContext, at point: Coordinate,
                                route: [Coordinate], roads: [OSMRoadSpeedSegment]) -> Bool {
-        guard let routePoint = MapMatcher.project(point, onto: route)?.coordinate,
+        guard let routePoint = RouteProgressGeometry(coordinates: route).nearestProjection(to: point)?.coordinate,
               let selected = MapMatcher.project(routePoint, onto: context.road) else { return false }
         // Reject a parallel route that is closer to another mapped road, even if
         // both road centerlines fit the geometric tolerance.
-        return !roads.contains { road in
+        return !RoadSegmentIndex.roads(roads, near: routePoint, within: selected.distanceFromRoute).contains { road in
             guard road.id != context.roadID,
                   let other = MapMatcher.project(routePoint, onto: road.coordinates) else { return false }
             return other.distanceFromRoute + 2 < selected.distanceFromRoute

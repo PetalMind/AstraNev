@@ -12,7 +12,7 @@ Długość manewru oznaczonego `rough` lub `toll` nie jest dokładną długości
 
 ## Normalizacja rankingu
 
-Najszybsza trasa nadal porównuje ETA, a najkrótsza dystans. Zrównoważona i wygodna porównują składowe w zakresie 0–1, gdzie **niższa wartość jest lepsza**.
+Najszybsza trasa porównuje ETA z kosztem 10 sekund za kilometr, a najkrótsza dystans. Zrównoważona i wygodna porównują składowe w zakresie 0–1, gdzie **niższa wartość jest lepsza**.
 
 Dla czasu, dystansu, kosztu manewrów i nawierzchni:
 

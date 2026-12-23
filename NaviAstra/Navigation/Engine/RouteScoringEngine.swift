@@ -83,7 +83,9 @@ nonisolated enum RouteScoringEngine {
             + (includeRoadQuality ? score.roadQualityCost ?? 0 : 0)
         let uncertainty = includeReliability ? min(1, max(0, score.reliabilityCost ?? 0)) : 0
         switch preference {
-        case .fastest: return score.travelTime
+        // Ten seconds per kilometre: a few seconds saved do not justify a much longer road.
+        // Displayed times stay unchanged and `detourLimit` still protects a real time saving.
+        case .fastest: return score.travelTime + score.distance * 0.01
         case .shortest: return score.distance
         case .balanced, .personalized:
             return score.travelTime + score.distance * 0.01 + comfort + uncertainty * 60
@@ -112,7 +114,11 @@ nonisolated enum RouteScoringEngine {
         case .comfortable:
             return DetourLimit(timeFraction: 0.25, maximumExtraTime: 600,
                                distanceFraction: 0.30, maximumExtraDistance: 10_000)
-        case .fastest, .shortest: return nil
+        case .fastest:
+            // Only the time matters here; the reference route is often the longer one.
+            return DetourLimit(timeFraction: 0.05, maximumExtraTime: 120,
+                               distanceFraction: .greatestFiniteMagnitude, maximumExtraDistance: .greatestFiniteMagnitude)
+        case .shortest: return nil
         }
     }
 

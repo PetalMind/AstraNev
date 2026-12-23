@@ -89,13 +89,34 @@ struct RouteTrafficMonitor {
                   candidate.distanceFromRoute <= 20 else { return nil }
             projection = candidate
         } else {
-            let ordered = incident.geometryDirection == .backward ? Array(points.reversed()) : points
-            projection = overlapProjection(ordered, geometry: geometry,
-                tolerance: incident.isRoadClosure ? 10 : 20, directed: incident.geometryDirection != .unknown)
+            projection = cachedOverlap(incident, points: points, geometry: geometry)
         }
         guard let projection else { return nil }
         if let route, !TrafficRoadIdentity.accepts(incident.roadNumbers, on: route, at: projection) { return nil }
         return projection
+    }
+
+    // Every GPS update asks for the distance to the same incidents on the same route.
+    // One cache per variant of the measurement: closure or not, and its direction.
+    private nonisolated static let overlapCaches = (0..<6).map { _ in
+        ArrayIdentityCache<Coordinate, ArrayIdentityCache<Coordinate, RouteProjection?>>(capacity: 128, minimumCount: 2)
+    }
+
+    private nonisolated static func cachedOverlap(_ incident: TrafficIncident, points: [Coordinate],
+                                                  geometry: RouteProgressGeometry) -> RouteProjection? {
+        let direction = switch incident.geometryDirection {
+        case .unknown: 0
+        case .forward: 1
+        case .backward: 2
+        }
+        let results = overlapCaches[direction + (incident.isRoadClosure ? 3 : 0)].value(for: points) { _ in
+            ArrayIdentityCache(capacity: 4, minimumCount: 2)
+        }
+        return results.value(for: geometry.coordinates) { _ in
+            overlapProjection(incident.geometryDirection == .backward ? Array(points.reversed()) : points,
+                              geometry: geometry, tolerance: incident.isRoadClosure ? 10 : 20,
+                              directed: incident.geometryDirection != .unknown)
+        }
     }
 
     nonisolated static func overlapProjection(_ points: [Coordinate], geometry: RouteProgressGeometry,

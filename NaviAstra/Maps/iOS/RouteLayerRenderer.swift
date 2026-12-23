@@ -95,7 +95,7 @@ final class RouteLayerRenderer {
         let routes = parent.state.alternatives + (parent.state.route.map { [$0] } ?? [])
         let routeIDs = routes.map(\.id)
         let revealStep = Int((parent.state.routeRevealProgress * 1_000).rounded())
-        let activeTargetID = parent.state.route.flatMap { activeRouteLegs(for: $0).targetID }
+        let activeTargetID = parent.state.route.flatMap { nextStopID(on: $0) }
         let routesChanged = shownRouteIDs != routeIDs || shownActiveTargetID != activeTargetID
         let revealChanged = shownRevealStep != revealStep
         let trafficChanged = updateRouteTrafficRenderItems()
@@ -428,11 +428,19 @@ final class RouteLayerRenderer {
         updateActiveRouteShape(route, on: map)
     }
 
-    private func activeRouteLegs(for route: NavigationRoute) -> RouteLegGeometry {
+    private var drivingCoordinate: Coordinate? {
         let isNavigating = parent.state.status == .navigating || parent.state.status == .rerouting
-        return RouteMapGeometry.activeLeg(in: route.coordinates,
-                                          from: isNavigating ? parent.state.location?.coordinate : nil,
-                                          through: parent.state.waypoints + parent.state.evChargingStops)
+        return isNavigating ? parent.state.location?.coordinate : nil
+    }
+
+    private func nextStopID(on route: NavigationRoute) -> UUID? {
+        RouteMapGeometry.nextStop(in: route.coordinates, from: drivingCoordinate,
+                                  through: parent.state.waypoints + parent.state.evChargingStops)?.0.id
+    }
+
+    private func activeRouteLegs(for route: NavigationRoute) -> RouteLegGeometry {
+        RouteMapGeometry.activeLeg(in: route.coordinates, from: drivingCoordinate,
+                                   through: parent.state.waypoints + parent.state.evChargingStops)
     }
 
     private func updateActiveRouteShape(_ route: NavigationRoute, on map: MLNMapView) {

@@ -84,18 +84,28 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
 
     func calculateRoutes(from: Coordinate, to: Coordinate, through: [Coordinate], mode: TransportMode,
                          preferences: RoutingPreferences, avoiding: [Coordinate]) async throws -> [NavigationRoute] {
-        func primaryRoute(includeNearbyRoads: Bool) async throws -> (Data, Bool) {
+        func primaryRoute(includeNearbyRoads: Bool = false,
+                          ignoringTimeRestrictions: Bool = false) async throws -> (Data, Bool) {
             let request = try makeRouteRequest(from: from, to: to, through: through, mode: mode,
                 preferences: preferences, avoiding: avoiding, personalHints: RoadRoutingContext.personalRoutingHints,
-                includeNearbyRoads: includeNearbyRoads)
+                includeNearbyRoads: includeNearbyRoads, ignoringTimeRestrictions: ignoringTimeRestrictions)
             return try await routeData(for: request, mode: mode)
         }
         let (data, offline): (Data, Bool)
+        var ignoresTimeRestrictions = false
         do {
-            (data, offline) = try await primaryRoute(includeNearbyRoads: false)
+            (data, offline) = try await primaryRoute()
         } catch let failure as ValhallaServerError where failure.canRetryWithNearbyRoads {
             try RoadRoutingContext.checkCancellation()
-            (data, offline) = try await primaryRoute(includeNearbyRoads: true)
+            do {
+                (data, offline) = try await primaryRoute(includeNearbyRoads: true)
+            } catch let retryFailure as ValhallaServerError where retryFailure.foundNoPath {
+                // With date_time the server can report "no path" for a whole trip
+                // because of one time-limited road. Its maneuver still carries the restriction.
+                try RoadRoutingContext.checkCancellation()
+                (data, offline) = try await primaryRoute(ignoringTimeRestrictions: true)
+                ignoresTimeRestrictions = true
+            }
         }
         try RoadRoutingContext.checkCancellation()
         let costing = preferences.advanced.costing(for: mode)
@@ -116,7 +126,8 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
                 // Keep one request for a distinct comfort profile when available.
                 for points in hints.prefix(1) {
                     let request = try makeRouteRequest(from: from, to: to, through: points, mode: mode,
-                        preferences: preferences, avoiding: avoiding, personalHints: true)
+                        preferences: preferences, avoiding: avoiding, personalHints: true,
+                        ignoringTimeRestrictions: ignoresTimeRestrictions)
                     optionalRequests.append((request, true))
                 }
             }
@@ -125,7 +136,8 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
             if !offline, ["auto", "bus", "truck", "taxi"].contains(costing) {
                 for profile in ValhallaRouteCandidateCosting.profiles(for: preference) {
                     let request = try makeRouteRequest(from: from, to: to, through: through, mode: mode,
-                        preferences: preferences, avoiding: avoiding, candidateCosting: profile)
+                        preferences: preferences, avoiding: avoiding, candidateCosting: profile,
+                        ignoringTimeRestrictions: ignoresTimeRestrictions)
                     optionalRequests.append((request, false))
                 }
             }
@@ -161,7 +173,8 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
     func makeRouteRequest(from: Coordinate, to: Coordinate, through: [Coordinate], mode: TransportMode,
                           preferences: RoutingPreferences, avoiding: [Coordinate], personalHints: Bool = false,
                           candidateCosting: ValhallaRouteCandidateCosting? = nil,
-                          includeNearbyRoads: Bool = false) throws -> URLRequest {
+                          includeNearbyRoads: Bool = false,
+                          ignoringTimeRestrictions: Bool = false) throws -> URLRequest {
         guard endpoint.scheme == "https" else { throw RoutingError.invalidEndpoint }
         guard mode != .transit else { throw RoutingError.invalidEndpoint }
         var request = URLRequest(url: endpoint.appendingPathComponent("route"))
@@ -196,7 +209,9 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
         }
         try preferences.applyValhallaOptions(to: &payload, mode: mode)
         if mode == .car { candidateCosting?.apply(to: &payload, costing: preferences.advanced.costing(for: mode)) }
-        if !includeNearbyRoads, through.isEmpty, (RoadRoutingContext.planningTime?.type ?? 0) == 0 {
+        if ignoringTimeRestrictions {
+            payload.removeValue(forKey: "date_time")
+        } else if !includeNearbyRoads, through.isEmpty, (RoadRoutingContext.planningTime?.type ?? 0) == 0 {
             // Time-dependent A* returns only one path. For departure now, use
             // bidirectional A* to obtain alternatives while retaining date_time
             // for time-aware access checks and ETA calculation. Keep scheduled
@@ -365,9 +380,8 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
             "language": "pl-PL"
         ]
         if mode == .car {
-            var carOptions: [String: Any] = ["shortest": false, "maneuver_penalty": 12.0,
-                                              "use_highways": preferences.avoidHighways ? 0.0 : 1.0,
-                                              "use_living_streets": 0.0, "service_penalty": 30.0]
+            var carOptions = RoutingPreferences.carCostingDefaults
+            carOptions["shortest"] = false
             if preferences.avoidTolls { carOptions["use_tolls"] = 0.0 }
             if preferences.avoidHighways { carOptions["use_highways"] = 0.0 }
             if preferences.avoidFerries { carOptions["use_ferry"] = 0.0 }

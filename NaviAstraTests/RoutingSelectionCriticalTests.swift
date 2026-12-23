@@ -118,6 +118,89 @@ struct RoutingSelectionCriticalTests {
         #expect(retry.isEqual(to: expected))
     }
 
+    /// With date_time the server reports "no path" for a trip through one time-limited road.
+    @Test(arguments: [false, true])
+    func timeRestrictedRoadDoesNotLeaveTheDriverWithoutARoute(hasStop: Bool) async throws {
+        var requests: [[String: Any]] = []
+        let provider = ValhallaRouteProvider(endpoint: URL(string: "https://routing.invalid")!) { request in
+            requests.append(try Self.payload(for: request))
+            guard requests.count == 3 else {
+                return Self.routeReply(request, status: 400, body: #"{"error_code":442}"#)
+            }
+            let route = #"{"trip":{"legs":[{"shape":"??_ibE?","maneuvers":[]}],"summary":{"length":11,"time":100,"has_time_restrictions":true}}}"#
+            return Self.routeReply(request, status: 200, body: route)
+        }
+        var preferences = RoutingPreferences()
+        preferences.avoidTolls = true
+        let routes = try await RoadRoutingContext.$allowsPersonalization.withValue(false) {
+            try await provider.calculateRoutes(from: road[0], to: road[1],
+                through: hasStop ? [Coordinate(latitude: 52.015, longitude: 21)] : [],
+                mode: .car, preferences: preferences, avoiding: [])
+        }
+        #expect(routes.first?.distance == 11_000)
+        try #require(requests.count == 3)
+        #expect(requests[0]["date_time"] != nil && requests[1]["date_time"] != nil)
+        var expected = requests[0]
+        expected.removeValue(forKey: "date_time")
+        expected.removeValue(forKey: "prioritize_bidirectional")
+        #expect((requests[2] as NSDictionary).isEqual(to: expected))
+    }
+
+    @Test func fastestRouteDoesNotLoopAroundTheCityToSaveSeconds() throws {
+        func route(_ distance: Double, _ time: Double) -> NavigationRoute {
+            NavigationRoute(coordinates: road, distance: distance, expectedTravelTime: time, maneuvers: [])
+        }
+        func first(_ routes: [NavigationRoute]) -> UUID? {
+            RouteScoringEngine.ranked(routes, preference: .fastest).first?.id
+        }
+        // Measured in Kraków: a ring road three times longer saved six seconds.
+        let ring = route(31_600, 1_980), direct = route(12_500, 1_986)
+        #expect(first([ring, direct]) == direct.id)
+        // A motorway that really saves time still wins, whatever its length.
+        let motorway = route(104_000, 4_656), oldRoad = route(80_000, 5_400)
+        #expect(first([oldRoad, motorway]) == motorway.id)
+        // Never more than two minutes or 5% slower, even when much shorter.
+        let shortcut = route(60_000, 4_780)
+        #expect(first([shortcut, motorway]) == motorway.id)
+
+        var payload: [String: Any] = [:]
+        try RoutingPreferences().applyValhallaOptions(to: &payload, mode: .car)
+        let options = try #require((payload["costing_options"] as? [String: [String: Any]])?["auto"])
+        #expect(options["use_distance"] as? Double == 0.3)
+        #expect(options["use_highways"] == nil)
+    }
+
+    @Test func signsOnALongRouteKeepTheirRoadAndTheSameDistanceAsProgress() throws {
+        // About 100 km with bends; every section has its own mapped road and a service road beside it.
+        let points = (0..<2_000).map {
+            Coordinate(latitude: 51 + Double($0) * 0.0004, longitude: 21 + 0.002 * sin(Double($0) / 9))
+        }
+        let geometry = RouteProgressGeometry(coordinates: points)
+        var roads: [OSMRoadSpeedSegment] = [], alerts: [RoadSafetyAlert] = []
+        for start in stride(from: 0, to: points.count - 10, by: 10) {
+            let section = Array(points[start...(start + 10)])
+            roads.append(OSMRoadSpeedSegment(id: Int64(start), coordinates: section, tags: ["oneway": "yes"]))
+            roads.append(OSMRoadSpeedSegment(id: Int64(100_000 + start), coordinates: section.map {
+                Coordinate(latitude: $0.latitude, longitude: $0.longitude + 0.0006) }, tags: [:]))
+            guard start % 200 == 0 else { continue }
+            alerts.append(RoadSafetyAlert(id: "camera-\(start + 5)", type: .speedCamera, coordinate: section[5],
+                                          source: .openStreetMap))
+        }
+        let matched = RoadDataSnapshot(speedSegments: [], alerts: alerts, fetchedAt: .now,
+                                       roadSegments: roads).matchedAlerts(on: points)
+        #expect(matched.count == alerts.count)
+        for alert in matched {
+            let index = try #require(Int(alert.id.split(separator: "-")[1]))
+            let along = try #require(alert.distanceAlongRoute)
+            #expect(abs(along - geometry.cumulativeDistances[index]) < 1)
+        }
+        // A changed copy of a cached route must never reuse the old measurements.
+        var extended = points
+        extended.append(Coordinate(latitude: 52, longitude: 21))
+        #expect(RouteProgressGeometry(coordinates: extended).length > geometry.length + 10_000)
+        #expect(RouteProgressGeometry(coordinates: points).length == geometry.length)
+    }
+
     @Test func roadMatchingRetryStopsAfterOneAttemptAndSkipsUnrelatedFailures() async {
         let noRoad = #"{"error_code":171}"#
         for (status, body, expectedCount) in [

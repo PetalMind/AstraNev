@@ -585,8 +585,11 @@ nonisolated enum RemainingRouteWaypointPlanner {
                                stops: [Destination], routedCoordinates: [UUID: Coordinate],
                                priorityWaypointIDs: [UUID] = []) -> [Destination] {
         guard let routeCoordinates, routeCoordinates.count > 1 else { return stops }
+        // The same measurement as `currentAlongRoute`; the flat approximation drifts on long
+        // routes and could treat a stop just ahead as already visited.
+        let geometry = RouteProgressGeometry(coordinates: routeCoordinates)
         let currentPosition = currentAlongRoute.flatMap { $0.isFinite ? $0 : nil }
-            ?? MapMatcher.project(origin, onto: routeCoordinates)?.alongRoute
+            ?? geometry.nearestProjection(to: origin)?.alongRoute
         guard let currentPosition else { return stops }
         let priority = priorityWaypointIDs.enumerated().reduce(into: [UUID: Int]()) { ranks, item in
             if ranks[item.element] == nil { ranks[item.element] = item.offset }
@@ -594,7 +597,7 @@ nonisolated enum RemainingRouteWaypointPlanner {
         return stops.enumerated().compactMap { index, waypoint ->
             (Destination, routePosition: Double, priority: Int?, inputOrder: Int)? in
             let coordinate = routedCoordinates[waypoint.id] ?? waypoint.coordinate
-            guard let projection = MapMatcher.project(coordinate, onto: routeCoordinates),
+            guard let projection = geometry.nearestProjection(to: coordinate),
                   priority[waypoint.id] != nil || projection.alongRoute > currentPosition + 50 else {
                 return nil
             }

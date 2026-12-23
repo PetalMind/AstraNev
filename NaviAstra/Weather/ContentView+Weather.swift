@@ -53,7 +53,7 @@ extension ContentView {
     private var upcomingWeatherSample: RouteWeatherSample? {
         let state = navigationStore.state
         let position = (isNavigating ? state.routeGeometryProgress : 0) *
-            (state.route.map { RouteGeometrySplitter.length(of: $0.coordinates) } ?? 0)
+            (state.route.map { RouteProgressGeometry($0).length } ?? 0)
         return visibleWeatherSamples.first { $0.endDistance > position }
     }
 
@@ -73,7 +73,7 @@ extension ContentView {
         guard let sample = upcomingWeatherSample else { return nil }
         let state = navigationStore.state
         let position = (isNavigating ? state.routeGeometryProgress : 0) *
-            (state.route.map { RouteGeometrySplitter.length(of: $0.coordinates) } ?? 0)
+            (state.route.map { RouteProgressGeometry($0).length } ?? 0)
         let meters = max(0, sample.startDistance - position)
         if meters < 500 { return "Tutaj" }
         return "~\(max(1, Int((meters / 1000).rounded()))) km"

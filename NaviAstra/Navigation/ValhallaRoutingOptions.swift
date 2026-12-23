@@ -241,6 +241,15 @@ nonisolated struct ValhallaPlanningTime: Sendable {
 }
 
 extension RoutingPreferences {
+    /// Shared by every car request, stop-order optimization included.
+    /// `use_distance` makes every extra kilometre cost something. Without it the
+    /// engine picks a loop around the city to save a few seconds. Do not raise
+    /// `use_highways` above its default: that prefers fast roads even when longer.
+    static let carCostingDefaults: [String: Any] = [
+        "maneuver_penalty": 12.0, "use_distance": 0.3,
+        "use_living_streets": 0.0, "service_penalty": 30.0
+    ]
+
     /// Shared by normal, alternative, optimized, EV and reroute requests.
     func applyValhallaOptions(to payload: inout [String: Any], mode: TransportMode) throws {
         let profile = advanced
@@ -257,8 +266,7 @@ extension RoutingPreferences {
             if mode == .car, evPlanningEnabled, profile.vehicle != .auto {
                 throw ValhallaFeatureError.message("Planowanie ładowania EV jest dostępne dla profilu samochodu. Wyłącz EV albo wybierz samochód.")
             }
-            options = ["maneuver_penalty": 12.0, "use_highways": avoidHighways ? 0.0 : 1.0,
-                       "use_living_streets": 0.0, "service_penalty": 30.0]
+            options = Self.carCostingDefaults
             if avoidTolls { options["use_tolls"] = 0.0 }
             if avoidHighways { options["use_highways"] = 0.0 }
             if avoidFerries { options["use_ferry"] = 0.0 }
@@ -272,7 +280,7 @@ extension RoutingPreferences {
                 options["hazmat"] = profile.truckHazmat
             }
             if costing == "motor_scooter" {
-                // Scooter supports its own road preference; don't send inherited highway bias.
+                // Scooter supports its own road preference; don't send the highway option.
                 options.removeValue(forKey: "use_highways")
                 options["top_speed"] = try validated(profile.scooterTopSpeed, 20...120, "Prędkość skutera")
             }

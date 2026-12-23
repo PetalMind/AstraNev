@@ -941,13 +941,13 @@ extension ContentView {
         guard let route = navigationStore.state.route, let destination = navigationStore.state.destination else { return nil }
         var stops = navigationStore.state.waypoints + navigationStore.state.evChargingStops
         if !stops.contains(where: { $0.coordinate == destination.coordinate }) { stops.append(destination) }
+        let geometry = RouteProgressGeometry(route)
         let ordered = stops.compactMap { stop -> (Destination, Double)? in
-            guard let projection = MapMatcher.project(stop.coordinate, onto: route.coordinates) else { return nil }
+            guard let projection = geometry.nearestProjection(to: stop.coordinate) else { return nil }
             return (stop, projection.alongRoute)
         }.sorted { $0.1 < $1.1 }
         guard !ordered.isEmpty else { return (destination, nil) }
-        let routeLength = zip(route.coordinates, route.coordinates.dropFirst())
-            .reduce(0.0) { $0 + $1.0.distance(to: $1.1) }
+        let routeLength = geometry.length
         let progressFraction = route.distance > 0
             ? (navigationStore.state.progress?.traveledDistance ?? 0) / route.distance : 0
         let traveledGeometry = routeLength * max(0, min(1, progressFraction))

@@ -8,7 +8,7 @@ Kod aplikacji przeszedł kompilację podczas przygotowania testów. Poprawiono w
 
 ## Wybór trasy
 
-„Najszybsza” wybiera najmniejsze dostępne ETA, a „Najkrótsza” najmniejszy dystans. Historia kierowcy zmienia rekomendację wyłącznie w nowym profilu „Polecana dla mnie”, którego bazą jest profil zrównoważony. Uczenie i przeglądanie historii pozostają niezależne od wybranego profilu.
+„Najszybsza” dolicza do ETA 10 sekund za kilometr, więc wybiera krótszą drogę zamiast podobnie szybkiego objazdu, lecz nie wolniejszą od najszybszej o więcej niż 5% lub 2 minuty (obowiązuje mniejszy limit). Pokazywane czasy się nie zmieniają. „Najkrótsza” wybiera najmniejszy dystans. Historia kierowcy zmienia rekomendację wyłącznie w nowym profilu „Polecana dla mnie”, którego bazą jest profil zrównoważony. Uczenie i przeglądanie historii pozostają niezależne od wybranego profilu.
 
 Ranking komfortu stosuje stałe koszty: bazowy czas, 10 sekund za kilometr i umowny koszt manewrów oraz znanej nawierzchni. Profil wygodny podwaja koszt komfortu. Nie zmienia to prezentowanego ETA. Brak porównywalnych danych wyłącza dane kryterium dla całego zestawu. Pokrycie pomiarami ruchu ma niewielki, ograniczony koszt niepewności, bez udawania prawdopodobieństwa przyjazdu na czas.
 
