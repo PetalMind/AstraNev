@@ -120,6 +120,8 @@ enum MapLinearObjectGeometry {
             chains.append(chain)
         }
         let viewport = map.bounds.inset(by: map.contentInset)
+        let reach = MapDetailPolicy.reach(of: viewport)
+        let clipping = clippingBounds(map.visibleCoordinateBounds)
         let center = CGPoint(x: viewport.midX, y: viewport.midY)
         let constrained = MapDetailPolicy.constrained
         var segments: [Segment] = []
@@ -147,12 +149,12 @@ enum MapLinearObjectGeometry {
                 for piece in 0..<pieces {
                     let from = Double(piece) / Double(pieces), to = Double(piece + 1) / Double(pieces)
                     guard let (a, b, c0, c1) = clip(pieces == 1 ? edge.a : point(from), pieces == 1 ? edge.b : point(to),
-                                                    bounds: map.visibleCoordinateBounds) else { continue }
+                                                    bounds: clipping) else { continue }
                     let t0 = from + (to - from) * c0, t1 = from + (to - from) * c1
                     let start = map.convert(a, toPointTo: map), end = map.convert(b, toPointTo: map)
                     guard [start.x, start.y, end.x, end.y].allSatisfy(\.isFinite),
                           CGRect(x: min(start.x, end.x), y: min(start.y, end.y), width: max(1, abs(start.x - end.x)),
-                                 height: max(1, abs(start.y - end.y))).intersects(viewport),
+                                 height: max(1, abs(start.y - end.y))).intersects(reach),
                           hypot(start.x - end.x, start.y - end.y) >= 4 else { continue }
                     let first = piece == 0 && c0 == 0, last = piece == pieces - 1 && c1 == 1
                     let startNormal = index > 0 && first ? joint(normal(chain[index - 1]), n) : n
@@ -278,6 +280,19 @@ enum MapLinearObjectGeometry {
             if s.endPost { parts.append(post(length, size, top, material)) }
             return parts
         }
+    }
+
+    /// Granice przycinania są przypięte do siatki. Dokładny brzeg ekranu zmieniał kształt
+    /// płotów przy każdym ruchu mapy i wymuszał wymianę całego źródła modeli.
+    private static func clippingBounds(_ visible: MLNCoordinateBounds) -> MLNCoordinateBounds {
+        func step(_ span: Double) -> Double { pow(2, log2(max(1e-6, span) / 16).rounded(.up)) }
+        let latitude = step(visible.ne.latitude - visible.sw.latitude)
+        let longitude = step(visible.ne.longitude - visible.sw.longitude)
+        return MLNCoordinateBounds(
+            sw: CLLocationCoordinate2D(latitude: (visible.sw.latitude / latitude).rounded(.down) * latitude,
+                                       longitude: (visible.sw.longitude / longitude).rounded(.down) * longitude),
+            ne: CLLocationCoordinate2D(latitude: (visible.ne.latitude / latitude).rounded(.up) * latitude,
+                                       longitude: (visible.ne.longitude / longitude).rounded(.up) * longitude))
     }
 
     private static func clip(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D, bounds: MLNCoordinateBounds)

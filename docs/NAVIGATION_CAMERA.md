@@ -235,7 +235,8 @@ tabeli planera.
 W ciągłym śledzeniu kamera i znacznik dostają pozycję z tej samej klatki
 `NavigationPuckEngine`. Częstotliwość istniejącego `CADisplayLink` wynika z polityki energii:
 zwykle 60 klatek/s w nawigacji, 30 przy ograniczeniach energii lub temperatury,
-z wstrzymaniem w tle. Nie jest to gwarancja rzeczywistej wydajności urządzenia.
+z wstrzymaniem w tle. Od iOS 1.1.212 te same wartości dotyczą swobodnego przeglądania mapy
+i podglądu trasy, wcześniej ograniczonych do 30 klatek/s. Nie jest to gwarancja rzeczywistej wydajności urządzenia.
 Perspektywa we wszystkich trybach korzysta po dopasowaniu kadru ze sprężyny drugiego
 rzędu z tłumieniem krytycznym. Nowa próbka GPS zmienia cel sprężyny i zachowuje
 jej prędkość. Nie kończy obrotu po 0,85 s przed kolejną próbką GPS 1 Hz.

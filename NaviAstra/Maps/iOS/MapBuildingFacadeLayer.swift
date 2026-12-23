@@ -63,7 +63,7 @@ final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
         lock.unlock()
         guard shouldUpdate else { return }
         let updated = BuildingMeshGenerator.make(
-            features: map.visibleFeatures(in: map.bounds, styleLayerIdentifiers: layerIDs), map: map)
+            features: map.visibleFeatures(in: MapDetailPolicy.reach(of: map.bounds), styleLayerIdentifiers: layerIDs), map: map)
         lock.lock()
         let changed = updated.signature != mesh.signature
         mesh = updated

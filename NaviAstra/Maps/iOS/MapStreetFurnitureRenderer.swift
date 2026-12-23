@@ -20,6 +20,8 @@ final class MapStreetFurnitureRenderer {
         "street", ["bench", "street_lamp", "traffic_signals", "fountain"],
         "protection", ["bollard", "kerb"], "access_control", ["entrance", "door"])
     var additionalPoints: [MapObjectModelPoint] = []
+    /// Odłożona zmiana szczegółowości wraca przez wspólną kolejkę, a nie obok niej.
+    var onRefreshNeeded: (() -> Void)?
     private weak var outputSource: MLNShapeSource?
     private var refreshedAt = Date.distantPast
     private var iconKey = ""
@@ -348,6 +350,8 @@ final class MapStreetFurnitureRenderer {
         let planet = style.source(withIdentifier: MapTilerEnvironmentStyle.sourceID) as? MLNVectorTileSource
         let inset = map.bounds.inset(by: map.contentInset)
         let viewport = inset.width > 10 && inset.height > 10 ? inset : map.bounds
+        // Modele za krawędzią czekają gotowe na przesunięcie mapy. Limity i tak zaczynają od środka.
+        let reach = MapDetailPolicy.reach(of: viewport)
         let center = CGPoint(x: viewport.midX, y: viewport.midY)
         let proposedFocus = focus.map { map.convert($0, toPointTo: map) }
         let focusPoint = proposedFocus.flatMap { viewport.contains($0) ? $0 : nil }
@@ -487,7 +491,7 @@ final class MapStreetFurnitureRenderer {
             }
             let rect = projection?.bounds(at: pose.coordinate, model: model)
                 ?? approximateBounds(at: pose.coordinate, model: model, on: map)
-            guard rect.intersects(viewport) else { offscreen += 1; continue }
+            guard rect.intersects(reach) else { offscreen += 1; continue }
             let span = Double(max(rect.width, rect.height))
             let previous = modeled[candidate.key]
             guard span >= (previous == nil ? policy.entrySpan : policy.retainedSpan) else { tooSmall += 1; continue }
@@ -651,7 +655,8 @@ final class MapStreetFurnitureRenderer {
         let platforms = MapPlatformGeometry.build(from: planet, on: map, settings: settings)
         shapes += linear.shapes + platforms.shapes
         let buildingLayers = MapTilerEnvironmentStyle.visibleBuildingBodies(in: style)
-        let buildings = buildingLayers.isEmpty ? [] : map.visibleFeatures(in: map.bounds, styleLayerIdentifiers: buildingLayers)
+        let buildings = buildingLayers.isEmpty ? [] : map.visibleFeatures(in: MapDetailPolicy.reach(of: map.bounds),
+                                                                             styleLayerIdentifiers: buildingLayers)
         let occluders = buildings + shapes.compactMap { shape -> MLNFeature? in
             // Ażurowe ogrodzenia nie zasłaniają, a zabierałyby limit maski budynkom.
             guard let feature = shape as? MLNFeature, feature.attributes["_external"] as? Bool != true,
@@ -708,11 +713,11 @@ final class MapStreetFurnitureRenderer {
         detailRequests = detailRequests.filter { desired[$0.key] != nil }
         let awaitingDetail = detailRequests.values.contains { Date().timeIntervalSince($0.1) < 0.65 }
         if awaitingDetail, refreshTask == nil {
-            refreshTask = Task { [weak self, weak map] in
+            refreshTask = Task { [weak self] in
                 do { try await Task.sleep(for: .milliseconds(700)) } catch { return }
-                guard let self, let map else { return }
+                guard let self else { return }
                 self.refreshTask = nil
-                self.refresh(on: map, settings: settings, enabled: enabled, focus: focus, route: route, routeFilter: routeFilter)
+                self.onRefreshNeeded?()
             }
         }
         #if DEBUG

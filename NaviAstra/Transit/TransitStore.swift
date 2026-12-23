@@ -8,6 +8,7 @@ final class TransitStore {
     private var detailRequestID = UUID()
     @ObservationIgnored private var mapStopsTask: Task<Void, Never>?
     @ObservationIgnored private var mapStopsRequestID = UUID()
+    @ObservationIgnored private var loadedMapStops: (area: TransitMapViewport, at: Date)?
 
     var region: TransitRegion { repository.region }
     private(set) var mapStops: [TransitStop] = []
@@ -120,9 +121,15 @@ final class TransitStore {
         let requestID = mapStopsRequestID
 
         guard viewport.isValid, viewport.zoom >= 13 else {
-            mapStops = []
+            loadedMapStops = nil
+            // Każde przypisanie, także pustej listy, przebudowuje ekran.
+            if !mapStops.isEmpty { mapStops = [] }
             return
         }
+        // Krótkie przesunięcie mieści się w pobranym zapasie i nie wymaga nowego zapytania.
+        if let loadedMapStops, Date().timeIntervalSince(loadedMapStops.at) < 45,
+           viewport.zoom < loadedMapStops.area.zoom + 1, loadedMapStops.area.contains(viewport) { return }
+        let area = viewport.padded(by: 0.15)
 
         mapStopsTask = Task { [weak self] in
             do {
@@ -132,9 +139,17 @@ final class TransitStore {
             }
             guard !Task.isCancelled, let self,
                   self.mapStopsRequestID == requestID else { return }
-            let stops = await self.repository.mapStops(in: viewport)
+            let stops = await self.repository.mapStops(in: area)
             guard !Task.isCancelled, self.mapStopsRequestID == requestID else { return }
-            self.mapStops = stops
+            if stops.isEmpty {
+                // Usługa zwraca pustą listę także przy błędzie. Znane przystanki widoku wtedy zostają.
+                if !self.mapStops.contains(where: { viewport.contains($0.coordinate) }), !self.mapStops.isEmpty {
+                    self.mapStops = []
+                }
+            } else {
+                self.loadedMapStops = (area, Date())
+                if self.mapStops != stops { self.mapStops = stops }
+            }
             self.mapStopsTask = nil
         }
     }

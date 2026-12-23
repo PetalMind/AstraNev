@@ -132,6 +132,20 @@ nonisolated struct TransitMapViewport: Equatable, Sendable {
             && south < north && west < east
     }
 
+    func padded(by share: Double) -> TransitMapViewport {
+        let latitude = (north - south) * share, longitude = (east - west) * share
+        return TransitMapViewport(south: max(-90, south - latitude), west: max(-180, west - longitude),
+                                  north: min(90, north + latitude), east: min(180, east + longitude), zoom: zoom)
+    }
+
+    func contains(_ other: TransitMapViewport) -> Bool {
+        other.south >= south && other.north <= north && other.west >= west && other.east <= east
+    }
+
+    func contains(_ coordinate: Coordinate) -> Bool {
+        (south...north).contains(coordinate.latitude) && (west...east).contains(coordinate.longitude)
+    }
+
     var apiMinimum: String { "\(south),\(east)" }
     var apiMaximum: String { "\(north),\(west)" }
 }

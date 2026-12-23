@@ -115,7 +115,7 @@ final class MapSportSurfaceRenderer {
                 let screen = (0..<Int(polygon.pointCount)).map { map.convert(polygon.coordinates[$0], toPointTo: map) }
                 guard screen.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { continue }
                 let bounds = screen.reduce(CGRect.null) { $0.union(CGRect(origin: $1, size: CGSize(width: 1, height: 1))) }
-                guard bounds.intersects(map.bounds.insetBy(dx: -80, dy: -80)) else { continue }
+                guard bounds.intersects(map.bounds.insetBy(dx: -160, dy: -160)) else { continue }
                 let key = frame.identity
                 guard seen.insert(key).inserted else { continue }
                 pitches.append((polygon, frame, key))

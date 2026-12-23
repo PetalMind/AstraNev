@@ -87,7 +87,8 @@ final class MapStreetLampLightLayer: MLNCustomStyleLayer {
         lastGeometryUpdate = .now
         let buildingIDs = MapTilerEnvironmentStyle.visibleBuildingBodies(in: style)
         // The common generator handles concave outlines and courtyard holes.
-        let buildings = buildingIDs.isEmpty ? [] : map.visibleFeatures(in: map.bounds, styleLayerIdentifiers: buildingIDs)
+        let buildings = buildingIDs.isEmpty ? [] : map.visibleFeatures(in: MapDetailPolicy.reach(of: map.bounds),
+                                                                          styleLayerIdentifiers: buildingIDs)
         var updated = BuildingMeshGenerator.make(features: buildings, map: map)
         if !treeFeatures.isEmpty {
             // Reuse the generated crown/trunk parts rather than an opaque

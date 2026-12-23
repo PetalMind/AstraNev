@@ -135,7 +135,8 @@ final class MapCrosswalkRenderer {
             longitude -= (longitude / 360).rounded() * 360
             return SIMD2(longitude * longitudeScale, (coordinate.latitude - origin.latitude) * 111_320)
         }
-        let viewport = map.bounds.insetBy(dx: -48, dy: -48)
+        // Zapas za krawędzią: pasy są namalowane, zanim przesuwana mapa je odsłoni.
+        let viewport = map.bounds.insetBy(dx: -160, dy: -160)
         let crossings = planet.features(sourceLayerIdentifiers: ["street_furniture"],
             predicate: NSPredicate(format: "class == %@ AND subclass == %@", "street", "crossing"))
             .compactMap { $0 as? MLNPointFeature }.filter {

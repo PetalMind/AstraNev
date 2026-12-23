@@ -285,10 +285,10 @@ final class MapPOIVisualRenderer {
         if prepared.count > 6_000 { prepared.removeAll(keepingCapacity: true) }
 
         // Sąsiedzi tuż za krawędzią też zajmują miejsce, więc ikony przy brzegu nie migają.
-        let viewport = map.bounds.insetBy(dx: -128, dy: -128)
+        let viewport = map.bounds.insetBy(dx: -200, dy: -200)
         let bounds = map.visibleCoordinateBounds
-        let latitudeMargin = (bounds.ne.latitude - bounds.sw.latitude) * 0.35
-        let longitudeMargin = (bounds.ne.longitude - bounds.sw.longitude) * 0.35
+        let latitudeMargin = (bounds.ne.latitude - bounds.sw.latitude) * 0.55
+        let longitudeMargin = (bounds.ne.longitude - bounds.sw.longitude) * 0.55
         var found: [Entry] = []
         func collect(_ source: MLNVectorTileSource, layer: String, planet: Bool) {
             for feature in source.features(sourceLayerIdentifiers: [layer], predicate: Self.accessible) {

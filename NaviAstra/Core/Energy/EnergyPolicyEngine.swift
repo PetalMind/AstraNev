@@ -91,14 +91,14 @@ final class EnergyPolicyEngine {
             location = LocationPolicy(demand: .oneShot, accuracy: .hundredMeters,
                                       distanceFilter: lowPowerMode ? 100 : 50, activity: .other,
                                       allowsBackgroundUpdates: false, updatesHeading: false)
-            frameRate = 30
+            frameRate = performanceLimited ? 30 : 60
             trafficInterval = nil
             transitInterval = 60
         case .routePreview:
             location = LocationPolicy(demand: .oneShot, accuracy: .bestForNavigation,
                                       distanceFilter: 0, activity: .other,
                                       allowsBackgroundUpdates: false, updatesHeading: false)
-            frameRate = 30
+            frameRate = performanceLimited ? 30 : 60
             trafficInterval = routeActivity ? (performanceLimited ? 120 : 90) : nil
             transitInterval = nil
         case .driving:
@@ -128,7 +128,7 @@ final class EnergyPolicyEngine {
             transitInterval = transportMode == .transit ? 60 : nil
         case .arrived:
             location = .stopped
-            frameRate = 30
+            frameRate = performanceLimited ? 30 : 60
             trafficInterval = nil
             transitInterval = nil
         }

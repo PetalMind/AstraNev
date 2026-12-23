@@ -46,6 +46,8 @@ struct MapBuildingLighting {
 final class NaviAstraMapStyle {
     private var lastKey = ""
     private var satelliteStyle = SatelliteMapStyle()
+    /// Ruch tej mapy. Podczas przesuwania drogie prace ustępują miejsca klatkom.
+    let motion = MapMotionTracker()
     private let poiVisualRenderer = MapPOIVisualRenderer()
     private let buildingFallbackRenderer = MapBuildingFallbackRenderer()
     private var detailWork: DispatchWorkItem?
@@ -63,6 +65,7 @@ final class NaviAstraMapStyle {
     private var detailChangedAt = Date.distantPast
     private var detailLongestStage = 0.0
     private var modelInputsKey = 0
+    private var modelInputs: ModelInputs?
     private var lastDetailLog = Date.distantPast
     private let detailLogger = Logger(subsystem: "NaviAstra", category: "MapDetails")
     private let crosswalkRenderer = MapCrosswalkRenderer()
@@ -76,6 +79,22 @@ final class NaviAstraMapStyle {
     private var poiRouteFilter: MapPOIRouteFilter = .unrestricted
     private var configured = false
     private var buildingFacadeLayer: MapBuildingFacadeLayer?
+
+    /// Te same dane trafiają tu po każdym ruchu z trzech miejsc. Porównanie jest tańsze niż budowanie punktów.
+    private struct ModelInputs: Equatable {
+        struct Place: Equatable {
+            let name: String, coordinate: Coordinate, category: String?, osmID: String?, isPOI: Bool
+        }
+        let roadPOIs: [MapRoadPOI], alerts: [RoadSafetyAlert], stops: [TransitStop], places: [Place]
+    }
+
+    init() {
+        streetFurnitureRenderer.onRefreshNeeded = { [weak self] in
+            guard let self else { return }
+            self.detailKey = ""
+            self.scheduleDetails()
+        }
+    }
 
     func reset() {
         suspendDetails()
@@ -678,6 +697,12 @@ final class NaviAstraMapStyle {
     }
 
     func refreshObjectModels(roadPOIs: [MapRoadPOI], alerts: [RoadSafetyAlert], stops: [TransitStop], places: [SearchResult]) {
+        let inputs = ModelInputs(roadPOIs: roadPOIs, alerts: alerts, stops: stops, places: places.map {
+            .init(name: $0.destination.name, coordinate: $0.destination.coordinate, category: $0.category,
+                  osmID: $0.osmID, isPOI: $0.isPOI)
+        })
+        guard inputs != modelInputs else { return }
+        modelInputs = inputs
         var points = roadPOIs.compactMap { poi -> MapObjectModelPoint? in
             guard let kind = MapObjectModelInput.roadKind(category: poi.category) else { return nil }
             return .init(coordinate: poi.coordinate.cl, kind: kind, safetyCategory: poi.category,
@@ -774,24 +799,25 @@ final class NaviAstraMapStyle {
         detailWork = nil
         guard detailEnabled, let map = detailMap, let settings = detailSettings else { detailStage = 0; return }
         let started = Date()
+        let moving = motion.isMoving
         if detailStage == 0 {
             guard detailsNeedRefresh(on: map, settings: settings, now: started) else { return }
             lastDetailRefresh = started
             detailLongestStage = 0
         }
-        switch detailStage {
-        case 0: buildingFallbackRenderer.refresh(on: map, settings: settings)
-        case 1: crosswalkRenderer.refresh(on: map, enabled: settings.baseMap != .satellite)
-        case 2: surfaceNetworkRenderer.refresh(on: map, settings: settings, dark: poiDark)
-        case 3: sportSurfaceRenderer.refresh(on: map, settings: settings, dark: poiDark, enabled: true)
-        case 4: streetFurnitureRenderer.refresh(on: map, settings: settings, enabled: true,
-                    focus: detailFocus, route: detailRoute, routeFilter: poiRouteFilter)
-        default: poiVisualRenderer.refresh(on: map, settings: settings, selected: detailSelected, routeFilter: poiRouteFilter)
-        }
-        detailLongestStage = max(detailLongestStage, Date().timeIntervalSince(started) * 1_000)
-        guard detailStage >= 5 else {
+        // Etap, który nie mieści się w budżecie ruchu, czeka na wolniejsze przesuwanie albo postój.
+        while detailStage <= Self.lastDetailStage, !motion.allows(.detail(detailStage)) {
+            detailPending = true
             detailStage += 1
-            enqueueDetailStage(after: 1.0 / 60)
+        }
+        if detailStage <= Self.lastDetailStage {
+            motion.measure(.detail(detailStage)) { runStage(detailStage, on: map, settings: settings) }
+            detailLongestStage = max(detailLongestStage, Date().timeIntervalSince(started) * 1_000)
+        }
+        guard detailStage >= Self.lastDetailStage else {
+            detailStage += 1
+            // W ruchu między etapami zostaje kilka klatek wyłącznie dla mapy.
+            enqueueDetailStage(after: moving ? 1.0 / 20 : 1.0 / 60)
             return
         }
         detailStage = 0
@@ -803,6 +829,20 @@ final class NaviAstraMapStyle {
         }
         #endif
         if detailPending { detailPending = false; scheduleDetails() }
+    }
+
+    private static let lastDetailStage = 5
+
+    private func runStage(_ stage: Int, on map: MLNMapView, settings: MapSettings) {
+        switch stage {
+        case 0: buildingFallbackRenderer.refresh(on: map, settings: settings)
+        case 1: crosswalkRenderer.refresh(on: map, enabled: settings.baseMap != .satellite)
+        case 2: surfaceNetworkRenderer.refresh(on: map, settings: settings, dark: poiDark)
+        case 3: sportSurfaceRenderer.refresh(on: map, settings: settings, dark: poiDark, enabled: true)
+        case 4: streetFurnitureRenderer.refresh(on: map, settings: settings, enabled: true,
+                    focus: detailFocus, route: detailRoute, routeFilter: poiRouteFilter)
+        default: poiVisualRenderer.refresh(on: map, settings: settings, selected: detailSelected, routeFilter: poiRouteFilter)
+        }
     }
 
     /// Nieruchoma mapa bez nowych danych nie musi się przeliczać. Zapas po ostatniej zmianie

@@ -229,7 +229,7 @@ struct MapLibreView: UIViewRepresentable {
         private let detailedRoadRenderer = DetailedRoadRenderer()
         private let transitStopRenderer = TransitStopLayerRenderer()
         private var transitLine: MLNPolyline?
-        private var cyclingPathLines: [MLNPolyline] = []
+        private let cyclingPathLayer = MapCyclingPathLayer()
         private var cyclingPathQueryID: String?
         private var cyclingPathTask: Task<Void, Never>?
         private var cyclingPathStatus: OSMCyclingPathsStatus = .disabled
@@ -309,6 +309,18 @@ struct MapLibreView: UIViewRepresentable {
         private var trafficAnnotationUpdateWorkItem: DispatchWorkItem?
         private var transitAnnotationUpdateWorkItem: DispatchWorkItem?
         private var searchMapCenterWorkItem: DispatchWorkItem?
+        private var motion: MapMotionTracker { navigationStyle.motion }
+        private var settledWorkItem: DispatchWorkItem?
+        private var settledSteps: Set<SettledStep> = []
+        private var settledRequestedAt: CFTimeInterval = 0
+        private var travelledAtFacades = 0.0
+        private var travelledAtMarkers = 0.0
+        private var lastMovingDataRefresh: CFTimeInterval = 0
+        /// Miejsca pinezek zdjętych w tej samej aktualizacji. Nowa pinezka w takim miejscu tylko zmienia treść.
+        private var replacedMarkerCoordinates: [CLLocationCoordinate2D] = []
+
+        /// Prace po ruchu mapy, w kolejności widocznego efektu.
+        private enum SettledStep: Int { case details, markers, stops, data }
 
         init(_ parent: MapLibreView) {
             self.parent = parent
@@ -349,23 +361,34 @@ struct MapLibreView: UIViewRepresentable {
             buildingFacadesNeedsUpdate = true
             guard !defersStartupDetails, parent.scene.energyPolicy.mapRenderingEnabled else { return }
             buildingFacadesRefreshWorkItem?.cancel()
-            let delay = max(0, 1 - Date().timeIntervalSince(lastBuildingFacadesUpdate))
+            let delay = max(motion.isMoving ? MapMotion.settleDelay : 0,
+                            facadesInterval - Date().timeIntervalSince(lastBuildingFacadesUpdate))
             let work = DispatchWorkItem { [weak self, weak map] in
                 guard let self, let map, self.parent.scene.energyPolicy.mapRenderingEnabled else { return }
+                self.buildingFacadesRefreshWorkItem = nil
                 self.refreshBuildingFacadesIfNeeded(on: map)
             }
             buildingFacadesRefreshWorkItem = work
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
         }
 
+        private var facadesInterval: TimeInterval { followCameraTransition == nil ? 0.6 : 1 }
+
         private func refreshBuildingFacadesIfNeeded(on map: MLNMapView) {
             guard !defersStartupDetails, buildingFacadesNeedsUpdate, map.style != nil,
                   parent.scene.energyPolicy.mapRenderingEnabled else { return }
+            guard motion.allows(.facades) else {
+                if buildingFacadesRefreshWorkItem?.isCancelled != false { scheduleBuildingFacadesRefresh(on: map) }
+                return
+            }
             buildingFacadesRefreshWorkItem?.cancel()
             buildingFacadesRefreshWorkItem = nil
             buildingFacadesNeedsUpdate = false
             lastBuildingFacadesUpdate = Date()
-            navigationStyle.updateBuildingFacades(on: map, settings: parent.settings, dark: usesDarkMapAppearance)
+            travelledAtFacades = motion.travelled
+            motion.measure(.facades) {
+                navigationStyle.updateBuildingFacades(on: map, settings: parent.settings, dark: usesDarkMapAppearance)
+            }
         }
 
         func startPuckDisplayLink() {
@@ -641,8 +664,10 @@ struct MapLibreView: UIViewRepresentable {
                 followCameraHandoff.cancel()
                 lastRenderedFollowIntent = nil
                 if gesture is UIPanGestureRecognizer { parent.onMapPan() }
-                parent.state.cameraState = .freeLook
-                parent.state.cameraIntent = nil
+                // Ponowne wpisanie tej samej wartości też przebudowuje ekran, a gest zaczyna się właśnie teraz.
+                if parent.state.cameraState != .freeLook { parent.state.cameraState = .freeLook }
+                if parent.state.cameraIntent != nil { parent.state.cameraIntent = nil }
+                motion.began()
                 if resumesDetails {
                     DispatchQueue.main.async { [weak self] in
                         guard let self, let map = self.map else { return }
@@ -672,10 +697,8 @@ struct MapLibreView: UIViewRepresentable {
                 guard now - lastFollowIdleRefresh >= 1 else { return }
                 lastFollowIdleRefresh = now
             }
-            updatePOIDensity(on: mapView)
             if buildingFacadesNeedsUpdate { scheduleBuildingFacadesRefresh(on: mapView) }
-            updateCyclingPaths(on: mapView)
-            updateMapRoadPOIs(on: mapView)
+            scheduleSettledUpdate(on: mapView, [.details, .data])
             applyCameraIntent(to: mapView)
         }
 
@@ -693,7 +716,8 @@ struct MapLibreView: UIViewRepresentable {
             // An unrelated pending tile/image must not block already available buildings.
             guard buildingFacadesNeedsUpdate,
                   parent.scene.energyPolicy.mapRenderingEnabled,
-                  Date().timeIntervalSince(lastBuildingFacadesUpdate) >= 1 else { return }
+                  Date().timeIntervalSince(lastBuildingFacadesUpdate) >= facadesInterval,
+                  motion.allows(.facades) else { return }
             refreshBuildingFacadesIfNeeded(on: mapView)
         }
 
@@ -708,6 +732,7 @@ struct MapLibreView: UIViewRepresentable {
             let now = CACurrentMediaTime()
             guard now - lastFollowDetailRefresh >= 0.1 else { return }
             lastFollowDetailRefresh = now
+            if !following { refreshWhileMoving(mapView, now: now) }
             navigationStyle.updateBuildingFacadeVisibility(on: mapView, settings: parent.settings,
                 dark: usesDarkMapAppearance, renderingEnabled: parent.scene.energyPolicy.mapRenderingEnabled)
             updatePOIZoomDensity(on: mapView)
@@ -716,6 +741,70 @@ struct MapLibreView: UIViewRepresentable {
             navigationStyle.refreshCrosswalks(on: mapView, settings: parent.settings,
                 renderingEnabled: parent.scene.energyPolicy.mapRenderingEnabled)
             if following { updatePositionMarker(bearing: puckEngine.frame()?.bearing) }
+        }
+
+        /// Długie przesunięcie jednym palcem kończy się dopiero po chwili. Nowy fragment mapy
+        /// dostaje elewacje, pinezki i dane już w drodze, o ile zostaje na to czas między klatkami.
+        private func refreshWhileMoving(_ map: MLNMapView, now: CFTimeInterval) {
+            motion.moved(on: map)
+            guard motion.pace == .slow else { return }
+            // Połowa zapasu za krawędzią ekranu.
+            if motion.travelled - travelledAtFacades >= 50 { buildingFacadesNeedsUpdate = true }
+            if motion.travelled - travelledAtMarkers >= 70, motion.allows(.markers) {
+                scheduleTrafficAnnotationUpdate(on: map)
+            }
+            guard now - lastMovingDataRefresh >= 0.5 else { return }
+            lastMovingDataRefresh = now
+            updateCyclingPaths(on: map)
+            updateMapRoadPOIs(on: map)
+            scheduleTransitAnnotationUpdate(on: map)
+        }
+
+        /// Wcześniej cały ciąg prac po ruchu wykonywał się w jednym bloku, akurat gdy mapa hamowała.
+        /// Teraz każdy krok ma własną klatkę, a rozpędzona mapa odkłada je najwyżej o sekundę.
+        private func scheduleSettledUpdate(on map: MLNMapView, _ steps: Set<SettledStep>) {
+            if settledSteps.isEmpty { settledRequestedAt = CACurrentMediaTime() }
+            settledSteps.formUnion(steps)
+            guard settledWorkItem == nil else { return }
+            enqueueSettledStep(on: map, after: 1.0 / 60)
+        }
+
+        private func enqueueSettledStep(on map: MLNMapView, after delay: TimeInterval) {
+            let work = DispatchWorkItem { [weak self, weak map] in
+                guard let self, let map else { return }
+                self.settledWorkItem = nil
+                self.runSettledStep(on: map)
+            }
+            settledWorkItem = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        }
+
+        private func runSettledStep(on map: MLNMapView) {
+            // Kroki zostają na liście i wykonają się przy następnej zmianie widoku.
+            guard !defersStartupDetails, parent.scene.energyPolicy.mapRenderingEnabled else { return }
+            if motion.isMoving, CACurrentMediaTime() - settledRequestedAt < 1 {
+                enqueueSettledStep(on: map, after: 0.1)
+                return
+            }
+            guard let step = settledSteps.min(by: { $0.rawValue < $1.rawValue }) else { return }
+            settledSteps.remove(step)
+            switch step {
+            case .details:
+                updatePOIDensity(on: map)
+            case .markers:
+                updateIncidentPins(on: map)
+                scheduleTrafficAnnotationUpdate(on: map)
+            case .stops:
+                let visible = map.visibleCoordinateBounds
+                parent.onTransitViewportChange(TransitMapViewport(
+                    south: visible.sw.latitude, west: visible.sw.longitude,
+                    north: visible.ne.latitude, east: visible.ne.longitude, zoom: Double(map.zoomLevel)))
+                scheduleTransitAnnotationUpdate(on: map)
+            case .data:
+                updateCyclingPaths(on: map)
+                updateMapRoadPOIs(on: map)
+            }
+            if !settledSteps.isEmpty { enqueueSettledStep(on: map, after: 1.0 / 60) }
         }
 
         func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
@@ -772,7 +861,10 @@ struct MapLibreView: UIViewRepresentable {
             buildingFacadesNeedsUpdate = true
             buildingFacadesKey = ""
             streetLabels.reset()
+            cyclingPathLayer.reset()
+            cyclingPathQueryID = nil
             updatePOIDensity(on: mapView)
+            updateCyclingPaths(on: mapView)
             updateMapRoadPOIs(on: mapView)
             trafficRasterTemplate = nil
             trafficRasterVisible = nil
@@ -875,10 +967,15 @@ struct MapLibreView: UIViewRepresentable {
                 navigationStyle.reset()
                 map.styleURL = requestedStyleURL
             }
-            updatePOIDensity(on: map)
+            if motion.isMoving {
+                // Zwijanie paneli na początku gestu odświeża ten widok wielokrotnie. Mapa nie czeka na te prace.
+                scheduleSettledUpdate(on: map, [.details, .data])
+            } else {
+                updatePOIDensity(on: map)
+                updateCyclingPaths(on: map)
+                updateMapRoadPOIs(on: map)
+            }
             updatePOIMarkerAppearance(on: map)
-            updateCyclingPaths(on: map)
-            updateMapRoadPOIs(on: map)
             let routeLayerContext = RouteLayerRenderContext(state: parent.state, settings: parent.settings,
                                                            colorScheme: mapColorScheme, previousStatus: lastStatus)
             weatherRenderer.update(map: map, configuration: parent.scene.weather, samples: parent.scene.weatherSamples)
@@ -1124,7 +1221,7 @@ struct MapLibreView: UIViewRepresentable {
         }
 
         private func updateShopLogos(on map: MLNMapView, force: Bool = false) {
-            guard let style = map.style else { return }
+            guard let style = map.style, force || !motion.isMoving else { return }
             let wantsTiles = parent.settings.shopLogosEnabled && parent.settings.visiblePOICategories.contains(.shopping)
                 && map.zoomLevel >= 17
                 && style.layer(withIdentifier: MapPOIVisualRenderer.pointsID)?.isVisible == true
@@ -1528,13 +1625,14 @@ struct MapLibreView: UIViewRepresentable {
                                 directionUncertain: group.count == 1 && event.presentation.isDirectionUncertain)
                     marker.accessibilityLabel = annotation.title ?? "Znak drogowy"
                     marker.accessibilityHint = annotation.subtitle.flatMap { $0 }
+                    fadeIn(marker, for: annotation)
                     return marker
                 }
-                return trafficMarkerView(for: annotation,
-                                         reuseIdentifier: "traffic-event-\(event.id)",
-                                         presentation: event.presentation,
-                                         compactIncident: event.compactIncident,
-                                         clusterCount: group.count > 1 ? group.count : nil)
+                let marker = trafficMarkerView(for: annotation, presentation: event.presentation,
+                                               compactIncident: event.compactIncident,
+                                               clusterCount: group.count > 1 ? group.count : nil)
+                fadeIn(marker, for: annotation)
+                return marker
             }
 
             if let closurePin, annotation === closurePin {
@@ -1656,12 +1754,37 @@ struct MapLibreView: UIViewRepresentable {
             return MapPOIVisualRenderer.image(for: kind, dark: dark)
         }
 
+        /// Nowa pinezka pojawia się łagodnie. Zmiana liczby w grupie nie może mrugać, więc jej nie animujemy.
+        private func fadeIn(_ marker: MLNAnnotationView, for annotation: MLNAnnotation) {
+            marker.layer.removeAnimation(forKey: "appear")
+            let place = annotation.coordinate
+            guard !UIAccessibility.isReduceMotionEnabled, !replacedMarkerCoordinates.contains(where: {
+                abs($0.latitude - place.latitude) < 1e-6 && abs($0.longitude - place.longitude) < 1e-6
+            }) else { return }
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.duration = 0.2
+            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            marker.layer.add(fade, forKey: "appear")
+        }
+
         private func trafficMarkerView(for annotation: MLNAnnotation,
-                                       reuseIdentifier: String,
                                        presentation: TrafficMapPresentation,
                                        compactIncident: Bool,
                                        clusterCount: Int? = nil) -> MLNAnnotationView {
-            let marker = MLNAnnotationView(reuseIdentifier: reuseIdentifier)
+            // Wspólna pula. Osobny identyfikator każdego zdarzenia zostawiał w pamięci mapy
+            // wszystkie dotychczasowe znaczniki i żadnego nie używał ponownie.
+            let identifier = "traffic-event"
+            let marker = map?.dequeueReusableAnnotationView(withIdentifier: identifier)
+                ?? MLNAnnotationView(reuseIdentifier: identifier)
+            marker.annotation = annotation
+            marker.subviews.forEach { $0.removeFromSuperview() }
+            marker.layer.removeAllAnimations()
+            marker.transform = .identity
+            marker.backgroundColor = nil
+            marker.layer.cornerRadius = 0
+            marker.layer.borderWidth = 0
+            marker.layer.shadowOpacity = 0
             let size = CGFloat(compactIncident ? 28 : (clusterCount == nil ? presentation.markerSize : 38))
             let hitSize = compactIncident ? 44 : size
             marker.frame = CGRect(x: 0, y: 0, width: hitSize, height: hitSize)
@@ -1749,28 +1872,15 @@ struct MapLibreView: UIViewRepresentable {
             shopTileRefreshTask?.cancel()
             shopTileRefreshTask = Task { [weak self, weak mapView] in
                 try? await Task.sleep(for: .milliseconds(700))
-                guard !Task.isCancelled, let self, let mapView else { return }
+                guard !Task.isCancelled, let self, let mapView, !self.motion.isMoving else { return }
                 self.updateShopLogos(on: mapView, force: true)
             }
             updatePositionMarker(bearing: puckEngine.frame()?.bearing)
             let center = Coordinate(latitude: mapView.centerCoordinate.latitude, longitude: mapView.centerCoordinate.longitude)
             scheduleSearchMapCenterUpdate(center)
-            let visibleBounds = mapView.visibleCoordinateBounds
-            parent.onTransitViewportChange(TransitMapViewport(
-                south: visibleBounds.sw.latitude,
-                west: visibleBounds.sw.longitude,
-                north: visibleBounds.ne.latitude,
-                east: visibleBounds.ne.longitude,
-                zoom: Double(mapView.zoomLevel)))
-
             // Region changes also come from automatic route fitting and sheet resizing.
             // Only userGesture should enter free look and collapse the sheet.
-            updatePOIDensity(on: mapView)
-            updateIncidentPins(on: mapView)
-            scheduleTrafficAnnotationUpdate(on: mapView)
-            scheduleTransitAnnotationUpdate(on: mapView)
-            updateCyclingPaths(on: mapView)
-            updateMapRoadPOIs(on: mapView)
+            scheduleSettledUpdate(on: mapView, [.details, .markers, .stops, .data])
         }
 
         private func updateIncidentPins(on map: MLNMapView) {
@@ -1794,6 +1904,9 @@ struct MapLibreView: UIViewRepresentable {
             transitAnnotationUpdateWorkItem = nil
             searchMapCenterWorkItem?.cancel()
             searchMapCenterWorkItem = nil
+            settledWorkItem?.cancel()
+            settledWorkItem = nil
+            settledSteps = []
         }
 
         private func scheduleTrafficAnnotationUpdate(on map: MLNMapView) {
@@ -1804,7 +1917,8 @@ struct MapLibreView: UIViewRepresentable {
                 guard let self, let map else { return }
                 self.trafficAnnotationUpdateWorkItem = nil
                 guard self.parent.scene.energyPolicy.mapRenderingEnabled else { return }
-                self.updateTrafficEventPins(on: map)
+                self.travelledAtMarkers = self.motion.travelled
+                self.motion.measure(.markers) { self.updateTrafficEventPins(on: map) }
             }
             trafficAnnotationUpdateWorkItem = workItem
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: workItem)
@@ -1875,6 +1989,7 @@ struct MapLibreView: UIViewRepresentable {
                 addedPins.append(pin)
                 return pin
             }
+            replacedMarkerCoordinates = retainedPins.values.map(\.coordinate)
             if !retainedPins.isEmpty { map.removeAnnotations(Array(retainedPins.values)) }
             // Publish the lookup before adding annotations: MapLibre can request views immediately.
             trafficEventPins = pins
@@ -1942,7 +2057,8 @@ struct MapLibreView: UIViewRepresentable {
                 }
                 return visible
             }
-            let visibleArea = map.bounds.insetBy(dx: -64, dy: -64)
+            // Zapas jest większy od znacznika, więc grupy układają się poza ekranem, a nie na jego brzegu.
+            let visibleArea = map.bounds.insetBy(dx: -140, dy: -140)
             // Keep downloaded data, but group/display only points near the viewport.
             let visible = events.compactMap { event -> (event: TrafficMapEvent, point: CGPoint)? in
                 let point = map.convert(event.coordinate.cl, toPointTo: map)
@@ -1982,11 +2098,6 @@ struct MapLibreView: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MLNMapView, strokeColorForShapeAnnotation annotation: MLNShape) -> UIColor {
-            if let line = annotation as? MLNPolyline, cyclingPathLines.contains(where: { $0 === line }) {
-                return UIColor(naviHex: parent.colorScheme == .dark
-                    ? NaviAstraColorPalette.cyclingRouteNight
-                    : NaviAstraColorPalette.cyclingRouteDay).withAlphaComponent(0.92)
-            }
             if let transitLine, transitLine === annotation {
                 return self.color(hex: parent.transitLineColor ?? NaviAstraColorPalette.transitFallback,
                                   opacity: 0.9)
@@ -2003,7 +2114,6 @@ struct MapLibreView: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MLNMapView, lineWidthForPolylineAnnotation annotation: MLNPolyline) -> CGFloat {
-            if cyclingPathLines.contains(where: { $0 === annotation }) { return 4 }
             if let transitLine, transitLine === annotation { return 5 }
             let context = RouteLayerRenderContext(state: parent.state, settings: parent.settings,
                                                   colorScheme: mapColorScheme, previousStatus: lastStatus)
@@ -2025,17 +2135,16 @@ struct MapLibreView: UIViewRepresentable {
         }
 
         private func updateCyclingPaths(on map: MLNMapView) {
+            guard styleIsReady, let style = map.style else { return }
             guard parent.settings.overlays.cycling else {
                 stopCyclingPathUpdates()
                 cyclingPathQueryID = nil
-                if !cyclingPathLines.isEmpty {
-                    map.removeAnnotations(cyclingPathLines)
-                    cyclingPathLines = []
-                }
+                cyclingPathLayer.clear(in: style)
                 setCyclingPathStatus(.disabled)
                 return
             }
 
+            cyclingPathLayer.updateAppearance(in: style, dark: usesDarkMapAppearance)
             let visibleBounds = map.visibleCoordinateBounds
             let center = Coordinate(latitude: map.centerCoordinate.latitude,
                                     longitude: map.centerCoordinate.longitude)
@@ -2046,10 +2155,7 @@ struct MapLibreView: UIViewRepresentable {
             ) else {
                 stopCyclingPathUpdates()
                 cyclingPathQueryID = "zoomed-out"
-                if !cyclingPathLines.isEmpty {
-                    map.removeAnnotations(cyclingPathLines)
-                    cyclingPathLines = []
-                }
+                cyclingPathLayer.clear(in: style)
                 setCyclingPathStatus(.zoomIn)
                 return
             }
@@ -2057,8 +2163,7 @@ struct MapLibreView: UIViewRepresentable {
 
             cyclingPathQueryID = query.id
             cyclingPathTask?.cancel()
-            map.removeAnnotations(cyclingPathLines)
-            cyclingPathLines = []
+            // Dotychczasowe ścieżki zostają do czasu nadejścia nowych.
             setCyclingPathStatus(.loading)
             cyclingPathTask = Task { [weak self, weak map] in
                 do {
@@ -2066,22 +2171,13 @@ struct MapLibreView: UIViewRepresentable {
                     let result = try await OSMCyclingPathProvider.shared.paths(in: query)
                     guard !Task.isCancelled, let self, let map,
                           self.cyclingPathQueryID == query.id,
-                          self.parent.settings.overlays.cycling else { return }
-                    map.removeAnnotations(self.cyclingPathLines)
-                    self.cyclingPathLines = result.paths.map { path in
-                        var points = path.coordinates.map(\.cl)
-                        let line = MLNPolyline(coordinates: &points, count: UInt(points.count))
-                        line.title = "Ścieżka rowerowa"
-                        return line
-                    }
-                    map.addAnnotations(self.cyclingPathLines)
+                          self.parent.settings.overlays.cycling, let style = map.style else { return }
+                    self.cyclingPathLayer.show(result.paths, in: style, dark: self.usesDarkMapAppearance)
                     self.setCyclingPathStatus(.loaded(count: result.paths.count,
                                                       truncated: result.truncated))
                 } catch {
-                    guard !Task.isCancelled, let self, let map,
+                    guard !Task.isCancelled, let self,
                           self.cyclingPathQueryID == query.id else { return }
-                    map.removeAnnotations(self.cyclingPathLines)
-                    self.cyclingPathLines = []
                     self.setCyclingPathStatus(.unavailable)
                 }
             }

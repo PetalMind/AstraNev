@@ -60,6 +60,13 @@ enum MapDetailPolicy {
         return "\(Int(c.latitude * 10_000)):\(Int(c.longitude * 10_000)):\(Int(map.zoomLevel * 4)):\(Int(map.camera.pitch / 5)):\(Int(map.camera.heading / 10)):\(map.bounds.size):\(map.contentInset)"
     }
 
+    /// Obszar odczytu budynków i modeli. Boki i dół mają zapas, więc przesuwana mapa nie
+    /// odsłania pustego brzegu. Góra go nie potrzebuje: przy pochyleniu to już horyzont.
+    static func reach(of area: CGRect) -> CGRect {
+        let side = min(110, area.width * 0.24), bottom = min(110, area.height * 0.14)
+        return CGRect(x: area.minX - side, y: area.minY, width: area.width + side * 2, height: area.height + bottom)
+    }
+
     static func contains(_ coordinate: CLLocationCoordinate2D, on map: MLNMapView, margin: CGFloat = 128) -> Bool {
         let point = map.convert(coordinate, toPointTo: map)
         return point.x.isFinite && point.y.isFinite && map.bounds.insetBy(dx: -margin, dy: -margin).contains(point)

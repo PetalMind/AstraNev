@@ -48,7 +48,7 @@ extension ContentView {
                             selectedMapPlaceDetent = .peek
                         }
                     }
-                    if navigationStore.state.destination == nil {
+                    if navigationStore.state.destination == nil, discoverySheetDetent != .peek {
                         discoveryDrawerCollapseRequest += 1
                     }
                 }
