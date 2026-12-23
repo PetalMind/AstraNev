@@ -96,6 +96,8 @@ final class NavigationSession {
     var trafficRequestInFlight = false
     var routeTrafficRequestInFlight = false
     var lastRouteTrafficFetch = Date.distantPast
+    /// One earlier attempt after a failed area; later the regular interval applies.
+    var routeTrafficRetryAt: Date?
     var lastRouteFlowFetch = Date.distantPast
     var routeFlowRouteID: UUID?
     var projectedStopsRouteID: UUID?
@@ -472,7 +474,7 @@ final class NavigationSession {
         if usesJourneyVoiceGuidance { updateProgress(reuseJourneyMatch: true) }
         prepareNavigationCamera(for: route)
         let hasFreshRouteTraffic = state.transportMode == .car && routeTrafficDataAvailable
-            && Date().timeIntervalSince(routeTrafficUpdatedAt ?? .distantPast) <= 120
+            && Date().timeIntervalSince(routeTrafficUpdatedAt ?? .distantPast) <= RouteTrafficMonitor.incidentLifetime
         navigationTransitionTask?.cancel()
         let cameraTransitionDelay = state.transportMode == .transit
             ? 400 : 450
@@ -602,7 +604,7 @@ final class NavigationSession {
         checkpointTrip()
         if learningAllowsDeviations, let original = learningOriginalRoute,
            let traffic = state.traffic, traffic.updatedAt != learningTrafficCheckedAt,
-           abs(Date().timeIntervalSince(traffic.updatedAt)) <= 120 {
+           abs(Date().timeIntervalSince(traffic.updatedAt)) <= RouteTrafficMonitor.incidentLifetime {
             learningTrafficCheckedAt = traffic.updatedAt
             let geometry = RouteProgressGeometry(original)
             if traffic.incidents.contains(where: { incident in
@@ -644,6 +646,7 @@ final class NavigationSession {
         routeTrafficRequestInFlight = false
         lastTrafficFetch = .distantPast
         lastRouteTrafficFetch = .distantPast
+        routeTrafficRetryAt = nil
         lastRouteFlowFetch = .distantPast
         routeFlowRouteID = nil
         latestNearbyTrafficSnapshot = nil
@@ -1092,7 +1095,7 @@ struct TripSession {
                         let measuredDistance = distance * measuredSeconds / seconds
                         movingSeconds += measuredSeconds
                         distanceMeters += measuredDistance
-                        distanceSamples.append(TripDistanceSample(startedAt: measuredStart,
+                        distanceSamples.appendMeasurement(TripDistanceSample(startedAt: measuredStart,
                             endedAt: location.timestamp, distanceMeters: measuredDistance))
                     } else {
                         measuredStoppedSeconds += measuredSeconds

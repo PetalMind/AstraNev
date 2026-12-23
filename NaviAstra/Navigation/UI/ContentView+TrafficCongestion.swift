@@ -75,7 +75,7 @@ private struct RouteCongestionSummary {
             !confirmed.contains { $0.start < display.end && $0.end > display.start }
         }
         let incidents = traffic.incidentDataAvailable ? traffic.incidents.filter {
-            (-5...120).contains(now.timeIntervalSince($0.observedAt ?? traffic.updatedAt)) &&
+            (-5...RouteTrafficMonitor.incidentLifetime).contains(now.timeIntervalSince($0.observedAt ?? traffic.updatedAt)) &&
                 RouteTrafficMonitor.incidentProjection($0, geometry: geometry, route: route, at: now)
                     .map { $0.alongRoute > lower + 40 } == true
         } : []

@@ -302,6 +302,7 @@ extension NavigationSession {
         var feasible: [NavigationRoute] = []
         var lastPlanningError: Error?
         var exclusionConflict: RoadExclusionConflict?
+        var chargerSearchFailed = false
         for base in try RoadRoutingContext.routesAvoidingExclusions(baseRoutes).prefix(3) {
             try RoadRoutingContext.checkCancellation()
             let length = zip(base.coordinates, base.coordinates.dropFirst())
@@ -311,14 +312,20 @@ extension NavigationSession {
                 feasible.append(base)
                 continue
             }
+            // The server is down; asking again for another variant would only prolong the wait.
+            guard !chargerSearchFailed else { continue }
             let chargers: [NearbyPlaceCandidate]
             do {
-                chargers = try await OpenStreetMapNearbyPlaceProvider().search(
+                let found = try await OpenStreetMapNearbyPlaceProvider().search(
                     .charging, along: base.coordinates, radius: 3_000, resultLimit: 1_000)
+                chargers = found.candidates
+                // Without a plan, an unchecked part of the route is not proof that chargers are missing.
+                if !found.missing.isEmpty { lastPlanningError = NearbyPlaceError.unavailable }
             } catch {
                 try RoadRoutingContext.checkCancellation()
                 if error is CancellationError { throw error }
                 lastPlanningError = error
+                chargerSearchFailed = true
                 continue
             }
             try RoadRoutingContext.checkCancellation()

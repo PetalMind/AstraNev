@@ -205,4 +205,66 @@ struct HistoryPersistenceCriticalTests {
         let reloaded = try #require(LocalDataStore(directory: url, removeLearningTrip: { _ in true }).trips.first)
         #expect(reloaded.distanceSamples.count == 1)
     }
+
+    private func tracedTrip(start: Date) -> TripRecord {
+        var result = trip(start: start)
+        result.trace = (0..<60).map { second in
+            TripTracePoint(coordinate: Coordinate(latitude: 52 + Double(second) * 0.0001, longitude: 21),
+                           timestamp: start.addingTimeInterval(Double(second)), speedKph: 40, startsSegment: second == 0)
+        }
+        return result
+    }
+
+    @Test func movingTracesOutOfTheArchiveKeepsEveryJourneyAndItsBackup() async throws {
+        let url = try directory()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let archive = url.appendingPathComponent("trips.json")
+        let old = [tracedTrip(start: Date().addingTimeInterval(-3_600)), tracedTrip(start: Date().addingTimeInterval(-7_200))]
+        try JSONEncoder().encode(old).write(to: archive)
+        let original = try Data(contentsOf: archive)
+
+        let migrating = LocalDataStore(directory: url, removeLearningTrip: { _ in true })
+        await migrating.waitForTraces()
+        let backup = TripTraceArchive(directory: url).backup
+        #expect(try Data(contentsOf: backup) == original)
+        let list = try JSONDecoder().decode([TripRecord].self, from: Data(contentsOf: archive))
+        #expect(list.map(\.id) == old.map(\.id))
+        #expect(list.allSatisfy { $0.trace.isEmpty && $0.traceStoredSeparately && !$0.distanceSamples.isEmpty })
+
+        let reloaded = LocalDataStore(directory: url, removeLearningTrip: { _ in true })
+        #expect(reloaded.trips.allSatisfy { !$0.distanceSamples.isEmpty })
+        await reloaded.waitForTraces()
+        #expect(reloaded.trips.map { $0.trace.map(\.coordinate) } == old.map { $0.trace.map(\.coordinate) })
+        #expect(!FileManager.default.fileExists(atPath: backup.path))
+    }
+
+    @Test func deletingAJourneyWhileTracesAreMovedLeavesNoCopyOfItsRoute() async throws {
+        let url = try directory()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let old = [tracedTrip(start: Date().addingTimeInterval(-3_600)), tracedTrip(start: Date().addingTimeInterval(-7_200))]
+        try JSONEncoder().encode(old).write(to: url.appendingPathComponent("trips.json"))
+        let store = LocalDataStore(directory: url, removeLearningTrip: { _ in true })
+        #expect(store.removeTrip(old[0].id))
+        await store.waitForTraces()
+        #expect(store.trips.map(\.id) == [old[1].id])
+        let files = try #require(FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.isRegularFileKey]))
+        for case let file as URL in files where file.pathExtension == "json" {
+            #expect(!file.lastPathComponent.contains(old[0].id.uuidString))
+            #expect(!(try String(contentsOf: file, encoding: .utf8)).contains(old[0].id.uuidString))
+        }
+    }
+
+    @Test func checkpointWrittenInBackgroundCannotReviveAFinishedJourney() async throws {
+        let url = try directory()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = LocalDataStore(directory: url, removeLearningTrip: { _ in true })
+        let current = tracedTrip(start: Date().addingTimeInterval(-120))
+        #expect(store.saveActiveTrip(current))
+        store.checkpointActiveTrip(current)
+        #expect(store.addTrip(current))
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(!FileManager.default.fileExists(atPath: url.appendingPathComponent("active-trip.json").path))
+        let reloaded = LocalDataStore(directory: url, removeLearningTrip: { _ in true })
+        #expect(reloaded.trips.map(\.terminationReason) == [.completed])
+    }
 }

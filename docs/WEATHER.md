@@ -4,7 +4,7 @@
 
 Ustawienia: Ustawienia → Mapa → Efekty pogodowe. Domyślnie pogoda jest włączona, z subtelną intensywnością. Można osobno wyłączyć animacje, dopasowanie kolorów, efekty podczas nawigacji oraz prognozę trasy. Wyłączenie pogody zatrzymuje pobieranie; wyłączenie prognozy trasy ogranicza zapytanie do bieżącej lokalizacji.
 
-Bieżąca lokalizacja i maksymalnie 12 punktów wybranej trasy są wysyłane w jednym zapytaniu HTTPS. Odświeżanie następuje co 10 minut, po zmianie trasy, terminu podróży lub obszaru lokalizacji (siatka około 0,05 stopnia), tylko przy aktywnej aplikacji. Zapytania dla poprzedniego kontekstu są anulowane. Brak lokalizacji, błędy API i brak prognozy nie są przedstawiane jako bezchmurna pogoda.
+Bieżąca lokalizacja i maksymalnie 41 punktów wybranej trasy są wysyłane w jednym zapytaniu HTTPS. Punkty leżą co około 15 km; powyżej 600 km odstępy rosną. Odświeżanie następuje co 10 minut, a po błędzie po 1, 2, 4 i 8 minutach, po zmianie trasy, terminu podróży lub obszaru lokalizacji (siatka około 0,05 stopnia), tylko przy aktywnej aplikacji. Zapytania dla poprzedniego kontekstu są anulowane. Po wjeździe w nowy obszar pobierana jest tylko bieżąca pogoda, jeśli prognoza trasy jest aktualna. Błąd pobierania pozostawia ostatnią prognozę tej samej trasy do 30 minut od jej pobrania. Brak lokalizacji, błędy API i brak prognozy nie są przedstawiane jako bezchmurna pogoda.
 
 Prognoza trasy wykorzystuje godzinowe dane w pobliżu szacowanego czasu przejazdu. ETA punktów jest interpolowana według odległości wzdłuż geometrii i pozostałego czasu podróży; nie uwzględnia lokalnych różnic prędkości. Termin wyjazdu/przyjazdu z planera jest uwzględniany. Zakres prognozy wynosi 3 dni; brakujące lub odległe godziny nie są zastępowane aktualną pogodą.
 

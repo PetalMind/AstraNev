@@ -1,6 +1,6 @@
 import Foundation
 
-struct DrivingScore: Codable, Equatable {
+nonisolated struct DrivingScore: Codable, Equatable, Sendable {
     let score: Int
     let smoothnessScore: Int?
     let speedScore: Int?

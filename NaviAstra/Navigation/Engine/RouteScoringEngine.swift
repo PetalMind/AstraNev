@@ -52,7 +52,7 @@ nonisolated enum RouteScoringEngine {
                                max(0, turn.information?.distanceMeters ?? 0))
         }
         let trafficKnown = traffic.map { Date().timeIntervalSince($0.updatedAt) <= 240 &&
-            ($0.routeFlowSegments.contains { $0.routeID == route.id } || ($0.incidentDataAvailable && Date().timeIntervalSince($0.updatedAt) <= 120)) } ?? false
+            ($0.routeFlowSegments.contains { $0.routeID == route.id } || ($0.incidentDataAvailable && Date().timeIntervalSince($0.updatedAt) <= RouteTrafficMonitor.incidentLifetime)) } ?? false
         return RouteScore(travelTime: eta,
             distance: route.distance * (geometry.length > 0 ? (geometry.length - start) / geometry.length : 1),
             trafficDelay: trafficKnown ? max(0, eta - base) : nil,

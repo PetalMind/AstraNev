@@ -105,6 +105,8 @@ final class NavigationState {
     var trafficDarkIncidentTileURLTemplate: String?
     var nearbySuggestions: [RouteStopSuggestion] = []
     var nearbyStatus: NearbySearchStatus = .idle
+    /// Part of the route could not be checked, so the list may be incomplete.
+    var nearbySearchIsIncomplete = false
     var transitVehicles: [TransitVehicle] = []
     var transitVehiclesUpdatedAt: Date?
     var transitStops: [TransitStop] = []

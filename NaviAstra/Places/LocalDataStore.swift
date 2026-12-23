@@ -100,12 +100,12 @@ struct SavedPlace: Identifiable, Codable {
     }
 }
 
-enum TripTerminationReason: String, Codable, Sendable {
+nonisolated enum TripTerminationReason: String, Codable, Sendable {
     case completed, userStopped, replaced, interruptedRecovered
 }
 
-enum TripTraceUnavailableReason: String, Codable, Sendable {
-    case legacyRecord, retention, noReliableLocations
+nonisolated enum TripTraceUnavailableReason: String, Codable, Sendable {
+    case legacyRecord, retention, noReliableLocations, unreadable
 }
 
 /// Accepted measurement intervals remain available after map geometry expires.
@@ -115,7 +115,7 @@ nonisolated struct TripDistanceSample: Codable, Sendable {
     let distanceMeters: Double
 }
 
-struct TripRecord: Identifiable, Codable {
+nonisolated struct TripRecord: Identifiable, Codable, Sendable {
     var vehicleID: UUID? = nil
     var id = UUID()
     var destination: Destination
@@ -136,6 +136,8 @@ struct TripRecord: Identifiable, Codable {
     var traceUnavailableReason: TripTraceUnavailableReason? = nil
     var distanceSamples: [TripDistanceSample] = []
     var routingQuality: RouteQualityMeasurement? = nil
+    /// The trace is in its own file; it is empty here until that file has been read.
+    var traceStoredSeparately = false
     var duration: TimeInterval { max(0, endedAt.timeIntervalSince(startedAt)) }
     var averageSpeedKph: Double { movingSeconds > 0 ? distanceMeters / movingSeconds * 3.6 : 0 }
     var stoppedSeconds: TimeInterval { max(0, measuredStoppedSeconds ?? 0) }
@@ -153,9 +155,11 @@ struct TripRecord: Identifiable, Codable {
     }
     var traceAvailabilityDescription: String {
         guard trace.isEmpty else { return "Zapisany ślad GPS" }
+        if isTraceLoading { return "Wczytywanie śladu GPS…" }
         return switch traceUnavailableReason {
         case .retention: "Ślad GPS usunięto zgodnie z okresem przechowywania. Statystyki przejazdu zachowano."
         case .noReliableLocations: "Nie udało się zapisać wiarygodnych pomiarów GPS podczas tej podróży."
+        case .unreadable: "Nie udało się odczytać pliku ze śladem GPS. Statystyki przejazdu zachowano."
         case .legacyRecord, nil: "Ten starszy wpis nie zawiera zapisanego śladu GPS."
         }
     }
@@ -178,7 +182,7 @@ struct TripRecord: Identifiable, Codable {
         case id, destination, waypoints, startedAt, endedAt, distanceMeters, movingSeconds
         case rerouteCount, arrived, originalExpectedTravelTime, drivingScore
         case transportMode, trace, maximumSpeedKph, vehicleID
-        case measuredStoppedSeconds, terminationReason, traceUnavailableReason, distanceSamples, routingQuality
+        case measuredStoppedSeconds, terminationReason, traceUnavailableReason, distanceSamples, routingQuality, traceStoredSeparately
     }
 
     init(id: UUID = UUID(), destination: Destination, waypoints: [Destination] = [], startedAt: Date,
@@ -234,6 +238,7 @@ struct TripRecord: Identifiable, Codable {
         traceUnavailableReason = try values.decodeIfPresent(String.self, forKey: .traceUnavailableReason)
             .flatMap(TripTraceUnavailableReason.init(rawValue:))
         distanceSamples = try values.decodeIfPresent([TripDistanceSample].self, forKey: .distanceSamples) ?? []
+        traceStoredSeparately = try values.decodeIfPresent(Bool.self, forKey: .traceStoredSeparately) ?? false
         routingQuality = try? values.decodeIfPresent(RouteQualityMeasurement.self, forKey: .routingQuality)
         // Invalid optional diagnostics must not make a valid trip history unreadable.
         if routingQuality?.isValid == false { routingQuality = nil }
@@ -247,10 +252,7 @@ struct TripRecord: Identifiable, Codable {
               originalExpectedTravelTime.map({ $0.isFinite && (0..<safeNumericLimit).contains($0) }) ?? true,
               measuredStoppedSeconds.map({ $0.isFinite && (0..<safeNumericLimit).contains($0) }) ?? true,
               maximumSpeedKph.map({ $0.isFinite && (0..<safeNumericLimit).contains($0) }) ?? true,
-              trace.allSatisfy({ point in
-                  point.coordinate.isValidParkedCarCoordinate && point.timestamp.timeIntervalSinceReferenceDate.isFinite
-                      && (point.speedKph.map { $0.isFinite && (0..<safeNumericLimit).contains($0) } ?? true)
-              }), distanceSamples.allSatisfy({ sample in
+              trace.allSatisfy(\.isValid), distanceSamples.allSatisfy({ sample in
                   sample.startedAt.timeIntervalSinceReferenceDate.isFinite && sample.endedAt.timeIntervalSinceReferenceDate.isFinite
                       && sample.endedAt > sample.startedAt && sample.distanceMeters.isFinite
                       && (0..<safeNumericLimit).contains(sample.distanceMeters)
@@ -313,11 +315,17 @@ final class LocalDataStore {
     @ObservationIgnored private var protectedJournalFiles: Set<String> = []
     @ObservationIgnored private var deletionTombstones: Set<UUID> = []
     @ObservationIgnored private var activeTrip: TripRecord?
+    @ObservationIgnored private let traceArchive: TripTraceArchive
+    @ObservationIgnored private var traceTask: Task<Void, Never>?
+    /// Checkpoints made while driving are encoded and written here, not on the screen thread.
+    @ObservationIgnored private let checkpointQueue = DispatchQueue(label: "NaviAstra.trip-checkpoint", qos: .utility)
+    @ObservationIgnored private var checkpointInFlight = false
     @ObservationIgnored private let removeLearningTrip: (UUID) -> Bool
 
     init(directory: URL? = nil, removeLearningTrip: ((UUID) -> Bool)? = nil) {
         self.directory = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("NaviAstra", isDirectory: true)
+        traceArchive = TripTraceArchive(directory: self.directory)
         self.removeLearningTrip = removeLearningTrip ?? { DrivingLearningEngine.shared.removeTrip($0) }
         do { try FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true) }
         catch { report(error, message: "Nie udało się przygotować lokalnego zapisu na urządzeniu.") }
@@ -329,6 +337,7 @@ final class LocalDataStore {
         do { parkedCar = try Self.read(ParkedCar.self, from: self.directory.appendingPathComponent("parked-car.json")) }
         catch { report(error, message: "Nie udało się wczytać miejsca samochodu na urządzeniu.") }
         recoverTripJournal()
+        loadTraces()
     }
 
     @discardableResult
@@ -472,15 +481,49 @@ final class LocalDataStore {
             guard persist(updated[index], file: pendingFile(tripID)) else { return false }
             pendingTrips[tripID] = updated[index]
         }
-        guard persist(updated, file: "trips.json") else { return false }
+        guard persistTripList(updated) else { return false }
         trips = updated
         committedTripIDs = Set(updated.map(\.id))
         return true
     }
 
+    /// The regular checkpoint while driving. The trace of a long trip takes noticeable time
+    /// to encode, so only the first checkpoint of a trip is written on the screen thread.
+    func checkpointActiveTrip(_ trip: TripRecord) {
+        let file = "active-trip.json"
+        guard activeTrip?.id == trip.id, canWriteDeletionJournal, !deletionTombstones.contains(trip.id),
+              !protectedJournalFiles.contains(file) else {
+            _ = saveActiveTrip(trip)
+            return
+        }
+        // A slow disk skips a checkpoint instead of collecting a queue of them.
+        guard !checkpointInFlight else { return }
+        checkpointInFlight = true
+        activeTrip = trip
+        let url = directory.appendingPathComponent(file)
+        checkpointQueue.async { [weak self] in
+            let failure: (any Error)?
+            do {
+                try JSONEncoder().encode(trip).write(to: url, options: .atomic)
+                failure = nil
+            } catch { failure = error }
+            Task { @MainActor [weak self] in self?.checkpointDidFinish(failure) }
+        }
+    }
+
+    private func checkpointDidFinish(_ failure: (any Error)?) {
+        checkpointInFlight = false
+        guard let failure else { return }
+        report(failure, message: "Nie udało się zapisać danych na urządzeniu. Zwolnij miejsce i spróbuj ponownie.")
+    }
+
+    /// A checkpoint still being written must not appear after the file was replaced or removed.
+    private func waitForCheckpoint() { checkpointQueue.sync {} }
+
     /// Checkpoints are a separate atomic file, never a rewrite of the archive.
     @discardableResult
     func saveActiveTrip(_ trip: TripRecord) -> Bool {
+        waitForCheckpoint()
         guard !deletionTombstones.contains(trip.id) else { return false }
         if !canWriteDeletionJournal {
             // An unreadable deletion journal must not let a new session replace
@@ -542,9 +585,11 @@ final class LocalDataStore {
             updated.append(trip)
         }
         updated.sort { $0.startedAt > $1.startedAt }
-        retainHistoryGeometry(in: &updated)
-        let archiveSaved = persist(updated, file: "trips.json")
+        let expiredTraces = retainHistoryGeometry(in: &updated)
+        separateTraces(of: Set(pendingTrips.keys), in: &updated)
+        let archiveSaved = persistTripList(updated)
         if archiveSaved {
+            for id in expiredTraces { removeTrace(id) }
             trips = updated
             committedTripIDs = Set(updated.map(\.id))
         }
@@ -562,7 +607,8 @@ final class LocalDataStore {
             let removedPending = removeJournalFile(pendingFile(id))
             let removedActive = removeActiveJournal(for: id) && removeJournalFile(isolatedActiveFile(id))
             let removedLearning = removeLearningTrip(id)
-            if archiveSaved && removedPending && removedActive && removedLearning {
+            let removedTrace = removeTrace(id) && removeJournalFile(traceArchive.backup.lastPathComponent)
+            if archiveSaved && removedPending && removedActive && removedLearning && removedTrace {
                 remaining.remove(id)
             } else { cleanupFailed = true }
         }
@@ -617,6 +663,93 @@ final class LocalDataStore {
             return true
         } catch {
             report(error, message: "Nie udało się zapisać danych na urządzeniu. Zwolnij miejsce i spróbuj ponownie.")
+            return false
+        }
+    }
+
+    private func persistTripList(_ trips: [TripRecord]) -> Bool {
+        persist(trips.map(\.listEntry), file: "trips.json")
+    }
+
+    /// A trace that cannot be written to its own file stays in the list, as before.
+    private func separateTraces(of ids: Set<UUID>, in trips: inout [TripRecord]) {
+        guard canWriteHistory else { return }
+        for index in trips.indices where ids.contains(trips[index].id) && !trips[index].trace.isEmpty {
+            trips[index].distanceSamples = trips[index].archivedDistanceSamples
+            do {
+                try traceArchive.write(trips[index].trace, for: trips[index].id)
+                trips[index].traceStoredSeparately = true
+            } catch {
+                trips[index].traceStoredSeparately = false
+                NSLog("[LocalDataStore] %@", String(describing: error))
+            }
+        }
+    }
+
+    @discardableResult private func removeTrace(_ id: UUID) -> Bool {
+        do {
+            try traceArchive.remove(id)
+            return true
+        } catch {
+            report(error, message: "Nie udało się usunąć pomocniczego zapisu przejazdu. Usunięcie zostanie ponowione.")
+            return false
+        }
+    }
+
+    /// Everything except the traces is ready at launch; the traces follow from the background.
+    private func loadTraces() {
+        let separating = canWriteHistory && canWriteDeletionJournal
+        let records = trips.filter { committedTripIDs.contains($0.id) }
+        let hasBackup = FileManager.default.fileExists(atPath: traceArchive.backup.path)
+        guard hasBackup || records.contains(where: {
+            $0.traceStoredSeparately || !$0.trace.isEmpty || !$0.distanceSamples.isEmpty
+        }) else { return }
+        let archive = traceArchive
+        traceTask = Task { [weak self] in
+            let result = await archive.load(for: records, separating: separating)
+            self?.finishLoadingTraces(result, records: records, hadBackup: hasBackup)
+        }
+    }
+
+    /// Finishes when the traces from previous launches are available in `trips`.
+    func waitForTraces() async { await traceTask?.value }
+
+    private func finishLoadingTraces(_ result: TripTraceArchive.LoadResult, records: [TripRecord], hadBackup: Bool) {
+        var updated = trips
+        for index in updated.indices where updated[index].traceStoredSeparately && updated[index].trace.isEmpty {
+            if let trace = result.traces[updated[index].id] {
+                updated[index].trace = trace
+                if updated[index].traceUnavailableReason == .unreadable { updated[index].traceUnavailableReason = nil }
+            } else if result.unreadable.contains(updated[index].id) {
+                updated[index].traceUnavailableReason = .unreadable
+            }
+        }
+        if !result.traces.isEmpty || !result.unreadable.isEmpty { trips = updated }
+
+        if !result.separated.isEmpty || !result.compactedSamples.isEmpty {
+            for index in updated.indices where !updated[index].trace.isEmpty && result.separated.contains(updated[index].id) {
+                updated[index].traceStoredSeparately = true
+            }
+            for index in updated.indices {
+                if let samples = result.compactedSamples[updated[index].id] { updated[index].distanceSamples = samples }
+            }
+            if backUpTripList(), persistTripList(updated) { trips = updated }
+        } else if hadBackup, result.unreadable.isEmpty {
+            // This launch read every trace from its own file, so the old copy is no longer needed.
+            _ = removeJournalFile(traceArchive.backup.lastPathComponent)
+        }
+        // A trip deleted or expired in the meantime must not leave its trace behind.
+        let used = Set(trips.filter(\.traceStoredSeparately).map(\.id))
+        for record in records where !used.contains(record.id) { removeTrace(record.id) }
+    }
+
+    private func backUpTripList() -> Bool {
+        guard !FileManager.default.fileExists(atPath: traceArchive.backup.path) else { return true }
+        do {
+            try FileManager.default.copyItem(at: directory.appendingPathComponent("trips.json"), to: traceArchive.backup)
+            return true
+        } catch {
+            NSLog("[LocalDataStore] %@", String(describing: error))
             return false
         }
     }
@@ -739,27 +872,20 @@ final class LocalDataStore {
         for trip in pendingTrips.values where !deletionTombstones.contains(trip.id) { upsertVisibleTrip(trip) }
     }
 
-    private func retainHistoryGeometry(in trips: inout [TripRecord]) {
+    /// Returns the trips whose separate trace files are no longer needed.
+    private func retainHistoryGeometry(in trips: inout [TripRecord]) -> [UUID] {
         let cutoff = Calendar(identifier: .gregorian).date(byAdding: .day, value: -365, to: Date()) ?? .distantPast
-        for index in trips.indices where (index >= 300 || trips[index].startedAt < cutoff) && !trips[index].trace.isEmpty {
-            if trips[index].distanceSamples.isEmpty {
-                // This mirrors legacy fuel-distance acceptance; expiry must not
-                // change the contribution of a trip crossing a fuel purchase.
-                let trip = trips[index]
-                trips[index].distanceSamples = zip(trip.trace, trip.trace.dropFirst()).compactMap { left, right in
-                    let seconds = right.timestamp.timeIntervalSince(left.timestamp)
-                    guard !right.startsSegment, seconds > 0, seconds <= 30,
-                          left.timestamp >= trip.startedAt, right.timestamp <= trip.endedAt,
-                          [left.coordinate, right.coordinate].allSatisfy(\.isValidParkedCarCoordinate) else { return nil }
-                    let distance = left.coordinate.distance(to: right.coordinate)
-                    guard distance.isFinite, distance <= max(30, seconds * 60),
-                          (right.speedKph.map { $0.isFinite && $0 >= 1.8 } ?? (distance / seconds >= 0.5)) else { return nil }
-                    return TripDistanceSample(startedAt: left.timestamp, endedAt: right.timestamp, distanceMeters: distance)
-                }
-            }
+        var expired: [UUID] = []
+        for index in trips.indices where (index >= 300 || trips[index].startedAt < cutoff)
+            && (!trips[index].trace.isEmpty || trips[index].traceStoredSeparately) {
+            // Expiry must not change the contribution of a trip crossing a fuel purchase.
+            trips[index].distanceSamples = trips[index].archivedDistanceSamples
+            if trips[index].traceStoredSeparately { expired.append(trips[index].id) }
             trips[index].trace = []
+            trips[index].traceStoredSeparately = false
             trips[index].traceUnavailableReason = .retention
         }
+        return expired
     }
 
     private func upsertVisibleTrip(_ trip: TripRecord) {
@@ -779,6 +905,7 @@ final class LocalDataStore {
     }
 
     private func removeActiveJournal(for id: UUID) -> Bool {
+        waitForCheckpoint()
         do {
             // Verify the file itself: a failed earlier directory listing or
             // decode is not evidence that an active checkpoint does not exist.
@@ -834,7 +961,7 @@ private extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 
-extension Coordinate {
+nonisolated extension Coordinate {
     var isValidParkedCarCoordinate: Bool {
         latitude.isFinite && longitude.isFinite &&
             (-90...90).contains(latitude) && (-180...180).contains(longitude)

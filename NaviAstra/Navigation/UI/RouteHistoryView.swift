@@ -471,7 +471,9 @@ private struct TripHistoryRow: View {
             } else if let reason = trip.scoreUnavailableReason, trip.transportMode == .car {
                 note("Ocena niedostępna · \(reason)", symbol: "steeringwheel")
             }
-            if trip.trace.isEmpty { note("Brak śladu GPS", symbol: "antenna.radiowaves.left.and.right.slash") }
+            if trip.isTraceLoading {
+                note("Wczytywanie śladu GPS…", symbol: "arrow.down.circle")
+            } else if trip.trace.isEmpty { note("Brak śladu GPS", symbol: "antenna.radiowaves.left.and.right.slash") }
         }
     }
 
@@ -564,12 +566,12 @@ private struct TripHeatmapView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if recordedCount == 0 {
+            if recordedCount == 0, !trips.contains(where: \.isTraceLoading) {
                 AstraEmptyState("Brak danych do mapy aktywności",
                     message: "Dla wybranych przejazdów nie ma dostępnego śladu GPS. Powód znajdziesz w szczegółach przejazdu. Możesz też zmienić filtry.",
                     symbol: "map")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if loading {
+            } else if loading || recordedCount == 0 {
                 ProgressView("Przygotowuję mapę aktywności…")
                     .controlSize(.large)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -714,7 +716,9 @@ struct TripHistoryDetail: View {
                     }
                 }
 
+                // The trace may arrive from its own file after the details were opened.
                 TripHistoryPlaybackView(trip: trip)
+                    .id(trip.trace.isEmpty)
                 AstraFootnote("Ponowne wyznaczenie korzysta z zapisanego środka transportu i punktów pośrednich oraz aktualnych ustawień planowania. Przy starszych wpisach bez rodzaju transportu użyje ustawienia domyślnego. Odtwarzanie pokazuje zapis GPS. Między wiarygodnymi pomiarami pozycja jest przybliżona. Podczas luki znacznik pozostaje na ostatniej znanej pozycji, bez odtwarzania brakującego odcinka. Czas bez pomiaru nie jest postojem.")
             }
             .padding(18)

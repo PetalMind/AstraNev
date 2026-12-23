@@ -471,6 +471,10 @@ struct NearbyPlacesSheet: View {
 
     @ViewBuilder
     private var availableSearchContent: some View {
+        if navigationStore.state.nearbySearchIsIncomplete {
+            AstraNotice("Lista może być niepełna", message: "Nie udało się sprawdzić całej trasy. Odśwież, aby spróbować ponownie.",
+                        symbol: "exclamationmark.triangle", tint: .astraWarning)
+        }
         if navigationStore.state.nearbySuggestions.isEmpty {
             AstraEmptyState("Brak miejsc w pobliżu",
                             message: nearestSearch

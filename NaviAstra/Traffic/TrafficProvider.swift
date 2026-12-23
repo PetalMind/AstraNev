@@ -490,6 +490,10 @@ nonisolated struct TrafficBoundingBox: Equatable, Sendable {
         "\(minLongitude),\(minLatitude),\(maxLongitude),\(maxLatitude)"
     }
 
+    func contains(_ point: Coordinate) -> Bool {
+        (minLatitude...maxLatitude).contains(point.latitude) && (minLongitude...maxLongitude).contains(point.longitude)
+    }
+
     static func around(_ point: Coordinate, radiusMeters: Double) -> Self {
         let latitudeDelta = radiusMeters / 111_320
         let longitudeDelta = radiusMeters / max(1_000, 111_320 * abs(cos(point.latitude * .pi / 180)))
@@ -500,16 +504,31 @@ nonisolated struct TrafficBoundingBox: Equatable, Sendable {
     }
 }
 
+/// Incidents from the areas that answered. A failed area says nothing about the others.
+nonisolated struct TrafficIncidentCoverage: Sendable {
+    let incidents: [TrafficIncident]
+    var failedBoxes: [TrafficBoundingBox] = []
+}
+
 enum TrafficTileStyle: String {
     case light, dark
 }
 
 protocol TrafficProvider {
     func snapshot(near: Coordinate, incidentRadiusMeters: Double) async throws -> TrafficSnapshot
+    /// Complete data or an error; comparing routes needs the same coverage for each of them.
     func incidents(in boxes: [TrafficBoundingBox]) async throws -> [TrafficIncident]
+    /// Everything that could be downloaded; throws only when no area answered.
+    func availableIncidents(in boxes: [TrafficBoundingBox]) async throws -> TrafficIncidentCoverage
     func routeFlowSamples(at queries: [RouteTrafficFlowQuery]) async -> [RouteTrafficFlowSample]
     func rasterFlowTileURLTemplate(style: TrafficTileStyle) -> String?
     func rasterIncidentTileURLTemplate(style: TrafficTileStyle) -> String?
+}
+
+extension TrafficProvider {
+    func availableIncidents(in boxes: [TrafficBoundingBox]) async throws -> TrafficIncidentCoverage {
+        TrafficIncidentCoverage(incidents: try await incidents(in: boxes))
+    }
 }
 
 enum TrafficError: LocalizedError {
@@ -553,26 +572,43 @@ struct TomTomTrafficProvider: TrafficProvider {
     }
 
     func incidents(in boxes: [TrafficBoundingBox]) async throws -> [TrafficIncident] {
-        guard !boxes.isEmpty else { return [] }
-        return try await withThrowingTaskGroup(of: [TrafficIncident].self) { group in
-            var nextBox = 0
-            for _ in 0..<min(4, boxes.count) {
-                let box = boxes[nextBox]
-                nextBox += 1
-                group.addTask { try await fetchIncidents(in: box) }
+        let (coverage, error) = await downloadIncidents(in: boxes)
+        if let error { throw error }
+        return coverage.incidents
+    }
+
+    func availableIncidents(in boxes: [TrafficBoundingBox]) async throws -> TrafficIncidentCoverage {
+        let (coverage, error) = await downloadIncidents(in: boxes)
+        try Task.checkCancellation()
+        if let error, coverage.failedBoxes.count == boxes.count { throw error }
+        return coverage
+    }
+
+    private func downloadIncidents(in boxes: [TrafficBoundingBox]) async -> (TrafficIncidentCoverage, (any Error)?) {
+        await withTaskGroup(of: (TrafficBoundingBox, Result<[TrafficIncident], any Error>).self) { group in
+            var waiting = boxes[...]
+            func startNext() {
+                guard let box = waiting.popFirst() else { return }
+                group.addTask {
+                    do { return (box, .success(try await fetchIncidents(in: box))) }
+                    catch { return (box, .failure(error)) }
+                }
             }
+            for _ in 0..<4 { startNext() }
             var unique: [String: TrafficIncident] = [:]
-            for try await incidents in group {
-                for incident in incidents where unique[incident.id] == nil {
-                    unique[incident.id] = incident
+            var failedBoxes: [TrafficBoundingBox] = []
+            var firstError: (any Error)?
+            for await (box, result) in group {
+                switch result {
+                case .success(let incidents):
+                    for incident in incidents where unique[incident.id] == nil { unique[incident.id] = incident }
+                case .failure(let error):
+                    failedBoxes.append(box)
+                    firstError = firstError ?? error
                 }
-                if nextBox < boxes.count {
-                    let box = boxes[nextBox]
-                    nextBox += 1
-                    group.addTask { try await fetchIncidents(in: box) }
-                }
+                startNext()
             }
-            return Array(unique.values)
+            return (TrafficIncidentCoverage(incidents: Array(unique.values), failedBoxes: failedBoxes), firstError)
         }
     }
 
@@ -626,7 +662,7 @@ struct TomTomTrafficProvider: TrafficProvider {
                           URLQueryItem(name: "point", value: "\(point.latitude),\(point.longitude)"),
                           URLQueryItem(name: "unit", value: "kmph")]
         let data = try await load(url.url!)
-        let response = try JSONDecoder().decode(FlowResponse.self, from: data).flowSegmentData
+        let response = try await Self.flowData(from: data)
         guard response.currentSpeed >= 0, response.freeFlowSpeed > 0 else { return nil }
         let coordinates = response.coordinates?.coordinate.map {
             Coordinate(latitude: $0.latitude, longitude: $0.longitude)
@@ -655,10 +691,18 @@ struct TomTomTrafficProvider: TrafficProvider {
                          forHTTPHeaderField: "Attributes")
         request.setValue("pl-PL", forHTTPHeaderField: "Accept-Language")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        return try Self.decodeIncidents(try await load(request))
+        return try await Self.incidentsOffScreenThread(from: try await load(request))
     }
 
-    static func decodeIncidents(_ data: Data, observedAt: Date = .now) throws -> [TrafficIncident] {
+    @concurrent private static func flowData(from data: Data) async throws -> FlowData {
+        try JSONDecoder().decode(FlowResponse.self, from: data).flowSegmentData
+    }
+
+    @concurrent private static func incidentsOffScreenThread(from data: Data) async throws -> [TrafficIncident] {
+        try decodeIncidents(data)
+    }
+
+    nonisolated static func decodeIncidents(_ data: Data, observedAt: Date = .now) throws -> [TrafficIncident] {
         guard !data.isEmpty else { return [] }
         let features = try JSONDecoder().decode(IncidentResponse.self, from: data).incidents
         return features.compactMap { feature in
@@ -695,16 +739,21 @@ struct TomTomTrafficProvider: TrafficProvider {
         }
     }
 
-    private static func parseTimestamp(_ value: String?) -> Date? {
-        guard let value else { return nil }
+    /// Creating a formatter costs far more than parsing a date, and one response has
+    /// hundreds of dates. A formatter may be read from several threads once configured.
+    nonisolated(unsafe) private static let timestampFormatter = ISO8601DateFormatter()
+    nonisolated(unsafe) private static let fractionalTimestampFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: value) { return date }
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: value)
+        return formatter
+    }()
+
+    nonisolated private static func parseTimestamp(_ value: String?) -> Date? {
+        guard let value else { return nil }
+        return (value.contains(".") ? fractionalTimestampFormatter : timestampFormatter).date(from: value)
     }
 
-    private static func fallbackIncidentID(category: TrafficIncidentCategory,
+    nonisolated private static func fallbackIncidentID(category: TrafficIncidentCategory,
                                             points: [Coordinate]) -> String {
         let endpoints = [points.first!, points.last!].sorted {
             if $0.latitude != $1.latitude { return $0.latitude < $1.latitude }
@@ -729,8 +778,8 @@ struct TomTomTrafficProvider: TrafficProvider {
         try await TrafficHTTPTransport.shared.data(for: request)
     }
 
-    private struct FlowResponse: Decodable { let flowSegmentData: FlowData }
-    private struct FlowData: Decodable {
+    nonisolated private struct FlowResponse: Decodable { let flowSegmentData: FlowData }
+    nonisolated private struct FlowData: Decodable {
         let frc: String?
         let currentSpeed: Int
         let freeFlowSpeed: Int
@@ -738,16 +787,31 @@ struct TomTomTrafficProvider: TrafficProvider {
         let roadClosure: Bool?
         let coordinates: FlowCoordinates?
     }
-    private struct FlowCoordinates: Decodable { let coordinate: [FlowPoint] }
-    private struct FlowPoint: Decodable { let latitude: Double; let longitude: Double }
-    private struct IncidentResponse: Decodable { let incidents: [IncidentFeature] }
-    private struct IncidentFeature: Decodable { let geometry: IncidentGeometry; let properties: IncidentProperties }
-    private struct IncidentGeometry: Decodable {
-        let type: String
-        let coordinates: JSONCoordinates
-        var points: [Coordinate] { coordinates.values.points }
+    nonisolated private struct FlowCoordinates: Decodable { let coordinate: [FlowPoint] }
+    nonisolated private struct FlowPoint: Decodable { let latitude: Double; let longitude: Double }
+    nonisolated private struct IncidentResponse: Decodable { let incidents: [IncidentFeature] }
+    nonisolated private struct IncidentFeature: Decodable { let geometry: IncidentGeometry; let properties: IncidentProperties }
+    nonisolated private struct IncidentGeometry: Decodable {
+        let points: [Coordinate]
+
+        private enum CodingKeys: String, CodingKey { case type, coordinates }
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            // One incident with an unexpected shape must not discard the whole response.
+            let positions: [[Double]]?
+            switch try container.decode(String.self, forKey: .type) {
+            case "Point": positions = (try? container.decode([Double].self, forKey: .coordinates)).map { [$0] }
+            case "LineString", "MultiPoint": positions = try? container.decode([[Double]].self, forKey: .coordinates)
+            case "MultiLineString", "Polygon":
+                positions = (try? container.decode([[[Double]]].self, forKey: .coordinates))?.flatMap { $0 }
+            default: positions = nil
+            }
+            points = (positions ?? []).compactMap {
+                $0.count >= 2 ? Coordinate(latitude: $0[1], longitude: $0[0]) : nil
+            }
+        }
     }
-    private struct IncidentProperties: Decodable {
+    nonisolated private struct IncidentProperties: Decodable {
         let id: String?
         let events: [IncidentEvent]?
         let delayInSeconds: Int?
@@ -782,7 +846,7 @@ struct TomTomTrafficProvider: TrafficProvider {
                 ?? (try? container.decode(Int.self, forKey: .magnitudeOfDelay)).map(String.init)
         }
     }
-    private struct IncidentEvent: Decodable {
+    nonisolated private struct IncidentEvent: Decodable {
         let description: String?
         let code: Int?
         let iconCategory: String?
@@ -794,26 +858,6 @@ struct TomTomTrafficProvider: TrafficProvider {
             code = try container.decodeIfPresent(Int.self, forKey: .code)
             iconCategory = (try? container.decode(String.self, forKey: .iconCategory))
                 ?? (try? container.decode(Int.self, forKey: .iconCategory)).map(String.init)
-        }
-    }
-    private struct JSONCoordinates: Decodable {
-        let values: Value
-        init(from decoder: Decoder) throws { values = try Value(from: decoder) }
-        indirect enum Value: Decodable {
-            case number(Double), array([Value])
-            init(from decoder: Decoder) throws {
-                let container = try decoder.singleValueContainer()
-                if let number = try? container.decode(Double.self) { self = .number(number) }
-                else { self = .array(try container.decode([Value].self)) }
-            }
-            var points: [Coordinate] {
-                guard case .array(let values) = self else { return [] }
-                if values.count >= 2, case .number(let longitude) = values[0],
-                   case .number(let latitude) = values[1] {
-                    return [Coordinate(latitude: latitude, longitude: longitude)]
-                }
-                return values.flatMap(\.points)
-            }
         }
     }
 }

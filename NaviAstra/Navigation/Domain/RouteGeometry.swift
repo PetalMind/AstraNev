@@ -59,12 +59,12 @@ struct RouteLegGeometry {
     let continuation: [Coordinate]
 }
 
-struct RouteGeometrySplit {
+nonisolated struct RouteGeometrySplit {
     let completed: [Coordinate]
     let remaining: [Coordinate]
 }
 
-enum RouteGeometrySplitter {
+nonisolated enum RouteGeometrySplitter {
     static func length(of coordinates: [Coordinate]) -> Double {
         zip(coordinates, coordinates.dropFirst())
             .reduce(0) { $0 + $1.0.distance(to: $1.1) }
@@ -237,6 +237,7 @@ enum RouteMapGeometry {
 }
 
 struct RouteProgress {
+    /// Measured along the route line, like the positions of signs, traffic and stops.
     var traveledDistance: Double
     var remainingDistance: Double
     var remainingTime: TimeInterval

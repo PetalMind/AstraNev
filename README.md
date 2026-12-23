@@ -2,6 +2,8 @@
 
 Natywna aplikacja nawigacyjna dla iOS w SwiftUI. Mapa używa MapLibre Native i kafli OpenFreeMap.
 
+W iOS 1.1.211 (213) historia przejazdów zapisuje ślady GPS w osobnych plikach, więc duża historia nie spowalnia startu ani końca jazdy. Błąd pobierania jednego odcinka nie usuwa już utrudnień, miejsc po drodze ani prognozy z całej trasy. Wyszukiwanie po trasie i ładowarki działają odcinkami, a prognoza ma punkt co około 15 km. Trasy i dane o ruchu są przetwarzane poza wątkiem ekranu. [Historia](docs/ROUTE_HISTORY.md#zapis), [ruch](docs/TOMTOM.md), [miejsca](docs/PLACES.md), [pogoda](docs/WEATHER.md).
+
 W iOS 1.1.210 (212) znaki, fotoradary i limity na długich trasach są pobierane odcinkami po około 40 km, zaczynając od najbliższego. Błąd serwera nie usuwa już znaków z całej trasy, a brakujące odcinki aplikacja pobiera ponownie. Po zmianie trasy niezmieniona dalsza część korzysta z zapisanych danych.
 
 W iOS 1.1.209 (211) trasa samochodowa nie nadkłada już kilkunastu kilometrów, żeby zaoszczędzić kilka sekund, a droga z ograniczeniem czasowym nie kończy planowania błędem. Po zmianie trasy znaki, drogi i zdarzenia są przeliczane poza wątkiem ekranu i nie liczone od nowa przy każdym odczycie GPS. Na długich trasach znaki zachowują właściwą odległość.

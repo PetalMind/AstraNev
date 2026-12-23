@@ -45,12 +45,12 @@ nonisolated protocol WeatherProviding: Sendable {
 }
 
 nonisolated struct OpenMeteoWeatherProvider: WeatherProviding {
-    func forecasts(for coordinates: [Coordinate]) async throws -> [WeatherForecast] {
+    @concurrent func forecasts(for coordinates: [Coordinate]) async throws -> [WeatherForecast] {
         guard !coordinates.isEmpty else { return [] }
         var components = URLComponents(string: "https://api.open-meteo.com/v1/forecast")!
         components.queryItems = [
-            .init(name: "latitude", value: coordinates.map { String($0.latitude) }.joined(separator: ",")),
-            .init(name: "longitude", value: coordinates.map { String($0.longitude) }.joined(separator: ",")),
+            .init(name: "latitude", value: coordinates.map { String(format: "%.4f", $0.latitude) }.joined(separator: ",")),
+            .init(name: "longitude", value: coordinates.map { String(format: "%.4f", $0.longitude) }.joined(separator: ",")),
             .init(name: "current", value: "weather_code,precipitation,wind_speed_10m,wind_direction_10m,is_day"),
             .init(name: "hourly", value: "weather_code,precipitation,visibility,wind_speed_10m,wind_direction_10m,is_day"),
             .init(name: "timeformat", value: "unixtime"), .init(name: "wind_speed_unit", value: "ms"),

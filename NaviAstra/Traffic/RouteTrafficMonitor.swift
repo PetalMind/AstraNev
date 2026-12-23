@@ -32,6 +32,25 @@ struct RouteTrafficMonitor {
     nonisolated static let queryOverlapMeters = 1_000.0
     nonisolated static let routeMatchToleranceMeters = 140.0
     nonisolated static let maximumFlowSamples = 96
+    /// Longer than the slowest refresh (120 s) with one repeated attempt, so a warning
+    /// does not disappear between two downloads.
+    nonisolated static let incidentLifetime: TimeInterval = 180
+    nonisolated static let failedIncidentRetryDelay: TimeInterval = 30
+
+    /// Keeps the known, still valid incidents of the areas that could not be refreshed.
+    nonisolated static func merging(_ refreshed: [TrafficIncident], keeping known: [TrafficIncident],
+                                    in failedBoxes: [TrafficBoundingBox], at now: Date = .now) -> [TrafficIncident] {
+        guard !failedBoxes.isEmpty else { return refreshed }
+        let refreshedIDs = Set(refreshed.map(\.id))
+        let kept = known.filter { incident in
+            guard !refreshedIDs.contains(incident.id), incident.isActive(at: now), let observedAt = incident.observedAt,
+                  (-5...incidentLifetime).contains(now.timeIntervalSince(observedAt)) else { return false }
+            return failedBoxes.contains { box in
+                box.contains(incident.coordinate) || incident.geometry.contains(where: box.contains)
+            }
+        }
+        return RoadIncidentMerger.merge(refreshed + kept, at: now).sorted { ($0.distanceAlongRoute ?? .infinity) < ($1.distanceAlongRoute ?? .infinity) }
+    }
 
     /// One presentation event per contiguous measured section. These are never
     /// inserted into the incident store or fed back into ETA and rerouting.
@@ -61,7 +80,7 @@ struct RouteTrafficMonitor {
             guard let coordinate = first.coordinates.first else { return nil }
             let reported = snapshot.incidents.contains { incident in
                 guard incident.trafficNoticeCategory == section.category, incident.isActive(at: date),
-                      (-5...120).contains(date.timeIntervalSince(incident.observedAt ?? snapshot.updatedAt)),
+                      (-5...incidentLifetime).contains(date.timeIntervalSince(incident.observedAt ?? snapshot.updatedAt)),
                       let along = incident.distanceAlongRoute else { return false }
                 return along >= first.startDistance - 30 && along <= section.end + 30
             }

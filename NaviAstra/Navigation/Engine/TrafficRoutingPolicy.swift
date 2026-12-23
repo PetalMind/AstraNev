@@ -36,7 +36,7 @@ nonisolated struct ConfirmedRoadClosure: Sendable {
         var result: [Self] = snapshot.incidentDataAvailable ? snapshot.incidents.compactMap { incident in
             guard incident.isRoadClosure, incident.geometry.count >= 2 else { return nil }
             let closure = Self(incident: incident, observedAt: incident.observedAt ?? snapshot.updatedAt,
-                               maximumAge: 120)
+                               maximumAge: RouteTrafficMonitor.incidentLifetime)
             return closure.isFresh(at: now) ? closure : nil
         } : []
         for segment in snapshot.routeFlowSegments where segment.routeID == route.id && segment.isRoadClosure {

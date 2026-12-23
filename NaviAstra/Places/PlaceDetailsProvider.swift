@@ -2,7 +2,7 @@ import Foundation
 import MapKit
 import OSLog
 
-enum PlaceProvider: String, Codable, Sendable {
+nonisolated enum PlaceProvider: String, Codable, Sendable {
     case openStreetMap
     case openFreeMap
     case mapKit

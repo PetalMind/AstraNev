@@ -6,6 +6,11 @@ nonisolated struct TripTracePoint: Codable, Sendable {
     let timestamp: Date
     let speedKph: Double?
     let startsSegment: Bool
+
+    var isValid: Bool {
+        coordinate.isValidParkedCarCoordinate && timestamp.timeIntervalSinceReferenceDate.isFinite
+            && (speedKph.map { $0.isFinite && (0..<Double(Int.max) / 1_000).contains($0) } ?? true)
+    }
 }
 
 /// Records only accepted GPS fixes; gaps never become invented connecting lines.

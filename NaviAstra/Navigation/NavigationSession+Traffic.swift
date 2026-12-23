@@ -31,7 +31,8 @@ extension NavigationSession {
         let progress = state.progress
         let routeInterval = routeTrafficRefreshInterval(progress: progress)
         if forceRouteRefresh, !routeTrafficRequestInFlight,
-           force || Date().timeIntervalSince(lastRouteTrafficFetch) >= routeInterval {
+           force || Date().timeIntervalSince(lastRouteTrafficFetch) >= routeInterval
+            || routeTrafficRetryAt.map({ $0 <= Date() }) == true {
             startRouteTrafficRefresh(using: trafficProvider, route: route, progress: progress)
         }
     }
@@ -74,6 +75,8 @@ extension NavigationSession {
             Date().timeIntervalSince(lastRouteFlowFetch) >= 180
         routeTrafficRequestInFlight = true
         lastRouteTrafficFetch = Date()
+        let isRetry = routeTrafficRetryAt != nil
+        routeTrafficRetryAt = nil
         let generation = trafficGeneration
         let routeID = route.id
         let routeCoordinates = route.coordinates
@@ -105,28 +108,24 @@ extension NavigationSession {
                 return
             }
             if self.state.traffic == nil { self.state.trafficStatus = .updating }
-            async let incidentRequest = provider.incidents(in: boxes)
+            async let incidentRequest = provider.availableIncidents(in: boxes)
             async let flowRequest = shouldFetchFlow ? provider.routeFlowSamples(at: flowQueries) : []
             let flowSamples = await flowRequest
             guard generation == self.trafficGeneration,
                   self.state.route?.id == routeID else { return }
 
             var trafficError: Error?
-            let incidents: [TrafficIncident]
+            let coverage: TrafficIncidentCoverage
             do {
-                incidents = try await incidentRequest
+                coverage = try await incidentRequest
             } catch {
                 trafficError = error
-                incidents = []
+                coverage = TrafficIncidentCoverage(incidents: [], failedBoxes: boxes)
             }
-            let canPublishRouteIncidents = trafficError == nil
             let processingTask = Task.detached(priority: .utility) {
                 let geometry = RouteProgressGeometry(route)
-                let matchedIncidents = canPublishRouteIncidents
-                    ? RouteTrafficMonitor.matching(incidents, to: route,
-                                                   from: startDistance, through: endDistance,
-                                                   routeGeometry: geometry)
-                    : []
+                let matchedIncidents = RouteTrafficMonitor.matching(
+                    coverage.incidents, to: route, from: startDistance, through: endDistance, routeGeometry: geometry)
                 let segments = shouldFetchFlow
                     ? RouteTrafficMonitor.coloredSegments(on: route, from: startDistance,
                                                          through: endDistance, queries: flowQueries,
@@ -142,9 +141,15 @@ extension NavigationSession {
             guard generation == self.trafficGeneration,
                   self.state.route?.id == routeID else { return }
 
-            self.routeTrafficIncidents = matchedIncidents
-            self.routeTrafficDataAvailable = canPublishRouteIncidents
-            self.routeTrafficUpdatedAt = canPublishRouteIncidents ? Date() : nil
+            self.routeTrafficIncidents = RouteTrafficMonitor.merging(
+                matchedIncidents, keeping: self.routeTrafficIncidents, in: coverage.failedBoxes)
+            if trafficError == nil {
+                self.routeTrafficDataAvailable = true
+                self.routeTrafficUpdatedAt = Date()
+            }
+            if !coverage.failedBoxes.isEmpty, !isRetry {
+                self.routeTrafficRetryAt = Date().addingTimeInterval(RouteTrafficMonitor.failedIncidentRetryDelay)
+            }
 
             if shouldFetchFlow {
                 self.routeFlowRouteID = routeID
@@ -197,7 +202,7 @@ extension NavigationSession {
             now.timeIntervalSince($0.updatedAt) <= 180 ? $0 : nil
         }
         let routeDataIsFresh = routeTrafficDataAvailable &&
-            now.timeIntervalSince(routeTrafficUpdatedAt ?? .distantPast) <= 120
+            now.timeIntervalSince(routeTrafficUpdatedAt ?? .distantPast) <= RouteTrafficMonitor.incidentLifetime
         let routeFlowDataIsFresh = routeTrafficFlowUpdatedAt.map {
             now.timeIntervalSince($0) <= 240
         } ?? false
@@ -556,10 +561,10 @@ nonisolated enum RoadRouteETA {
                 flowIntervals.append((lower, upper))
                 cursor = upper
             }
-            if traffic.incidentDataAvailable, Date().timeIntervalSince(traffic.updatedAt) <= 120 {
+            if traffic.incidentDataAvailable, Date().timeIntervalSince(traffic.updatedAt) <= RouteTrafficMonitor.incidentLifetime {
                 var seen = Set<String>()
                 for incident in traffic.incidents where seen.insert(incident.id).inserted {
-                    guard (-5...120).contains(Date().timeIntervalSince(incident.observedAt ?? traffic.updatedAt)) else { continue }
+                    guard (-5...RouteTrafficMonitor.incidentLifetime).contains(Date().timeIntervalSince(incident.observedAt ?? traffic.updatedAt)) else { continue }
                     guard let projection = RouteTrafficMonitor.incidentProjection(incident, geometry: geometry, route: route) else { continue }
                     let position = projection.alongRoute
                     guard position > start + 40 else { continue }

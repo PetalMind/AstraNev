@@ -32,7 +32,7 @@ actor ValhallaRequestGate {
     }
 }
 
-enum RoutingError: LocalizedError {
+nonisolated enum RoutingError: LocalizedError {
     case invalidEndpoint, server(Int), invalidResponse, network
     var errorDescription: String? {
         switch self {
@@ -109,7 +109,7 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
         }
         try RoadRoutingContext.checkCancellation()
         let costing = preferences.advanced.costing(for: mode)
-        var routes = try decodeRoutes(data, mode: mode, costing: costing, offline: offline)
+        var routes = try await routesOffScreenThread(from: data, mode: mode, costing: costing, offline: offline)
         guard mode == .car else { return routes }
         let preference = preferences.advanced.effectiveRoutePreference
         if preference == .personalized && RoadRoutingContext.allowsPersonalization {
@@ -237,7 +237,7 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
                 data = result.0
             }
             try RoadRoutingContext.checkCancellation()
-            return try decodeRoutes(data, mode: mode, costing: costing, offline: offline)
+            return try await routesOffScreenThread(from: data, mode: mode, costing: costing, offline: offline)
         }
         let timeout = Task {
             do { try await Task.sleep(for: .seconds(budget)) }
@@ -278,6 +278,23 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
     }
 
     func decodeRoutes(_ data: Data, mode: TransportMode, costing: String, offline: Bool = false) throws -> [NavigationRoute] {
+        try Self.routes(from: data, endpoint: endpoint, costing: costing, offline: offline,
+                        planningTime: RoadRoutingContext.planningTime)
+    }
+
+    private func routesOffScreenThread(from data: Data, mode: TransportMode, costing: String,
+                                       offline: Bool) async throws -> [NavigationRoute] {
+        try await Self.decodedRoutes(from: data, endpoint: endpoint, costing: costing, offline: offline,
+                                     planningTime: RoadRoutingContext.planningTime)
+    }
+
+    @concurrent private static func decodedRoutes(from data: Data, endpoint: URL, costing: String, offline: Bool,
+                                                  planningTime: ValhallaPlanningTime?) async throws -> [NavigationRoute] {
+        try routes(from: data, endpoint: endpoint, costing: costing, offline: offline, planningTime: planningTime)
+    }
+
+    nonisolated private static func routes(from data: Data, endpoint: URL, costing: String, offline: Bool,
+                                           planningTime: ValhallaPlanningTime?) throws -> [NavigationRoute] {
         guard let result = try? JSONDecoder().decode(Response.self, from: data) else { throw RoutingError.invalidResponse }
         let trips = [result.trip] + (result.alternates ?? []).map(\.trip)
         let routes = trips.compactMap { trip -> NavigationRoute? in
@@ -355,7 +372,7 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
                                        departureLocalTime: trip.locations?.first?.dateTime,
                                        arrivalLocalTime: trip.locations?.last?.dateTime,
                                        source: offline ? nil : RouteInformationSource(endpoint: endpoint, shapes: legs.map(\.shape),
-                                                                      costing: costing, planningTime: RoadRoutingContext.planningTime)))
+                                                                      costing: costing, planningTime: planningTime)))
         }
         guard !routes.isEmpty else { throw RoutingError.invalidResponse }
         // Ranking belongs to the request path, which knows the driver preferences.
@@ -411,38 +428,38 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
         return indexes.dropFirst().dropLast().map { $0 - 1 }
     }
 
-    private struct Response: Decodable {
+    nonisolated private struct Response: Decodable {
         let trip: Trip
         let alternates: [Alternate]?
     }
-    private struct SearchEstimateResponse: Decodable {
+    nonisolated private struct SearchEstimateResponse: Decodable {
         let trip: SearchEstimateTrip
     }
-    private struct SearchEstimateTrip: Decodable {
+    nonisolated private struct SearchEstimateTrip: Decodable {
         let summary: SearchEstimateSummary
     }
-    private struct SearchEstimateSummary: Decodable {
+    nonisolated private struct SearchEstimateSummary: Decodable {
         let time: Double
         let length: Double
     }
-    private struct Alternate: Decodable { let trip: Trip }
-    private struct Trip: Decodable {
+    nonisolated private struct Alternate: Decodable { let trip: Trip }
+    nonisolated private struct Trip: Decodable {
         let summary: Summary
         let legs: [Leg]
         let warnings: [RouteWarning]?
         let locations: [RouteLocation]?
     }
-    private struct RouteWarning: Decodable { let description: String? }
-    private struct RouteLocation: Decodable {
+    nonisolated private struct RouteWarning: Decodable { let description: String? }
+    nonisolated private struct RouteLocation: Decodable {
         let sideOfStreet: String?
         let dateTime: String?
         enum CodingKeys: String, CodingKey { case sideOfStreet = "side_of_street", dateTime = "date_time" }
     }
-    private struct Admin: Decodable {
+    nonisolated private struct Admin: Decodable {
         let countryText: String?
         enum CodingKeys: String, CodingKey { case countryText = "country_text" }
     }
-    private struct Summary: Decodable {
+    nonisolated private struct Summary: Decodable {
         let length: Double
         let time: Double
         let hasToll: Bool?
@@ -455,8 +472,8 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
             case hasTimeRestrictions = "has_time_restrictions"
         }
     }
-    private struct Leg: Decodable { let shape: String; let maneuvers: [Turn]; let admins: [Admin]? }
-    private struct Turn: Decodable {
+    nonisolated private struct Leg: Decodable { let shape: String; let maneuvers: [Turn]; let admins: [Admin]? }
+    nonisolated private struct Turn: Decodable {
         let type: Int
         let instruction: String
         let streetNames: [String]
@@ -513,7 +530,7 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
                 verbalSuccinct: try? container.decode(String.self, forKey: .verbalSuccinct))
         }
     }
-    private struct Lane: Decodable {
+    nonisolated private struct Lane: Decodable {
         let indications: [String]
         let valid: Bool?
         let active: Bool?
@@ -601,7 +618,7 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
             return (nil, [])
         }
     }
-    private struct Sign: Decodable {
+    nonisolated private struct Sign: Decodable {
         let exitNumber: String?
         let exitRoad: String?
         let exitToward: String?
@@ -626,7 +643,7 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
             exitToward = exitDirections.first
         }
     }
-    private struct SignElement: Decodable { let text: String }
+    nonisolated private struct SignElement: Decodable { let text: String }
 }
 
 nonisolated enum Polyline6 {

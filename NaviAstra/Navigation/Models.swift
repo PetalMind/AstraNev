@@ -26,7 +26,7 @@ nonisolated struct Coordinate: Codable, Equatable, Sendable {
     }
 }
 
-struct Destination: Identifiable, Codable, Equatable, Sendable {
+nonisolated struct Destination: Identifiable, Codable, Equatable, Sendable {
     var id = UUID()
     var name: String
     var coordinate: Coordinate
@@ -65,7 +65,7 @@ struct RoutePlan: Equatable, Sendable {
     var destination: RoutePoint
 }
 
-struct POIMetadata: Codable, Equatable, Sendable {
+nonisolated struct POIMetadata: Codable, Equatable, Sendable {
     var provider: PlaceProvider
     var osmID: String?
     var category: String?
@@ -84,7 +84,7 @@ nonisolated struct NavigationLocation {
     var courseAccuracy: CLLocationAccuracy = -1
 }
 
-struct NavigationRoute: Identifiable, Sendable {
+nonisolated struct NavigationRoute: Identifiable, Sendable {
     /// Presentation of a whole-route estimate in the planning preview. The
     /// provider's base ETA remains unchanged for progress and traffic fusion.
     struct TrafficPreviewEstimate: Sendable {
@@ -119,7 +119,7 @@ struct NavigationRoute: Identifiable, Sendable {
 }
 
 
-struct EVChargingStop: Identifiable, Sendable {
+nonisolated struct EVChargingStop: Identifiable, Sendable {
     let id: String
     let destination: Destination
     let connectorTypes: [String]
@@ -130,7 +130,7 @@ struct EVChargingStop: Identifiable, Sendable {
     var navigationTarget: POINavigationTarget? = nil
 }
 
-enum TransportMode: String, Codable, CaseIterable, Identifiable, Sendable {
+nonisolated enum TransportMode: String, Codable, CaseIterable, Identifiable, Sendable {
     case car, walking, bicycle, transit
 
     static var configuredDefault: Self {

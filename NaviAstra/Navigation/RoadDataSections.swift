@@ -15,7 +15,7 @@ nonisolated enum RoadDataSections {
 
     /// Sections are measured from the destination. After a route change the unchanged
     /// remainder keeps the same sections and comes from the cache.
-    static func split(_ route: [Coordinate]) -> [RoadDataSection] {
+    static func split(_ route: [Coordinate], length sectionLength: Double = sectionLength) -> [RoadDataSection] {
         guard route.count > 1 else { return [] }
         var cuts = [route.count - 1]
         var remaining = [0.0]

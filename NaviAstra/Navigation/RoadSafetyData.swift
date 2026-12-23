@@ -1087,8 +1087,10 @@ struct OpenStreetMapRoadDataProvider: RoadDataProvider {
 private actor RoadDataLocalCache {
     static let shared = RoadDataLocalCache()
     private let expiration: TimeInterval = 86_400
+    private var removedExpiredFiles = false
 
     func snapshot(for key: String) -> RoadDataSnapshot? {
+        removeExpiredFiles()
         guard let url = fileURL(for: key), let data = try? Data(contentsOf: url),
               let snapshot = try? JSONDecoder().decode(RoadDataSnapshot.self, from: data),
               Date().timeIntervalSince(snapshot.fetchedAt) >= 0,
@@ -1104,11 +1106,26 @@ private actor RoadDataLocalCache {
         try? data.write(to: url, options: .atomic)
     }
 
+    /// Expired data is never read again; without this every route driven stays on the device.
+    private func removeExpiredFiles() {
+        guard !removedExpiredFiles, let folder else { return }
+        removedExpiredFiles = true
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        for file in files where file.lastPathComponent.hasPrefix("osm-") && file.pathExtension == "json" {
+            guard let saved = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+                  Date().timeIntervalSince(saved) >= expiration else { continue }
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    private var folder: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("NaviAstra/RoadData", isDirectory: true)
+    }
+
     private func fileURL(for key: String) -> URL? {
-        guard let root = FileManager.default.urls(for: .applicationSupportDirectory,
-                                                  in: .userDomainMask).first else { return nil }
-        return root.appendingPathComponent("NaviAstra/RoadData", isDirectory: true)
-            .appendingPathComponent("osm-\(key).json")
+        folder?.appendingPathComponent("osm-\(key).json")
     }
 }
 

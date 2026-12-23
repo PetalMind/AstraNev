@@ -573,8 +573,11 @@ struct POISearchProvider {
         } else {
             radii = SearchGeographicScope.radii(for: intent).map { Int($0) }
         }
+        let searchesRoute = !route.isEmpty && intent.parcelQuery?.reference == nil
         // Bound the entire radius expansion, not each of three requests independently.
-        let deadline = Date().addingTimeInterval(12)
+        // A long route needs several requests, one for each part.
+        let deadline = Date().addingTimeInterval(searchesRoute ? 24 : 12)
+        let geometry = route.isEmpty ? nil : RouteProgressGeometry(coordinates: route)
         for (index, radius) in radii.enumerated() {
             try Task.checkCancellation()
             // Faster providers may already have found local matches. Expanding
@@ -582,50 +585,38 @@ struct POISearchProvider {
             if index > 0, !mayExpand() { break }
             let remaining = deadline.timeIntervalSinceNow
             guard remaining >= 1 else { throw SearchError.timeout }
-            let serverTimeout = max(1, min(6, Int(remaining) - 1))
-            let around: String
-            if intent.parcelQuery?.reference != nil {
-                around = ""
-            } else if route.isEmpty {
-                guard let center else { throw SearchError.locationRequired }
-                around = "around:\(radius),\(center.latitude),\(center.longitude)"
+            let elements: [Element]
+            if searchesRoute {
+                elements = try await RouteSearchCorridor.load(route, maximumDuration: remaining) { part, duration in
+                    try await self.elements(for: intent, around: RouteSearchCorridor.around(part, radius: Double(radius)),
+                                            serverTimeout: 10, maximumDuration: duration)
+                }.values
             } else {
-                around = RouteSearchCorridor.around(route, radius: Double(radius))
+                let around: String
+                if intent.parcelQuery?.reference != nil {
+                    around = ""
+                } else {
+                    guard let center else { throw SearchError.locationRequired }
+                    around = "around:\(radius),\(center.latitude),\(center.longitude)"
+                }
+                elements = try await self.elements(for: intent, around: around, serverTimeout: 6, maximumDuration: remaining)
             }
-            let selectors = intent.parcelQuery?.selectors(around: around)
-                ?? "nwr\(intent.filter ?? "")(\(around));"
-            let query = "[out:json][timeout:\(serverTimeout)];\(selectors)out center tags;"
-            var request = URLRequest(url: endpoint)
-            request.httpMethod = "POST"
-            request.timeoutInterval = min(8, remaining)
-            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-            var body = URLComponents()
-            body.queryItems = [URLQueryItem(name: "data", value: query)]
-            request.httpBody = body.percentEncodedQuery?.data(using: .utf8)
-            let (data, response) = try await OSMRequestTransport.shared.data(for: request, priority: true,
-                                                                          maximumDuration: remaining)
-            guard let http = response as? HTTPURLResponse else { throw SearchError.unavailable }
-            guard (200...299).contains(http.statusCode) else { throw SearchError.httpStatus(http.statusCode) }
-            let decoded = try JSONDecoder().decode(Reply.self, from: data)
-            if let remark = decoded.remark {
-                let message = remark.lowercased()
-                throw message.contains("timeout") || message.contains("timed out")
-                    ? SearchError.timeout : SearchError.unavailable
-            }
-            results = decoded.elements.compactMap { element in
+            var known = Set<String>()
+            results = elements.compactMap { element in
+                guard known.insert("\(element.type):\(element.id)").inserted else { return nil }
                 guard let lat = element.lat ?? element.center?.lat, let lon = element.lon ?? element.center?.lon,
                       (-90...90).contains(lat), (-180...180).contains(lon) else { return nil }
                 let coordinate = Coordinate(latitude: lat, longitude: lon)
                 if intent.parcelQuery?.reference != nil {
-                    if !route.isEmpty {
-                        guard let projection = MapMatcher.project(coordinate, onto: route),
+                    if let geometry {
+                        guard let projection = geometry.nearestProjection(to: coordinate),
                               projection.distanceFromRoute <= 1_500 else { return nil }
                     }
                 } else if route.isEmpty {
                     guard let center else { return nil }
                     guard coordinate.distance(to: center) <= Double(radius) else { return nil }
                 } else {
-                    guard let projection = MapMatcher.project(coordinate, onto: route), projection.distanceFromRoute <= Double(radius) else { return nil }
+                    guard let projection = geometry?.nearestProjection(to: coordinate), projection.distanceFromRoute <= Double(radius) else { return nil }
                 }
                 let tags = element.tags ?? [:]
                 let street = tags["addr:street"], number = tags["addr:housenumber"]
@@ -648,7 +639,7 @@ struct POISearchProvider {
             let namesByID = Dictionary(results.compactMap { result in
                 result.osmID.map { ($0, result.destination.name) }
             }, uniquingKeysWith: { first, _ in first })
-            await OpenStreetMapPlaceDetailsProvider.cacheSearchDetails(decoded.elements.compactMap { element in
+            await OpenStreetMapPlaceDetailsProvider.cacheSearchDetails(elements.compactMap { element in
                 let id = "\(element.type):\(element.id)"
                 guard let tags = element.tags, let name = namesByID[id] else { return nil }
                 return (id: id, name: name, tags: tags)
@@ -659,11 +650,42 @@ struct POISearchProvider {
         }
         return results
     }
-    private struct Reply: Decodable { let elements: [Element]; let remark: String? }
-    private struct Element: Decodable {
+
+    private func elements(for intent: ClassifiedQuery, around: String, serverTimeout: Int,
+                          maximumDuration: TimeInterval) async throws -> [Element] {
+        let timeout = max(1, min(serverTimeout, Int(maximumDuration) - 1))
+        let selectors = intent.parcelQuery?.selectors(around: around)
+            ?? "nwr\(intent.filter ?? "")(\(around));"
+        let query = "[out:json][timeout:\(timeout)];\(selectors)out center tags;"
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.timeoutInterval = min(Double(timeout) + 2, maximumDuration)
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        var body = URLComponents()
+        body.queryItems = [URLQueryItem(name: "data", value: query)]
+        request.httpBody = body.percentEncodedQuery?.data(using: .utf8)
+        let (data, response) = try await OSMRequestTransport.shared.data(for: request, priority: true,
+                                                                      maximumDuration: maximumDuration)
+        guard let http = response as? HTTPURLResponse else { throw SearchError.unavailable }
+        guard (200...299).contains(http.statusCode) else { throw SearchError.httpStatus(http.statusCode) }
+        let decoded = try await Self.decode(data)
+        if let remark = decoded.remark {
+            let message = remark.lowercased()
+            throw message.contains("timeout") || message.contains("timed out")
+                ? SearchError.timeout : SearchError.unavailable
+        }
+        return decoded.elements
+    }
+
+    @concurrent private static func decode(_ data: Data) async throws -> Reply {
+        try JSONDecoder().decode(Reply.self, from: data)
+    }
+
+    nonisolated private struct Reply: Decodable { let elements: [Element]; let remark: String? }
+    nonisolated private struct Element: Decodable {
         let type: String; let id: Int64; let lat: Double?; let lon: Double?; let center: Center?; let tags: [String: String]?
     }
-    private struct Center: Decodable { let lat: Double; let lon: Double }
+    nonisolated private struct Center: Decodable { let lat: Double; let lon: Double }
 }
 
 extension ValhallaRouteProvider {

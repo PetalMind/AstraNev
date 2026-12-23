@@ -161,6 +161,16 @@ struct CombinedTrafficProvider: TrafficProvider {
         if live == nil, failure != nil { throw TrafficError.sourceUnavailable("ruchu i utrudnień") }
         return RoadIncidentMerger.merge((live ?? []) + additional)
     }
+    func availableIncidents(in boxes: [TrafficBoundingBox]) async throws -> TrafficIncidentCoverage {
+        let live = try? await tomTom?.availableIncidents(in: boxes)
+        // Official roadworks fill in for the areas without live data.
+        let missing = live.map { $0.incidents.isEmpty ? boxes : $0.failedBoxes } ?? boxes
+        let (additional, failure): ([TrafficIncident], String?) = missing.isEmpty ? ([], nil) : await officialIncidents(in: missing)
+        try Task.checkCancellation()
+        if live == nil, failure != nil { throw TrafficError.sourceUnavailable("ruchu i utrudnień") }
+        return TrafficIncidentCoverage(incidents: RoadIncidentMerger.merge((live?.incidents ?? []) + additional),
+                                       failedBoxes: live?.failedBoxes ?? (tomTom == nil ? [] : boxes))
+    }
     private func officialIncidents(in boxes: [TrafficBoundingBox]) async -> ([TrafficIncident], String?) {
         guard boxes.contains(where: { $0.maxLatitude >= 48 && $0.minLatitude <= 56 && $0.maxLongitude >= 13 && $0.minLongitude <= 25 }) else {
             return ([], "GDDKiA nie obejmuje tego obszaru.")

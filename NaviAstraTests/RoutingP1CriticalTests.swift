@@ -189,6 +189,35 @@ struct RoutingResponseCriticalTests {
         }
     }
 
+    @Test func failedTrafficAreaKeepsOnlyItsOwnRecentIncidents() {
+        let now = Date()
+        func closure(_ id: String, latitude: Double, age: TimeInterval) -> TrafficIncident {
+            TrafficIncident(id: id, description: "", coordinate: Coordinate(latitude: latitude, longitude: 21),
+                            delaySeconds: nil, category: .roadClosed, severity: .major, observedAt: now.addingTimeInterval(-age))
+        }
+        let failed = TrafficBoundingBox.around(Coordinate(latitude: 52, longitude: 21), radiusMeters: 4_000)
+        let known = [closure("recent", latitude: 52, age: 60), closure("expired", latitude: 52.01, age: 200),
+                     closure("elsewhere", latitude: 53, age: 60)]
+        let refreshed = [closure("new", latitude: 53.1, age: 0)]
+        #expect(Set(RouteTrafficMonitor.merging(refreshed, keeping: known, in: [failed], at: now).map(\.id)) == ["recent", "new"])
+        #expect(RouteTrafficMonitor.merging(refreshed, keeping: known, in: [], at: now).map(\.id) == ["new"])
+    }
+
+    @Test func longRouteSearchKeepsResultsWhenOnePartFails() async throws {
+        let route = (0...4_000).map { Coordinate(latitude: 50 + Double($0) * 0.001, longitude: 20) }
+        let partial = try await RouteSearchCorridor.load(route, maximumDuration: 30) { part, _ -> [Int] in
+            // The second part fails, and so does the half containing this stretch.
+            if part.contains(where: { $0.latitude > 51.4 && $0.latitude < 51.6 }) { throw NearbyPlaceError.unavailable }
+            return [part.count]
+        }
+        #expect(!partial.values.isEmpty)
+        #expect(!partial.missing.isEmpty)
+        #expect(partial.missing.allSatisfy { $0.contains { $0.latitude > 51.4 && $0.latitude < 51.6 } })
+        await #expect(throws: NearbyPlaceError.self) {
+            try await RouteSearchCorridor.load(route, maximumDuration: 30) { _, _ -> [Int] in throw NearbyPlaceError.unavailable }
+        }
+    }
+
     @Test func geometryRejectsOutOfBoundsCoordinatesAndInvalidManeuverIndexes() throws {
         #expect(Polyline6.decode("?").isEmpty)
         #expect(Polyline6.decode("~~~~~~?").isEmpty)

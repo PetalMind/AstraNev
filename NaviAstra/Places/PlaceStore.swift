@@ -95,6 +95,12 @@ final class PlaceStore {
         repository.saveActiveTrip(trip)
     }
 
+    func checkpointActiveTrip(_ trip: TripRecord) {
+        repository.checkpointActiveTrip(trip)
+    }
+
+    func waitForTraces() async { await repository.waitForTraces() }
+
     func retryPendingHistoryWrites() {
         repository.retryPendingHistoryWrites()
     }

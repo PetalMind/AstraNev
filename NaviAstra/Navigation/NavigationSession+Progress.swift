@@ -125,7 +125,6 @@ extension NavigationSession {
                 state.roadZoneNoticeExpiresAt = .now.addingTimeInterval(3)
             }
         }
-        let fraction = measurement.fraction
         let geometryProgress = routeProgressTracker.displayedGeometryProgress(
             routeID: route.id,
             candidate: measurement.geometryFraction,
@@ -153,7 +152,9 @@ extension NavigationSession {
             state.etaConfidence = ETAConfidence.evaluate(reliability, gpsConfidence: routeMatch?.confidence)
         }
 
-        let remainingDistance = route.distance * (1 - fraction)
+        // The server's length differs from the drawn line, on long routes by over a kilometre.
+        // Positions are measured along the line; only the remainder uses the server's length.
+        let remainingDistance = route.distance * max(0, 1 - measurement.geometryFraction)
         let paceMultiplier = roadETAPaceTracker.observe(route: route,
             distance: measurement.etaProgressDistance, location: location,
             reliable: (routeMatch?.confidence ?? 0) >= 0.5 && measurement.matching?.ambiguous != true,
@@ -163,7 +164,7 @@ extension NavigationSession {
         // A closure triggers rerouting separately; retain a finite display while it is calculated.
         let remainingTime = estimate.isFinite ? estimate : routeProgressTracker.estimateRoadETA(
             route: route, from: measurement.etaProgressDistance, traffic: nil, paceMultiplier: paceMultiplier)
-        state.progress = RouteProgress(traveledDistance: route.distance * fraction,
+        state.progress = RouteProgress(traveledDistance: measurement.etaProgressDistance,
                                        remainingDistance: remainingDistance,
                                        remainingTime: max(0, remainingTime),
                                        distanceToNextManeuver: max(0, maneuverDistance), nextManeuver: next,
@@ -346,7 +347,7 @@ extension NavigationSession {
     func distanceToTrafficIncident(_ incident: TrafficIncident,
                                            on route: NavigationRoute,
                                            after traveledDistance: Double) -> Double? {
-        if let observedAt = incident.observedAt, Date().timeIntervalSince(observedAt) > 120 { return nil }
+        if let observedAt = incident.observedAt, Date().timeIntervalSince(observedAt) > RouteTrafficMonitor.incidentLifetime { return nil }
         guard let projection = RouteTrafficMonitor.incidentProjection(
             incident, geometry: RouteProgressGeometry(route), route: route) else { return nil }
         return projection.alongRoute - traveledDistance

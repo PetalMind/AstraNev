@@ -9,6 +9,7 @@ extension NavigationSession {
         let searchID = UUID()
         nearbySearchID = searchID
         state.nearbySuggestions = []
+        state.nearbySearchIsIncomplete = false
         let destination = state.destination
         guard !nearDestination || destination != nil else {
             state.nearbyStatus = .unavailable("Najpierw wybierz cel podróży.")
@@ -45,8 +46,16 @@ extension NavigationSession {
                 candidates = try await NearbyPlaceSearchProvider().search(
                     category, around: current, radius: searchRadius, resultLimit: resultLimit)
             } else {
-                candidates = try await NearbyPlaceSearchProvider().search(
-                    category, along: coordinates, radius: searchRadius, resultLimit: resultLimit)
+                // The nearest part of a long route is ready first; show it while the rest loads.
+                let found = try await NearbyPlaceSearchProvider().search(
+                    category, along: coordinates, radius: searchRadius, resultLimit: resultLimit) { partial in
+                        guard nearbySearchID == searchID, !partial.isEmpty else { return }
+                        state.nearbySuggestions = partial.map { RouteStopSuggestion(candidate: $0) }
+                        state.nearbyStatus = .available
+                    }
+                candidates = found.candidates
+                guard nearbySearchID == searchID else { return }
+                state.nearbySearchIsIncomplete = !found.missing.isEmpty
             }
             try Task.checkCancellation()
             guard nearbySearchID == searchID else { return }

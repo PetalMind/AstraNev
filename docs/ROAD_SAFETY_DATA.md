@@ -25,6 +25,8 @@ Dekoder ogranicza rozmiar wejścia, słownika i wyniku.
 
 Cały polski zbiór CANARD jest współdzielony przez mapę i nawigację, przechowywany lokalnie
 przez maksymalnie 24 godziny i filtrowany do aktualnego widoku lub trasy.
+Zapisane odcinki dróg i znaków z OSM (`osm-*.json`) też są ważne 24 godziny; przeterminowane pliki
+aplikacja usuwa raz po uruchomieniu, przy pierwszym odczycie.
 Równoległe żądania korzystają z jednego pobierania; po błędzie obowiązuje przerwa 60 sekund.
 Pobieranie CANARD dotyczy jedynie obszaru Polski i punktów kontroli.
 

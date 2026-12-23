@@ -3,7 +3,6 @@ import Foundation
 struct RouteProgressMeasurement {
     let projection: RouteProjection
     let matchedRoute: RouteMatch?
-    let fraction: Double
     let geometryFraction: Double
     let geometryLength: Double
     let canAdvanceGeometryProgress: Bool
@@ -39,8 +38,6 @@ struct RouteProgressTracker {
 
         let progressProjection = MapMatchingEngine.stableProgress(result: matching, projection: projection, previous: previousMatch)
         let geometryLength = geometry.length
-        let totalGeometry = route.distance > 0 ? route.distance : geometryLength
-        let fraction = totalGeometry > 0 ? min(1, progressProjection.alongRoute / totalGeometry) : 0
         let geometryFraction = geometryLength > 0 ? progressProjection.alongRoute / geometryLength : 0
         let canAdvanceGeometryProgress = (matchedRoute?.confidence ?? 0) >= 0.25 &&
             matching?.ambiguous != true && projection.distanceFromRoute <= max(40, location.accuracy * 1.5)
@@ -58,7 +55,6 @@ struct RouteProgressTracker {
         return RouteProgressMeasurement(
             projection: projection,
             matchedRoute: matchedRoute,
-            fraction: fraction,
             geometryFraction: geometryFraction,
             geometryLength: geometryLength,
             canAdvanceGeometryProgress: canAdvanceGeometryProgress,

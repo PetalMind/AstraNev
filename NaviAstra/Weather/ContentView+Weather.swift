@@ -28,6 +28,7 @@ extension ContentView {
     func updateWeather() async {
         guard weatherEnabled else { weatherStore.clear(); return }
         guard scenePhase == .active else { return }
+        var failures = 0
         while !Task.isCancelled {
             let state = navigationStore.state
             let departure: Date
@@ -36,11 +37,15 @@ extension ContentView {
                     ? state.journeyTargetTime.addingTimeInterval(-(state.route?.expectedTravelTime ?? 0))
                     : state.journeyTargetTime
             } else { departure = Date() }
-            await weatherStore.refresh(location: state.location?.coordinate, route: weatherForecastRoute,
-                                       progress: isNavigating ? state.routeGeometryProgress : 0,
-                                       remainingTime: isNavigating ? state.progress?.remainingTime : nil,
-                                       departure: max(Date(), departure))
-            do { try await Task.sleep(for: .seconds(600)) } catch { return }
+            let refreshed = await weatherStore.refresh(
+                location: state.location?.coordinate, route: weatherForecastRoute,
+                progress: isNavigating ? state.routeGeometryProgress : 0,
+                remainingTime: isNavigating ? state.progress?.remainingTime : nil,
+                departure: max(Date(), departure))
+            failures = refreshed ? 0 : failures + 1
+            let delay = refreshed ? WeatherStore.refreshInterval
+                : min(WeatherStore.refreshInterval, 60 * pow(2, Double(failures - 1)))
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
         }
     }
 
@@ -196,7 +201,7 @@ extension ContentView {
             }
         } header: { Text("Efekty pogodowe · automatyczne")
         } footer: {
-            Text("Prognoza korzysta z lokalizacji i maksymalnie 12 punktów trasy wysyłanych do Open-Meteo. Kolorowe odcinki pokazują przybliżone warunki w czasie przejazdu, nie granice opadów ani radar. Podczas nawigacji efekty są ograniczone, a błyski wyłączone.")
+            Text("Prognoza korzysta z lokalizacji i maksymalnie 41 punktów trasy wysyłanych do Open-Meteo. Kolorowe odcinki pokazują przybliżone warunki w czasie przejazdu, nie granice opadów ani radar. Podczas nawigacji efekty są ograniczone, a błyski wyłączone.")
         }
     }
 }

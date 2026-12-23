@@ -140,32 +140,43 @@ enum NearbyPlaceError: LocalizedError {
     }
 }
 
+struct RoutePlaceSearchResult {
+    var candidates: [NearbyPlaceCandidate]
+    /// Parts of the route that could not be checked.
+    var missing: [[Coordinate]] = []
+}
+
 struct OpenStreetMapNearbyPlaceProvider {
     private let endpoint = MapRoadPOIEndpoint.url
 
     func search(_ category: NearbyPlaceCategory, along route: [Coordinate], radius: Double = 900,
-                resultLimit: Int = 25, maximumDuration: TimeInterval? = nil) async throws -> [NearbyPlaceCandidate] {
+                resultLimit: Int = 25, maximumDuration: TimeInterval = 45,
+                onPartial: ([NearbyPlaceCandidate]) -> Void = { _ in }) async throws -> RoutePlaceSearchResult {
         guard route.count > 1 else { throw NearbyPlaceError.invalidResponse }
-        return try await load(category, around: [route[0]], radius: radius,
-                              referenceRoute: route, resultLimit: resultLimit, maximumDuration: maximumDuration)
+        let result = try await RouteSearchCorridor.load(route, maximumDuration: maximumDuration) { part, duration in
+            try await elements(category, in: RouteSearchCorridor.around(part, radius: radius), maximumDuration: duration)
+        } onPartial: { found in
+            onPartial(candidates(category, from: found, around: route[0], radius: radius,
+                                 referenceRoute: route, resultLimit: resultLimit))
+        }
+        let places = candidates(category, from: result.values, around: route[0], radius: radius,
+                                referenceRoute: route, resultLimit: resultLimit)
+        await cacheDetails(of: places, from: result.values)
+        return RoutePlaceSearchResult(candidates: places, missing: result.missing)
     }
 
     func search(_ category: NearbyPlaceCategory, around coordinate: Coordinate, radius: Double = 2_000,
                 resultLimit: Int = 25) async throws -> [NearbyPlaceCandidate] {
-        try await load(category, around: [coordinate], radius: radius,
-                       referenceRoute: nil, resultLimit: resultLimit, maximumDuration: 6)
+        let found = try await elements(
+            category, in: "around:\(Int(radius)),\(coordinate.latitude),\(coordinate.longitude)", maximumDuration: 6)
+        let places = candidates(category, from: found, around: coordinate, radius: radius,
+                                referenceRoute: nil, resultLimit: resultLimit)
+        await cacheDetails(of: places, from: found)
+        return places
     }
 
-    private func load(_ category: NearbyPlaceCategory, around centers: [Coordinate], radius: Double,
-                      referenceRoute: [Coordinate]?, resultLimit: Int,
-                      maximumDuration: TimeInterval? = nil) async throws -> [NearbyPlaceCandidate] {
-        let area: String
-        if let referenceRoute {
-            area = RouteSearchCorridor.around(referenceRoute, radius: radius)
-        } else {
-            let center = centers[0]
-            area = "around:\(Int(radius)),\(center.latitude),\(center.longitude)"
-        }
+    private func elements(_ category: NearbyPlaceCategory, in area: String,
+                          maximumDuration: TimeInterval) async throws -> [Element] {
         let selectors = category == .parcels ? ParcelPOI.Query().selectors(around: area)
             : "nwr\(category.overpassFilter)(\(area));"
         let query = "[out:json][timeout:10];\(selectors)out center tags;"
@@ -191,24 +202,37 @@ struct OpenStreetMapNearbyPlaceProvider {
             throw NearbyPlaceError.unavailable
         }
         let decoded: Response
-        do { decoded = try JSONDecoder().decode(Response.self, from: data) }
+        do { decoded = try await Self.decode(data) }
         catch { throw NearbyPlaceError.invalidResponse }
 
         try Task.checkCancellation()
         guard decoded.remark == nil else { throw NearbyPlaceError.unavailable }
+        return decoded.elements
+    }
+
+    @concurrent private static func decode(_ data: Data) async throws -> Response {
+        try JSONDecoder().decode(Response.self, from: data)
+    }
+
+    private func candidates(_ category: NearbyPlaceCategory, from elements: [Element], around center: Coordinate,
+                            radius: Double, referenceRoute: [Coordinate]?, resultLimit: Int) -> [NearbyPlaceCandidate] {
         var found: [NearbyPlaceCandidate] = []
-        for element in decoded.elements {
-            guard let coordinate = element.coordinate else { continue }
+        // Neighbouring parts of the route overlap at their common end.
+        var known = Set<String>()
+        let geometry = referenceRoute.map { RouteProgressGeometry(coordinates: $0) }
+        for element in elements {
+            guard let coordinate = element.coordinate,
+                  known.insert("\(element.type ?? "poi")-\(element.id)").inserted else { continue }
             let pathDistance: Double
             let routeDistance: Double
-            if let referenceRoute {
-                guard let projection = MapMatcher.project(coordinate, onto: referenceRoute),
+            if let geometry {
+                guard let projection = geometry.nearestProjection(to: coordinate),
                       projection.distanceFromRoute <= radius else { continue }
                 pathDistance = projection.alongRoute
                 routeDistance = projection.distanceFromRoute
             } else {
-                guard let center = centers.first, coordinate.distance(to: center) <= radius else { continue }
-                pathDistance = coordinate.distance(to: centers[0])
+                pathDistance = coordinate.distance(to: center)
+                guard pathDistance <= radius else { continue }
                 routeDistance = pathDistance
             }
             let tags = element.tags ?? [:]
@@ -238,10 +262,8 @@ struct OpenStreetMapNearbyPlaceProvider {
                                                    ? Self.chargingCapabilities(from: tags) : nil))
         }
         let unique: [NearbyPlaceCandidate]
-        if category == .charging, let referenceRoute, resultLimit > 25 {
-            let routeLength = zip(referenceRoute, referenceRoute.dropFirst())
-                .reduce(0.0) { $0 + $1.0.distance(to: $1.1) }
-            unique = Self.distributedRouteCandidates(found, routeLength: routeLength,
+        if category == .charging, let geometry, resultLimit > 25 {
+            unique = Self.distributedRouteCandidates(found, routeLength: geometry.length,
                                                      resultLimit: resultLimit)
         } else {
             var nearby: [NearbyPlaceCandidate] = []
@@ -257,14 +279,17 @@ struct OpenStreetMapNearbyPlaceProvider {
             }
             unique = nearby
         }
-        // Resolving opening hours must not delay publishing places or requesting travel times.
-        let namesByID = Dictionary(uniqueKeysWithValues: unique.map { ($0.id, $0.destination.name) })
-        await OpenStreetMapPlaceDetailsProvider.cacheSearchDetails(decoded.elements.compactMap { element in
+        return unique
+    }
+
+    /// Resolving opening hours must not delay publishing places or requesting travel times.
+    private func cacheDetails(of places: [NearbyPlaceCandidate], from elements: [Element]) async {
+        let namesByID = Dictionary(uniqueKeysWithValues: places.map { ($0.id, $0.destination.name) })
+        await OpenStreetMapPlaceDetailsProvider.cacheSearchDetails(elements.compactMap { element in
             guard let type = element.type, let tags = element.tags,
                   let name = namesByID["\(type)-\(element.id)"] else { return nil }
             return (id: "\(type):\(element.id)", name: name, tags: tags)
         })
-        return unique
     }
 
     static func distributedRouteCandidates(_ candidates: [NearbyPlaceCandidate],
@@ -381,8 +406,8 @@ struct OpenStreetMapNearbyPlaceProvider {
                                            connectorPowerKW: connectorPowers)
     }
 
-    private struct Response: Decodable { let elements: [Element]; let remark: String? }
-    private struct Element: Decodable {
+    nonisolated private struct Response: Decodable { let elements: [Element]; let remark: String? }
+    nonisolated private struct Element: Decodable {
         let id: Int64
         let type: String?
         let lat: Double?
@@ -395,21 +420,31 @@ struct OpenStreetMapNearbyPlaceProvider {
             return Coordinate(latitude: latitude, longitude: longitude)
         }
     }
-    private struct Center: Decodable { let lat: Double; let lon: Double }
+    nonisolated private struct Center: Decodable { let lat: Double; let lon: Double }
 }
 
 struct NearbyPlaceSearchProvider {
-    /// OSM covers the whole corridor. When it does not answer, Apple results around
-    /// the nearest part of the route still let the driver find fuel or a car park.
-    func search(_ category: NearbyPlaceCategory, along route: [Coordinate],
-                radius: Double, resultLimit: Int) async throws -> [NearbyPlaceCandidate] {
+    /// OSM covers the whole corridor. For the parts it did not answer for, Apple results
+    /// around points on the route still let the driver find fuel or a car park.
+    func search(_ category: NearbyPlaceCategory, along route: [Coordinate], radius: Double, resultLimit: Int,
+                onPartial: ([NearbyPlaceCandidate]) -> Void = { _ in }) async throws -> RoutePlaceSearchResult {
+        var result = RoutePlaceSearchResult(candidates: [], missing: [route])
+        var failure: (any Error)?
         do {
-            return try await OpenStreetMapNearbyPlaceProvider().search(
-                category, along: route, radius: radius, resultLimit: resultLimit, maximumDuration: 12)
+            result = try await OpenStreetMapNearbyPlaceProvider().search(
+                category, along: route, radius: radius, resultLimit: resultLimit, maximumDuration: 24, onPartial: onPartial)
         } catch {
             try Task.checkCancellation()
-            guard category != .restArea, category != .parcels else { throw error }
-            let centers = Self.fallbackCenters(on: route)
+            failure = error
+        }
+        guard !result.missing.isEmpty else { return result }
+        do {
+            // Apple has no category for rest areas or parcel lockers; its results would be mislabelled.
+            guard category != .restArea, category != .parcels else {
+                if let failure { throw failure }
+                return result
+            }
+            let centers = Array(result.missing.flatMap { Self.fallbackCenters(on: $0) }.prefix(Self.maximumFallbackCenters))
             let batches = await withTaskGroup(of: [NearbyPlaceCandidate]?.self) { group in
                 for center in centers {
                     group.addTask {
@@ -422,21 +457,28 @@ struct NearbyPlaceSearchProvider {
                 return result
             }
             try Task.checkCancellation()
-            guard !batches.isEmpty else { throw error }
-            return Self.routeCandidates(batches.flatMap { $0 }, along: route, radius: radius, resultLimit: resultLimit)
+            if batches.isEmpty {
+                if let failure { throw failure }
+                return result
+            }
+            result.candidates = Self.routeCandidates(result.candidates + batches.flatMap { $0 }, along: route,
+                                                     radius: radius, resultLimit: resultLimit)
+            return result
         }
     }
 
-    /// Up to five points, 8 km apart, starting at the vehicle.
-    static func fallbackCenters(on route: [Coordinate], spacing: Double = 8_000, limit: Int = 5) -> [Coordinate] {
+    static let maximumFallbackCenters = 12
+
+    /// Five points 8 km apart starting at the vehicle, then one every 40 km of a long route.
+    static func fallbackCenters(on route: [Coordinate]) -> [Coordinate] {
         guard let first = route.first else { return [] }
         var centers = [first], sinceLast = 0.0
         for (start, end) in zip(route, route.dropFirst()) {
             sinceLast += start.distance(to: end)
-            guard sinceLast >= spacing else { continue }
+            guard sinceLast >= (centers.count < 5 ? 8_000 : 40_000) else { continue }
             centers.append(end)
             sinceLast = 0
-            if centers.count == limit { break }
+            if centers.count == maximumFallbackCenters { break }
         }
         return centers
     }
@@ -444,9 +486,10 @@ struct NearbyPlaceSearchProvider {
     static func routeCandidates(_ candidates: [NearbyPlaceCandidate], along route: [Coordinate],
                                 radius: Double, resultLimit: Int) -> [NearbyPlaceCandidate] {
         var known = Set<String>()
+        let geometry = RouteProgressGeometry(coordinates: route)
         let matched = candidates.compactMap { candidate -> NearbyPlaceCandidate? in
             guard known.insert(candidate.id).inserted,
-                  let projection = MapMatcher.project(candidate.destination.coordinate, onto: route),
+                  let projection = geometry.nearestProjection(to: candidate.destination.coordinate),
                   projection.distanceFromRoute <= radius else { return nil }
             var candidate = candidate
             candidate.distanceFromRoute = projection.alongRoute
@@ -595,27 +638,56 @@ private extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 
-/// Keep a continuous corridor while bounding simplification error by distance,
-/// rather than skipping a fixed number of vertices on long routes.
+/// A corridor along a route, searched in parts. One query for a whole long route exceeded
+/// the server's time limit, and then nothing was found anywhere on it.
 enum RouteSearchCorridor {
+    static let sectionLength = 150_000.0
+
     static func around(_ route: [Coordinate], radius: Double) -> String {
-        guard let first = route.first else { return "" }
-        var samples = [first]
-        for index in route.indices.dropFirst() {
-            let start = route[index - 1]
-            let end = route[index]
-            let segmentLength = start.distance(to: end)
-            let pieces = max(1, Int(ceil(segmentLength / 500)))
-            guard pieces > 1 else {
-                samples.append(end)
-                continue
-            }
-            for piece in 1...pieces {
-                let fraction = Double(piece) / Double(pieces)
-                samples.append(Coordinate(latitude: start.latitude + (end.latitude - start.latitude) * fraction,
-                                          longitude: start.longitude + (end.longitude - start.longitude) * fraction))
+        guard !route.isEmpty else { return "" }
+        // The query is widened by the simplification error; results are then
+        // checked against the exact route.
+        let tolerance = min(100, radius / 10)
+        let line = RoadDataSections.simplified(route, tolerance: tolerance)
+        return "around:\(Int((radius + tolerance).rounded(.up)))," + line.map {
+            String(format: "%.5f,%.5f", $0.latitude, $0.longitude)
+        }.joined(separator: ",")
+    }
+
+    /// Searches the nearest part first. A failed long part is tried once more in halves and
+    /// otherwise reported as missing; the error is thrown only when nothing was loaded.
+    static func load<Value>(_ route: [Coordinate], maximumDuration: TimeInterval,
+                            download: ([Coordinate], TimeInterval) async throws -> [Value],
+                            onPartial: ([Value]) -> Void = { _ in }) async throws -> (values: [Value], missing: [[Coordinate]]) {
+        let deadline = Date().addingTimeInterval(maximumDuration)
+        var waiting = RoadDataSections.split(route, length: sectionLength).map { (line: $0.coordinates, repeated: false) }
+        var values: [Value] = []
+        var missing: [[Coordinate]] = []
+        var loadedAny = false
+        var failuresInRow = 0
+        var lastError: any Error = NearbyPlaceError.unavailable
+        while !waiting.isEmpty {
+            let part = waiting.removeFirst()
+            let remaining = deadline.timeIntervalSinceNow
+            // Two failures in a row mean the server is down rather than one part too large.
+            guard remaining >= 2, failuresInRow < 2 else { missing.append(part.line); continue }
+            do {
+                values += try await download(part.line, min(12, remaining))
+                loadedAny = true
+                failuresInRow = 0
+                if !waiting.isEmpty { onPartial(values) }
+            } catch {
+                try Task.checkCancellation()
+                if error is CancellationError { throw error }
+                lastError = error
+                failuresInRow += 1
+                let length = RouteProgressGeometry(coordinates: part.line).length
+                if part.repeated || length < sectionLength / 3 { missing.append(part.line); continue }
+                let halves = RoadDataSections.split(part.line, length: length / 2)
+                waiting += halves.map { ($0.coordinates, true) }
             }
         }
-        return "around:\(Int(radius + 500))," + samples.map { "\($0.latitude),\($0.longitude)" }.joined(separator: ",")
+        guard loadedAny else { throw lastError }
+        return (values, missing)
     }
 }

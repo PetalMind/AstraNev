@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 @MainActor
 struct AppDependencies {
@@ -31,7 +32,9 @@ struct AppDependencies {
         session.onTripFinished = { [weak placeStore] trip in _ = placeStore?.addTrip(trip) }
         session.onTripCheckpoint = { [weak placeStore] trip in
             placeStore?.retryPendingHistoryWrites()
-            _ = placeStore?.saveActiveTrip(trip)
+            // Off screen the app may be suspended at any moment, so finish the write immediately.
+            if UIApplication.shared.applicationState == .active { placeStore?.checkpointActiveTrip(trip) }
+            else { _ = placeStore?.saveActiveTrip(trip) }
         }
         session.onHistoryMaintenance = { [weak placeStore] in placeStore?.retryPendingHistoryWrites() }
         let navigationStore = NavigationStore(session: session)
@@ -56,6 +59,7 @@ struct AppDependencies {
     }
 
     func recoverDrivingHistoryAfterLaunch() async {
+        await placeStore.waitForTraces()
         await DrivingLearningEngine.shared.recoverHistoricalTripsAfterLaunch(
             records: { placeStore.trips }, historyRevision: { placeStore.historyRevision })
     }

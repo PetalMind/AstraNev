@@ -948,9 +948,7 @@ extension ContentView {
         }.sorted { $0.1 < $1.1 }
         guard !ordered.isEmpty else { return (destination, nil) }
         let routeLength = geometry.length
-        let progressFraction = route.distance > 0
-            ? (navigationStore.state.progress?.traveledDistance ?? 0) / route.distance : 0
-        let traveledGeometry = routeLength * max(0, min(1, progressFraction))
+        let traveledGeometry = min(routeLength, max(0, navigationStore.state.progress?.traveledDistance ?? 0))
         let currentIndex = ordered.firstIndex { $0.1 > traveledGeometry + 30 } ?? (ordered.count - 1)
         return (ordered[currentIndex].0,
                 ordered.indices.contains(currentIndex + 1) ? ordered[currentIndex + 1].0 : nil)

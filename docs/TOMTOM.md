@@ -94,7 +94,7 @@ To budżet próbek przepływu, nie łączny limit wszystkich żądań. Osobno do
 | Dane / działanie | Warunek lub interwał w kodzie |
 |---|---|
 | Ruch wokół pozycji | Na pierwszym planie zwykle co 90 s; przy oszczędzaniu energii lub wysokiej temperaturze co 120 s |
-| Zdarzenia w korytarzu | Zależnie od polityki energii, zwykle co 90 s lub 120 s; na pierwszym planie zamknięcie do 3 km przed autem skraca interwał do 20 s |
+| Zdarzenia w korytarzu | Zależnie od polityki energii, zwykle co 90 s lub 120 s; na pierwszym planie zamknięcie do 3 km przed autem skraca interwał do 20 s; po nieudanym obszarze jedna dodatkowa próba po 30 s |
 | Przepływ na trasie | Co 180 s lub po zmianie identyfikatora trasy |
 | Porównanie wariantów podczas jazdy | Nie częściej niż co 180 s |
 | Ręczne odświeżenie | Przycisk „Odśwież ruch”; nadal obowiązują warunki trybu i brak równoległego odświeżenia tego samego rodzaju |
@@ -153,7 +153,7 @@ Automatyczne przeliczenie uruchamia świeże zdarzenie kategorii `roadClosed`, d
 
 ## 6. Świeżość, błędy i ograniczenia danych
 
-Sesja przechowuje bieżący snapshot i zestawy danych w pamięci. Pobliskie dane są publikowane do 180 s od odczytu, zdarzenia korytarza do 120 s, a przepływ trasy do 240 s. ETA dodatkowo sprawdza wiek poszczególnych pomiarów i zdarzeń. Nie mamy własnej trwałej bazy surowego feedu TomTom do pracy offline; zapisany plan może zachować wynikowe oszacowanie czasu.
+Sesja przechowuje bieżący snapshot i zestawy danych w pamięci. Pobliskie dane są publikowane do 180 s od odczytu, zdarzenia korytarza do 180 s, a przepływ trasy do 240 s. Gdy nie uda się pobrać części obszarów korytarza, zdarzenia z pozostałych są aktualizowane, a w brakujących zostają znane wcześniej, nadal aktywne i nie starsze niż 180 s (`RouteTrafficMonitor.merging`). Porównanie wariantów tras nadal wymaga kompletu danych. ETA dodatkowo sprawdza wiek poszczególnych pomiarów i zdarzeń. Nie mamy własnej trwałej bazy surowego feedu TomTom do pracy offline; zapisany plan może zachować wynikowe oszacowanie czasu.
 
 Stan usługi rozróżnia brak konfiguracji, pobieranie, dostępność i błąd. Snapshot może być częściowy. Ocena `TrafficCoverage` liczy faktyczne pokrycie świeżymi pomiarami; jakości ETA nie przedstawiamy jako skalibrowanego prawdopodobieństwa przyjazdu o czasie. Brak danych nie dowodzi braku korków. Karta bieżących warunków potrafi pokazać pustą listę zgłoszeń obok informacji o częściowym błędzie, dlatego sam licznik nie potwierdza kompletności danych.
 
@@ -202,7 +202,7 @@ W razie rozbieżności opisów szczegółowych powyższe ustalenia wynikają z b
 
 ## Uzupełnienia i kaskada źródeł w iOS 1.1.136
 
-`CombinedTrafficProvider` zachowuje TomTom jako źródło pomiarów prędkości, kafli przepływu i główne źródło zdarzeń. Jeśli odpowiedź o zdarzeniach jest dostępna i zawiera dane, nie pobiera tego samego obszaru z GDDKiA. Brak wyników, niedostępność lub brak klucza uruchamia uzupełnienie z oficjalnego biuletynu. Zgłaszanie zdarzeń przez użytkowników, lokalne i wspólne, usunięto w wersji 1.1.206. Klient TomTom współdzieli aktywne identyczne żądania, ma cache 30 s dla Flow Segment Data i 60 s dla zdarzeń, najwyżej cztery pobrania równocześnie oraz wspólną przerwę po 429/503 zgodną z `Retry-After`.
+`CombinedTrafficProvider` zachowuje TomTom jako źródło pomiarów prędkości, kafli przepływu i główne źródło zdarzeń. Jeśli odpowiedź o zdarzeniach jest dostępna i zawiera dane, nie pobiera tego samego obszaru z GDDKiA. Brak wyników, niedostępność lub brak klucza uruchamia uzupełnienie z oficjalnego biuletynu, także dla pojedynczych nieudanych obszarów korytarza. Zgłaszanie zdarzeń przez użytkowników, lokalne i wspólne, usunięto w wersji 1.1.206. Klient TomTom współdzieli aktywne identyczne żądania, ma cache 30 s dla Flow Segment Data i 60 s dla zdarzeń, najwyżej cztery pobrania równocześnie oraz wspólną przerwę po 429/503 zgodną z `Retry-After`.
 
 | Źródło | Dane i rzeczywisty zakres | Dostęp, aktualność i ograniczenia |
 | --- | --- | --- |
