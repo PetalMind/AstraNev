@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 /// Rysunek polskiego znaku opisany figurami na polu 100 × 100. Z jednego opisu korzystają
 /// mapa, tarcze 3D i ostrzeżenia podczas jazdy, więc znak wszędzie wygląda tak samo.

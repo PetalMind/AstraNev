@@ -251,7 +251,7 @@ final class MapStreetFurnitureRenderer {
         forest.apply(to: style, dark: dark, visible: models)
         style.layer(withIdentifier: Self.probeID)?.isVisible = models && settings.overlays.poi
         style.layer(withIdentifier: Self.treeProbeID)?.isVisible = models
-        let palette = NSExpression(mglJSONObject: ["match", ["get", "_material"],
+        let materialColors: [String] = [
             "stone", dark ? "#727675" : "#C1BDB2",
             "signFace", dark ? "#A3ACAF" : "#DFE4E4",
             "cameraHousing", dark ? "#91814E" : "#C5AF62",
@@ -268,7 +268,10 @@ final class MapStreetFurnitureRenderer {
             "signalHousing", dark ? "#323C42" : "#374247",
             "signalLens", dark ? "#1B2427" : "#1E292C",
             "lens", dark ? "#E6D4A0" : "#D9E4E6",
-            dark ? "#626D77" : "#4F5D65"])
+            dark ? "#626D77" : "#4F5D65"]
+        var paletteJSON: [Any] = ["match", ["get", "_material"]]
+        paletteJSON.append(contentsOf: materialColors)
+        let palette = NSExpression(mglJSONObject: paletteJSON)
         // Per-object screen size and hysteresis now control entry. A second
         // zoom fade would keep valid models invisible in normal navigation.
         let opacity = NSExpression(forConstantValue: 1)

@@ -46,12 +46,16 @@ enum MapSurfaceAppearance {
     static let defaultPathWidth = 2.0
 
     static func pathColor(dark: Bool, cycling: Bool) -> [Any] {
-        // `paved` rozróżnia ścieżki nieutwardzone, bez zgadywania konkretnego materiału.
-        ["case", ["==", ["get", "paved"], false], Tone.unpaved.json(dark: dark),
-         ["all", ["==", ["get", "class"], "track"], ["!=", ["get", "paved"], true]], Tone.unpaved.json(dark: dark),
-         ["match", ["get", "class"],
-          "cycleway", (cycling ? Tone.cyclewayFocus : .cycleway).json(dark: dark),
-          "pedestrian", Tone.pedestrian.json(dark: dark), Tone.pavement.json(dark: dark)]]
+        // MapLibre iOS cannot bridge the multi-branch case containing a compound
+        // predicate to a native color expression reliably. Use binary cases and
+        // the existing class match; preserve track and explicit paved semantics.
+        let trackColor: [Any] = ["case", ["==", ["get", "paved"], true],
+                                 Tone.pavement.json(dark: dark), Tone.unpaved.json(dark: dark)]
+        let pavedColor: [Any] = ["match", ["get", "class"],
+            "track", trackColor,
+            "cycleway", (cycling ? Tone.cyclewayFocus : .cycleway).json(dark: dark),
+            "pedestrian", Tone.pedestrian.json(dark: dark), Tone.pavement.json(dark: dark)]
+        return ["case", ["==", ["get", "paved"], false], Tone.unpaved.json(dark: dark), pavedColor]
     }
 
     static func pathWidth(edge: Bool) -> NSExpression {
