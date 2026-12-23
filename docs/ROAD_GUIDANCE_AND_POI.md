@@ -50,8 +50,9 @@ znaczniki mapy, tarcze 3D i ostrzeżenie podczas jazdy.
 
 ![Znaki i przystanki: wcześniej i teraz, w dzień i w nocy](images/signs-and-stops-preview.png)
 
-Podgląd powstał poza aplikacją: znaki „teraz” wprost z kodu Swift, wersję „wcześniej” odtworzono
-z poprzedniego kodu, a w miejscu SF Symbols są symbole Maki (CC0). Nie jest to zrzut z iPhone'a.
+Podgląd powstał poza aplikacją. Znaki „teraz” wyrysował kod Swift, a przystanki i wersję „wcześniej”
+odtworzono według wymiarów i kolorów z kodu, z symbolami Maki (CC0) w miejscu SF Symbols.
+Nie jest to zrzut z iPhone'a.
 
 | Grupa | Rozpoznawane kody |
 | --- | --- |
