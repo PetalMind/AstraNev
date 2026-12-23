@@ -4,184 +4,188 @@ import MapLibre
 import QuartzCore
 import UIKit
 
-struct TransitStopLayerRenderContext {
+struct TransitStopLayerRenderContext: Equatable {
     let selectedStopID: String?
     let activeStopID: String?
     let alightingStopID: String?
-    let selectedRouteID: String?
-    let selectedTripStopIDs: Set<String>
-    let showsOnlyRouteEndpoints: Bool
-    let displayContext: MapDisplayContext
     let transportMode: TransportMode
     let isPlanningCarRoute: Bool
     let isNavigating: Bool
     let isTransitRoutePreview: Bool
     let routeStopIDs: Set<String>
-    let userCoordinate: Coordinate?
-    let routeEndpointCoordinates: [Coordinate]
+    var userCoordinate: Coordinate?
+    var routeEndpointCoordinates: [Coordinate]
     let dark: Bool
 }
 
 @MainActor
 final class TransitStopLayerRenderer {
+    /// Widok zaokrąglony do kroków, w których wybór przystanków może się zmienić. Drobny ruch
+    /// mapy lub pozycji daje ten sam klucz, więc nie przelicza przystanków ani źródła.
+    private struct Snapshot: Equatable {
+        let context: TransitStopLayerRenderContext
+        let center: Coordinate
+        let zoom: Double
+        let radius: Double
+        let voiceOver: Bool
+
+        init(context: TransitStopLayerRenderContext, center: Coordinate, zoom: Double, radius: Double, voiceOver: Bool) {
+            var context = context
+            context.userCoordinate = context.userCoordinate.map { Self.snapped($0, meters: 25) }
+            context.routeEndpointCoordinates = context.routeEndpointCoordinates.map { Self.snapped($0, meters: 25) }
+            self.context = context
+            // Progi widoczności (11, 13, 14,5, 16 i 17) są wielokrotnościami 0,25.
+            self.zoom = (zoom * 4).rounded(.down) / 4
+            let step = 1.3
+            self.radius = pow(step, (log(max(100, radius)) / log(step)).rounded(.up))
+            self.center = Self.snapped(center, meters: self.radius / 6)
+            self.voiceOver = voiceOver
+        }
+
+        static func snapped(_ coordinate: Coordinate, meters: Double) -> Coordinate {
+            let latitudeStep = meters / 111_320
+            let latitude = (coordinate.latitude / latitudeStep).rounded() * latitudeStep
+            let longitudeStep = latitudeStep / max(0.05, cos(latitude * .pi / 180))
+            return Coordinate(latitude: latitude,
+                              longitude: (coordinate.longitude / longitudeStep).rounded() * longitudeStep)
+        }
+    }
+
+    private struct StopSymbol: Equatable {
+        let id: String
+        let coordinate: Coordinate
+        let name: String
+        let sprite: String
+        let opacity: Double
+        let rank: Int
+    }
+
     private var pins: [String: MLNPointAnnotation] = [:]
     private var stopsByID: [String: TransitStop] = [:]
     private var markerPresentations: [String: TransitStopMapPresentation] = [:]
-    private var lastRenderKey: TransitStopRenderKey?
+    private var lastSnapshot: Snapshot?
     private var lastStops: [TransitStop] = []
-    private var lastDark = false
-    private var lastVoiceOver = false
+    private var shownSymbols: [StopSymbol] = []
     private var spriteNames: Set<String> = []
-    private let sourceID = "naviastra-transit-stops-source"
+    private var dark: Bool { lastSnapshot?.context.dark ?? false }
     static let layerPrefix = "naviastra-transit-"
-    private let layerIDs: Set<String> = ["naviastra-transit-stops", "naviastra-transit-clusters", "naviastra-transit-cluster-count"]
+    private let sourceID = layerPrefix + "stops-source"
+    private let stopsID = layerPrefix + "stops"
+    private let clustersID = layerPrefix + "clusters"
+    private let clusterCountID = layerPrefix + "cluster-count"
 
     var annotations: [MLNPointAnnotation] { Array(pins.values) }
 
     func update(on map: MLNMapView, stops: [TransitStop], context: TransitStopLayerRenderContext) {
-        let zoom = map.zoomLevel
-        let center = Coordinate(latitude: map.centerCoordinate.latitude,
-                                longitude: map.centerCoordinate.longitude)
-        let visibleRadius = visibleRadius(on: map, center: center)
-        let visibleStopCount = stops.reduce(into: 0) { count, stop in
-            if center.distance(to: stop.coordinate) <= visibleRadius { count += 1 }
-        }
-        let renderKey = TransitStopRenderKey(center: center, zoom: zoom,
-                                             selectedStopID: context.selectedStopID,
-                                             activeStopID: context.activeStopID,
-                                             alightingStopID: context.alightingStopID,
-                                             selectedRouteID: context.selectedRouteID,
-                                             selectedTripStopIDs: context.selectedTripStopIDs,
-                                             transitStopCount: stops.count,
-                                             showsOnlyRouteEndpoints: context.showsOnlyRouteEndpoints,
-                                             displayContext: context.displayContext,
-                                             transportMode: context.transportMode,
-                                             isPlanningCarRoute: context.isPlanningCarRoute,
-                                             isNavigating: context.isNavigating,
-                                             isTransitRoutePreview: context.isTransitRoutePreview,
-                                             routeStopIDs: context.routeStopIDs,
-                                             userCoordinate: context.userCoordinate,
-                                             routeEndpointCoordinates: context.routeEndpointCoordinates,
-                                             visibleRadius: visibleRadius)
-        let dark = context.dark
-        let voiceOver = UIAccessibility.isVoiceOverRunning
-        guard lastRenderKey != renderKey || lastStops != stops || lastDark != dark || lastVoiceOver != voiceOver
+        let mapCenter = Coordinate(latitude: map.centerCoordinate.latitude, longitude: map.centerCoordinate.longitude)
+        let snapshot = Snapshot(context: context, center: mapCenter, zoom: map.zoomLevel,
+                                radius: visibleRadius(on: map, center: mapCenter),
+                                voiceOver: UIAccessibility.isVoiceOverRunning)
+        guard lastSnapshot != snapshot || lastStops != stops
                 || map.style?.source(withIdentifier: sourceID) == nil else { return }
-        let themeChanged = lastDark != dark
-        lastRenderKey = renderKey
+        let themeChanged = lastSnapshot?.context.dark != snapshot.context.dark
+        lastSnapshot = snapshot
         lastStops = stops
-        lastDark = dark
-        lastVoiceOver = voiceOver
 
+        let context = snapshot.context, center = snapshot.center, zoom = snapshot.zoom
+        // Zapas pokrywa przesunięcie środka w granicach jednego kroku.
+        let reach = snapshot.radius * 1.15, countedRadius = snapshot.radius / 1.15
+        let visibleStopCount = stops.reduce(into: 0) { count, stop in
+            if center.distance(to: stop.coordinate) <= countedRadius { count += 1 }
+        }
         let visibility = TransitStopMapVisibilityPolicy(zoom: zoom,
                                                         transportMode: context.transportMode,
                                                         isPlanningCarRoute: context.isPlanningCarRoute,
                                                         isNavigating: context.isNavigating,
                                                         isTransitRoutePreview: context.isTransitRoutePreview,
                                                         visibleStopCount: visibleStopCount,
-                                                        visibleRadius: visibleRadius,
+                                                        visibleRadius: reach,
                                                         mapCenter: center,
                                                         userCoordinate: context.userCoordinate,
                                                         routeEndpointCoordinates: context.routeEndpointCoordinates,
                                                         routeStopIDs: context.routeStopIDs)
-        let candidates = stops.compactMap { stop -> (TransitStop, Double, TransitStopMapVisibilityDecision)? in
-            let distance = center.distance(to: stop.coordinate)
-            guard let decision = visibility.decision(for: stop,
-                                                     selectedStopID: context.selectedStopID,
+        var decisions: [String: TransitStopMapVisibilityDecision] = [:]
+        let candidates = stops.filter { stop in
+            guard decisions[stop.id] == nil,
+                  let decision = visibility.decision(for: stop, selectedStopID: context.selectedStopID,
                                                      activeStopID: context.activeStopID,
-                                                     alightingStopID: context.alightingStopID) else { return nil }
-            return (stop, distance, decision)
+                                                     alightingStopID: context.alightingStopID) else { return false }
+            decisions[stop.id] = decision
+            return true
         }
-        let decisionsByID = Dictionary(candidates.map { ($0.0.id, $0.2) },
-                                       uniquingKeysWith: { first, _ in first })
-        let groupedCandidates = TransitStop.mapGroups(from: candidates.map(\.0))
-        let groupedStops = groupedCandidates.compactMap { group -> (TransitStop, Double, Bool, Double)? in
-            guard let nearest = group.min(by: { center.distance(to: $0.coordinate) < center.distance(to: $1.coordinate) }) else {
+        let visibleStops = TransitStop.mapGroups(from: candidates).compactMap { group -> VisibleStop? in
+            let highlighted = [context.alightingStopID, context.activeStopID, context.selectedStopID].lazy
+                .compactMap { id in id.flatMap { id in group.first { $0.id == id } } }.first
+            guard let representative = highlighted
+                    ?? group.min(by: { center.distance(to: $0.coordinate) < center.distance(to: $1.coordinate) }) else {
                 return nil
             }
-            let highlighted = group.first { $0.id == context.alightingStopID }
-                ?? group.first { $0.id == context.activeStopID }
-                ?? group.first { $0.id == context.selectedStopID }
-            let representative = highlighted ?? nearest
-            let groupedStop = representative.mapGroup(members: group)
-            let groupDecisions = group.compactMap { decisionsByID[$0.id] }
-            let isOnRoute = groupDecisions.contains(where: \.isOnRoute)
-            let opacity = groupDecisions.map(\.opacity).max() ?? 1
-            return (groupedStop, center.distance(to: groupedStop.coordinate), isOnRoute, opacity)
-        }.sorted { $0.1 < $1.1 }.prefix(500)
-        let groupDecisionsByID = Dictionary(groupedStops.map {
-            ($0.0.id, TransitStopMapVisibilityDecision(isOnRoute: $0.2, opacity: $0.3))
-        }, uniquingKeysWith: { first, _ in first })
-        let visibleStops = groupedStops.map(\.0)
-        let stopsByID = Dictionary(visibleStops.map { ($0.id, $0) },
-                                   uniquingKeysWith: { first, _ in first })
-        var layeredFeatures: [MLNPointFeature] = []
-        var annotationIDs: Set<String> = []
-        // Keep important route stops and VoiceOver elements as accessible native views.
-        for stop in stopsByID.values {
-            let members = Set(stop.detailStopIDs)
-            if voiceOver || (context.selectedStopID.map(members.contains) ?? false)
-                || (context.activeStopID.map(members.contains) ?? false)
-                || (context.alightingStopID.map(members.contains) ?? false)
-                || groupDecisionsByID[stop.id]?.isOnRoute == true {
-                annotationIDs.insert(stop.id)
-            }
-        }
-        let removedIDs = pins.keys.filter { !annotationIDs.contains($0) }
+            let stop = representative.mapGroup(members: group)
+            let memberDecisions = group.compactMap { decisions[$0.id] }
+            return VisibleStop(stop: stop, distance: center.distance(to: stop.coordinate),
+                               presentation: presentation(of: stop, zoom: zoom, context: context,
+                                                          onRoute: memberDecisions.contains(where: \.isOnRoute),
+                                                          opacity: memberDecisions.map(\.opacity).max() ?? 1))
+        }.sorted { ($0.distance, $0.stop.id) < ($1.distance, $1.stop.id) }.prefix(500)
+        stopsByID = Dictionary(visibleStops.map { ($0.stop.id, $0.stop) }, uniquingKeysWith: { first, _ in first })
+
+        // Ważne przystanki trasy i wszystkie przy VoiceOver są osobnymi, dostępnymi widokami.
+        let pinned = visibleStops.filter { snapshot.voiceOver || $0.presentation.isHighlighted }
+        let pinnedIDs = Set(pinned.map(\.stop.id))
+        let removedIDs = pins.keys.filter { !pinnedIDs.contains($0) }
         let removedPins = removedIDs.compactMap { pins.removeValue(forKey: $0) }
-        removedIDs.forEach { self.stopsByID.removeValue(forKey: $0) }
         removedIDs.forEach { markerPresentations.removeValue(forKey: $0) }
         if !removedPins.isEmpty { map.removeAnnotations(removedPins) }
-
-        for stop in stopsByID.values {
-            self.stopsByID[stop.id] = stop
-            let memberIDs = Set(stop.detailStopIDs)
-            let decision = groupDecisionsByID[stop.id]
-            let presentation = stop.mapPresentation(zoom: zoom,
-                                                    selected: context.selectedStopID.map(memberIDs.contains) ?? false,
-                                                    active: context.activeStopID.map(memberIDs.contains) ?? false,
-                                                    alighting: context.alightingStopID.map(memberIDs.contains) ?? false,
-                                                    onRoute: decision?.isOnRoute ?? false,
-                                                    opacity: decision?.opacity ?? 1)
-            if !annotationIDs.contains(stop.id) {
-                markerPresentations[stop.id] = presentation
-                let feature = MLNPointFeature()
-                feature.coordinate = stop.coordinate.cl
-                feature.attributes = ["stopID": stop.id, "name": presentation.name ?? "",
-                    "sprite": spriteName(for: presentation, on: map), "opacity": presentation.opacity]
-                layeredFeatures.append(feature)
-                continue
-            }
-            if let pin = pins[stop.id] {
-                if pin.coordinate.latitude != stop.coordinate.latitude || pin.coordinate.longitude != stop.coordinate.longitude {
-                    pin.coordinate = stop.coordinate.cl
-                }
-                if pin.title != stop.name { pin.title = stop.name }
-                let subtitle = stop.lines.prefix(5).joined(separator: " · ")
-                if pin.subtitle != subtitle { pin.subtitle = subtitle }
-                if let marker = map.view(for: pin), themeChanged || markerPresentations[stop.id] != presentation {
-                    style(marker, presentation: presentation)
-                }
-            } else {
+        var addedPins: [MLNPointAnnotation] = []
+        for item in pinned {
+            let stop = item.stop
+            let pin = pins[stop.id] ?? {
                 let pin = MLNPointAnnotation()
-                pin.coordinate = stop.coordinate.cl
-                pin.title = stop.name
-                pin.subtitle = stop.lines.prefix(5).joined(separator: " · ")
                 pins[stop.id] = pin
-                markerPresentations[stop.id] = presentation
-                map.addAnnotation(pin)
+                addedPins.append(pin)
+                return pin
+            }()
+            if pin.coordinate.latitude != stop.coordinate.latitude || pin.coordinate.longitude != stop.coordinate.longitude {
+                pin.coordinate = stop.coordinate.cl
             }
-            markerPresentations[stop.id] = presentation
+            if pin.title != stop.name { pin.title = stop.name }
+            let subtitle = stop.lines.prefix(5).joined(separator: " · ")
+            if pin.subtitle != subtitle { pin.subtitle = subtitle }
+            let changed = markerPresentations.updateValue(item.presentation, forKey: stop.id) != item.presentation
+            if changed || themeChanged, let marker = map.view(for: pin) as? TransitStopAnnotationView {
+                marker.show(item.presentation, stop: stop, dark: dark)
+            }
         }
-        self.stopsByID = stopsByID
-        updateLayers(features: layeredFeatures, on: map)
+        if !addedPins.isEmpty { map.addAnnotations(addedPins) }
+
+        guard let style = map.style else { return }
+        updateLayers(in: style, symbols: visibleStops.filter { !pinnedIDs.contains($0.stop.id) }.map { item in
+            StopSymbol(id: item.stop.id, coordinate: item.stop.coordinate, name: item.presentation.name ?? "",
+                       sprite: spriteName(for: item.presentation, in: style), opacity: item.presentation.opacity,
+                       rank: -Int(item.presentation.markerSize))
+        }, themeChanged: themeChanged)
+    }
+
+    private struct VisibleStop {
+        let stop: TransitStop
+        let distance: Double
+        let presentation: TransitStopMapPresentation
+    }
+
+    private func presentation(of stop: TransitStop, zoom: Double, context: TransitStopLayerRenderContext,
+                              onRoute: Bool, opacity: Double) -> TransitStopMapPresentation {
+        let members = Set(stop.detailStopIDs)
+        func isMember(_ id: String?) -> Bool { id.map(members.contains) ?? false }
+        return stop.mapPresentation(zoom: zoom, selected: isMember(context.selectedStopID),
+                                    active: isMember(context.activeStopID),
+                                    alighting: isMember(context.alightingStopID), onRoute: onRoute, opacity: opacity)
     }
 
     /// Returns true when a layer handled the tap, including expansion of a cluster.
     func handleTap(at point: CGPoint, on map: MLNMapView,
                    onExpandCluster: () -> Void, onSelect: (TransitStop) -> Void) -> Bool {
         let rect = CGRect(origin: point, size: .zero).insetBy(dx: -18, dy: -18)
-        let features = map.visibleFeatures(in: rect, styleLayerIdentifiers: layerIDs)
+        let features = map.visibleFeatures(in: rect, styleLayerIdentifiers: [stopsID, clustersID])
         // Prefer an actual stop over a cluster whose icon merely overlaps the touch area.
         if let stop = features.compactMap({ feature -> TransitStop? in
             guard let id = feature.attributes["stopID"] as? String else { return nil }
@@ -203,81 +207,91 @@ final class TransitStopLayerRenderer {
         return false
     }
 
-    private func spriteName(for presentation: TransitStopMapPresentation, on map: MLNMapView) -> String {
+    private func spriteName(for presentation: TransitStopMapPresentation, in style: MLNStyle) -> String {
         let modes = presentation.modes.map(\.rawValue).joined(separator: "-")
-        let name = "naviastra-transit-icon-\(modes)-\(Int(presentation.markerSize))-\(lastDark)"
-        guard let style = map.style else { return name }
-        // A newly loaded style has no source or sprites, even if the SDK wrapper is reused.
+        let name = "\(Self.layerPrefix)icon-\(modes)-\(Int(presentation.markerSize))-\(dark)"
+        // Nowo wczytany styl nie ma obrazów, nawet gdy SDK zachowuje ten sam obiekt stylu.
         if style.image(forName: name) == nil {
-            let plain = TransitStopMapPresentation(modes: presentation.modes, name: nil,
-                markerSize: presentation.markerSize, isSelected: false, isActive: false,
-                isAlighting: false, isOnRoute: false, opacity: 1, showsAlightingBadge: false)
-            let marker = MLNAnnotationView(reuseIdentifier: nil)
-            self.style(marker, presentation: plain)
-            let size = CGSize(width: marker.bounds.width + 8, height: marker.bounds.height + 8)
-            let image = UIGraphicsImageRenderer(size: size).image { context in
-                context.cgContext.translateBy(x: 4, y: 4)
-                marker.layer.render(in: context.cgContext)
-            }
-            style.setImage(image, forName: name)
-            spriteNames.insert(name)
+            style.setImage(MapMarkerAppearance.stop(modes: presentation.modes, size: CGFloat(presentation.markerSize),
+                                                    hex: PlacePOIMapMarkerKind.transit.colorHex(dark: dark), dark: dark),
+                           forName: name)
         }
         return name
     }
 
-    private func updateLayers(features: [MLNPointFeature], on map: MLNMapView) {
-        guard let style = map.style else { return }
-        let source: MLNShapeSource
-        if let existing = style.source(withIdentifier: sourceID) as? MLNShapeSource { source = existing }
-        else {
-            source = MLNShapeSource(identifier: sourceID, shape: nil,
-                options: [.clustered: true, .clusterRadius: 44, .maximumZoomLevelForClustering: 14])
-            style.addSource(source)
+    private func updateLayers(in style: MLNStyle, symbols: [StopSymbol], themeChanged: Bool) {
+        let existing = style.source(withIdentifier: sourceID) as? MLNShapeSource
+        let source = existing ?? MLNShapeSource(identifier: sourceID, shape: nil,
+            options: [.clustered: true, .clusterRadius: 44, .maximumZoomLevelForClustering: 14])
+        if existing == nil { style.addSource(source) }
+        if existing == nil || shownSymbols != symbols {
+            shownSymbols = symbols
+            source.shape = MLNShapeCollectionFeature(shapes: symbols.map { symbol in
+                let feature = MLNPointFeature()
+                feature.coordinate = symbol.coordinate.cl
+                feature.attributes = ["stopID": symbol.id, "name": symbol.name, "sprite": symbol.sprite,
+                                      "opacity": symbol.opacity, "rank": symbol.rank]
+                return feature
+            })
         }
-        source.shape = MLNShapeCollectionFeature(shapes: features)
-        if style.layer(withIdentifier: "naviastra-transit-stops") == nil {
-            let symbols = MLNSymbolStyleLayer(identifier: "naviastra-transit-stops", source: source)
-            symbols.predicate = NSPredicate(format: "cluster != YES")
-            symbols.iconImageName = NSExpression(forKeyPath: "sprite")
-            symbols.iconOpacity = NSExpression(forKeyPath: "opacity")
-            symbols.iconAllowsOverlap = NSExpression(forConstantValue: true)
-            symbols.text = NSExpression(forKeyPath: "name")
-            symbols.textOpacity = NSExpression(forKeyPath: "opacity")
-            // Ta sama czcionka co reszta mapy, zamiast domyślnej, której styl OpenFreeMap nie używa.
-            symbols.textFontNames = NSExpression(forConstantValue: ["Noto Sans Regular"])
-            symbols.textFontSize = NSExpression(forConstantValue: 11)
-            symbols.maximumTextWidth = NSExpression(forConstantValue: 9)
-            symbols.textOptional = NSExpression(forConstantValue: true)
-            symbols.textHaloWidth = NSExpression(forConstantValue: 1.5)
-            symbols.textOffset = NSExpression(forConstantValue: [0, 1.8])
-            symbols.textAnchor = NSExpression(forConstantValue: "top")
-            style.addLayer(symbols)
-            let clusters = MLNCircleStyleLayer(identifier: "naviastra-transit-clusters", source: source)
-            clusters.predicate = NSPredicate(format: "cluster == YES")
-            clusters.circleRadius = NSExpression(forConstantValue: 18)
-            clusters.circleColor = NSExpression(forConstantValue: UIColor(naviHex: NaviAstraColorPalette.transitFallback))
-            clusters.circleStrokeColor = NSExpression(forConstantValue: UIColor.white)
-            clusters.circleStrokeWidth = NSExpression(forConstantValue: 2)
-            style.addLayer(clusters)
-            let count = MLNSymbolStyleLayer(identifier: "naviastra-transit-cluster-count", source: source)
-            count.predicate = NSPredicate(format: "cluster == YES")
-            count.text = NSExpression(mglJSONObject: ["to-string", ["get", "point_count"]])
-            count.textFontNames = NSExpression(forConstantValue: ["Noto Sans Regular"])
-            count.textFontSize = NSExpression(forConstantValue: 13)
-            count.textColor = NSExpression(forConstantValue: UIColor.white)
-            count.textAllowsOverlap = NSExpression(forConstantValue: true)
-            style.addLayer(count)
-        }
-        if let symbols = style.layer(withIdentifier: "naviastra-transit-stops") as? MLNSymbolStyleLayer {
-            symbols.textColor = NSExpression(forConstantValue: UIColor(naviHex: lastDark
-                ? NaviAstraColorPalette.mapLabelNight : NaviAstraColorPalette.mapLabelDay))
-            symbols.textHaloColor = NSExpression(forConstantValue: UIColor(naviHex:
-                PlacePOIMapPalette.backgroundHex(dark: lastDark)))
-        }
-        // Bound sprite lifetime to variants still present in the source.
-        let used = Set(features.compactMap { $0.attributes["sprite"] as? String })
+        let created = style.layer(withIdentifier: stopsID) == nil
+        if created { addLayers(to: style, source: source) }
+        if created || themeChanged { colorLayers(in: style) }
+        // Obrazy żyją tylko tak długo, jak ich warianty występują w źródle.
+        let used = Set(symbols.map(\.sprite))
         for name in spriteNames.subtracting(used) { style.removeImage(forName: name) }
         spriteNames = used
+    }
+
+    private func addLayers(to style: MLNStyle, source: MLNShapeSource) {
+        let stops = MLNSymbolStyleLayer(identifier: stopsID, source: source)
+        stops.predicate = NSPredicate(format: "cluster != YES")
+        stops.iconImageName = NSExpression(forKeyPath: "sprite")
+        stops.iconOpacity = NSExpression(forKeyPath: "opacity")
+        stops.iconScale = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"], 13, 0.8, 16.5, 1])
+        // Z daleka większy węzeł zastępuje zachodzące na niego słupki, z bliska widać każdy.
+        stops.symbolSortKey = NSExpression(forKeyPath: "rank")
+        stops.iconAllowsOverlap = NSExpression(mglJSONObject: ["step", ["zoom"], false, 16.5, true])
+        stops.text = NSExpression(forKeyPath: "name")
+        stops.textOpacity = NSExpression(forKeyPath: "opacity")
+        // Ta sama czcionka co reszta mapy, zamiast domyślnej, której styl OpenFreeMap nie używa.
+        stops.textFontNames = NSExpression(forConstantValue: ["Noto Sans Regular"])
+        stops.textFontSize = NSExpression(forConstantValue: 12)
+        stops.maximumTextWidth = NSExpression(forConstantValue: 9)
+        stops.textOptional = NSExpression(forConstantValue: true)
+        stops.textHaloWidth = NSExpression(forConstantValue: 1.5)
+        stops.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: 1.6)))
+        stops.textAnchor = NSExpression(forConstantValue: "top")
+        style.addLayer(stops)
+        let clusters = MLNCircleStyleLayer(identifier: clustersID, source: source)
+        clusters.predicate = NSPredicate(format: "cluster == YES")
+        clusters.circleRadius = NSExpression(mglJSONObject: ["step", ["get", "point_count"], 15, 10, 17, 50, 20])
+        clusters.circleStrokeWidth = NSExpression(forConstantValue: MapMarkerAppearance.rim)
+        style.addLayer(clusters)
+        let count = MLNSymbolStyleLayer(identifier: clusterCountID, source: source)
+        count.predicate = NSPredicate(format: "cluster == YES")
+        count.text = NSExpression(mglJSONObject: ["to-string", ["get", "point_count"]])
+        count.textFontNames = NSExpression(forConstantValue: ["Noto Sans Regular"])
+        count.textFontSize = NSExpression(forConstantValue: 13)
+        count.textAllowsOverlap = NSExpression(forConstantValue: true)
+        style.addLayer(count)
+    }
+
+    /// Kolory wynikają z motywu mapy, który może różnić się od motywu telefonu.
+    private func colorLayers(in style: MLNStyle) {
+        let rim = UIColor(naviHex: PlacePOIMapPalette.backgroundHex(dark: dark))
+        let transit = PlacePOIMapMarkerKind.transit.colorHex(dark: dark)
+        if let stops = style.layer(withIdentifier: stopsID) as? MLNSymbolStyleLayer {
+            stops.textColor = NSExpression(forConstantValue: UIColor(naviHex: dark
+                ? NaviAstraColorPalette.mapLabelNight : NaviAstraColorPalette.mapLabelDay))
+            stops.textHaloColor = NSExpression(forConstantValue: rim)
+        }
+        if let clusters = style.layer(withIdentifier: clustersID) as? MLNCircleStyleLayer {
+            clusters.circleColor = NSExpression(forConstantValue: UIColor(naviHex: transit))
+            clusters.circleStrokeColor = NSExpression(forConstantValue: rim)
+        }
+        (style.layer(withIdentifier: clusterCountID) as? MLNSymbolStyleLayer)?.textColor =
+            NSExpression(forConstantValue: MapMarkerAppearance.contentColor(on: transit))
     }
 
     func stop(for annotation: MLNAnnotation) -> TransitStop? {
@@ -287,12 +301,11 @@ final class TransitStopLayerRenderer {
 
     func annotationView(for annotation: MLNAnnotation, on map: MLNMapView) -> MLNAnnotationView? {
         guard let (stopID, _) = pins.first(where: { $0.value === annotation }) else { return nil }
-        let marker = MLNAnnotationView(reuseIdentifier: "transit-stop-\(stopID)")
+        let marker = map.dequeueReusableAnnotationView(withIdentifier: TransitStopAnnotationView.reuseID)
+            as? TransitStopAnnotationView ?? TransitStopAnnotationView(reuseIdentifier: TransitStopAnnotationView.reuseID)
         guard let stop = stopsByID[stopID] else { return marker }
-        let presentation = markerPresentations[stopID] ?? stop.mapPresentation(
-            zoom: map.zoomLevel, selected: false, active: false, alighting: false)
-        style(marker, presentation: presentation)
-        markerPresentations[stopID] = presentation
+        marker.show(markerPresentations[stopID] ?? stop.mapPresentation(
+            zoom: map.zoomLevel, selected: false, active: false, alighting: false), stop: stop, dark: dark)
         return marker
     }
 
@@ -314,124 +327,5 @@ final class TransitStopLayerRenderer {
         }.max() ?? 0
         return max(100, radius)
     }
-
-    private func style(_ marker: MLNAnnotationView, presentation: TransitStopMapPresentation) {
-        marker.subviews.forEach { $0.removeFromSuperview() }
-        // Motyw mapy może różnić się od motywu telefonu.
-        marker.overrideUserInterfaceStyle = lastDark ? .dark : .light
-        let iconWidth: CGFloat = presentation.modes.count > 1
-            ? CGFloat(presentation.modes.count) * 15 + 12 : CGFloat(presentation.markerSize)
-        let iconHeight = CGFloat(presentation.markerSize)
-        let titleHeight: CGFloat = presentation.name == nil ? 0 : 16
-        let badgeHeight: CGFloat = presentation.showsAlightingBadge ? 17 : 0
-        let nameWidth = presentation.name.map { CGFloat(min(170, max(60, $0.count * 7))) } ?? 0
-        let contentWidth = max(iconWidth, nameWidth)
-        marker.frame = CGRect(x: 0, y: 0, width: contentWidth,
-                              height: iconHeight + titleHeight + badgeHeight
-                                + (titleHeight > 0 || badgeHeight > 0 ? 3 : 0))
-        marker.centerOffset = CGVector(dx: 0, dy: (titleHeight + badgeHeight) / 2)
-        marker.backgroundColor = .clear
-        marker.layer.cornerRadius = 0
-        marker.layer.borderWidth = 0
-        marker.layer.shadowOpacity = 0
-
-        let capsule = UIView(frame: CGRect(x: (contentWidth - iconWidth) / 2, y: 0,
-                                           width: iconWidth, height: iconHeight))
-        capsule.backgroundColor = .secondarySystemBackground
-        capsule.layer.cornerRadius = presentation.isMultimodal || presentation.modes.contains(.rail)
-            ? iconHeight / 2 : 8
-        let brand = UIColor(naviHex: lastDark ? NaviAstraColorPalette.brandPrimaryNight : NaviAstraColorPalette.brandPrimaryDay)
-        let route = UIColor(naviHex: lastDark ? NaviAstraColorPalette.navigationActiveNight : NaviAstraColorPalette.navigationActiveDay)
-        let accent = presentation.isAlighting ? brand
-            : presentation.isActive ? route
-            : presentation.isSelected ? brand
-            : presentation.isOnRoute ? route
-            : markerColor(for: presentation.modes.first)
-        MapMarkerAppearance.frame(capsule.layer, border: accent,
-                                  width: presentation.isActive || presentation.isAlighting ? 3
-                                    : presentation.isSelected || presentation.isOnRoute ? 2.5 : 1.5)
-        marker.alpha = CGFloat(presentation.opacity)
-        if presentation.isActive && !presentation.isAlighting {
-            let pulse = CABasicAnimation(keyPath: "shadowRadius")
-            pulse.fromValue = 2.5
-            pulse.toValue = 5
-            pulse.duration = 1.8
-            pulse.autoreverses = true
-            pulse.repeatCount = .infinity
-            capsule.layer.add(pulse, forKey: "transit-active-stop-pulse")
-        }
-        marker.addSubview(capsule)
-
-        let imageSize: CGFloat = presentation.modes.count > 1 ? 13 : min(19, iconHeight * 0.58)
-        let spacing: CGFloat = 1
-        let symbolsWidth = CGFloat(presentation.modes.count) * imageSize
-            + CGFloat(max(0, presentation.modes.count - 1)) * spacing
-        var x = (iconWidth - symbolsWidth) / 2
-        for mode in presentation.modes {
-            let image = UIImageView(image: UIImage(systemName: mode.symbolName))
-            image.tintColor = markerColor(for: mode)
-            image.contentMode = .scaleAspectFit
-            image.frame = CGRect(x: x, y: (iconHeight - imageSize) / 2,
-                                 width: imageSize, height: imageSize)
-            capsule.addSubview(image)
-            x += imageSize + spacing
-        }
-
-        var nextY = iconHeight + 2
-        if presentation.showsAlightingBadge {
-            let badge = UILabel(frame: CGRect(x: (contentWidth - 64) / 2, y: nextY, width: 64, height: 14))
-            badge.text = "WYSIĄDŹ"
-            badge.font = .systemFont(ofSize: 8, weight: .bold)
-            badge.textAlignment = .center
-            badge.textColor = .white
-            badge.backgroundColor = UIColor(naviHex: NaviAstraColorPalette.brandPrimaryDay)
-            badge.layer.cornerRadius = 6
-            badge.clipsToBounds = true
-            marker.addSubview(badge)
-            nextY += badgeHeight
-        }
-        if let name = presentation.name {
-            let label = UILabel(frame: CGRect(x: 0, y: nextY, width: contentWidth, height: titleHeight))
-            label.text = name
-            label.font = .systemFont(ofSize: 10, weight: .semibold)
-            label.textColor = .label
-            label.backgroundColor = .secondarySystemBackground.withAlphaComponent(0.94)
-            label.textAlignment = .center
-            label.lineBreakMode = .byTruncatingTail
-            label.layer.cornerRadius = 5
-            label.clipsToBounds = true
-            marker.addSubview(label)
-        }
-        marker.isAccessibilityElement = true
-        marker.accessibilityLabel = presentation.accessibilityLabel
-    }
-
-    private func markerColor(for mode: TransitStopMode?) -> UIColor {
-        guard let mode else { return UIColor(naviHex: NaviAstraColorPalette.transitFallback) }
-        return UIColor(red: CGFloat((mode.accentHex >> 16) & 0xff) / 255,
-                       green: CGFloat((mode.accentHex >> 8) & 0xff) / 255,
-                       blue: CGFloat(mode.accentHex & 0xff) / 255, alpha: 1)
-    }
-}
-
-private struct TransitStopRenderKey: Equatable {
-    let center: Coordinate
-    let zoom: Double
-    let selectedStopID: String?
-    let activeStopID: String?
-    let alightingStopID: String?
-    let selectedRouteID: String?
-    let selectedTripStopIDs: Set<String>
-    let transitStopCount: Int
-    let showsOnlyRouteEndpoints: Bool
-    let displayContext: MapDisplayContext
-    let transportMode: TransportMode
-    let isPlanningCarRoute: Bool
-    let isNavigating: Bool
-    let isTransitRoutePreview: Bool
-    let routeStopIDs: Set<String>
-    let userCoordinate: Coordinate?
-    let routeEndpointCoordinates: [Coordinate]
-    let visibleRadius: Double
 }
 #endif

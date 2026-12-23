@@ -198,7 +198,7 @@ struct RoadSafetyAlert: Identifiable, Codable, Equatable, Sendable {
     }
 
     func mapSubtitle(from routeDistance: Double) -> String {
-        let sign = signCode.map { "\($0) · " } ?? ""
+        let sign = signCode.flatMap(PolishRoadSign.displayCodes).map { "\($0) · " } ?? ""
         let attribution = source == .canard ? CANARDRoadDataProvider.attribution : "© OpenStreetMap contributors"
         if type == .heightLimitSign {
             let detail = OSMHeightRestriction(value: signValue,
@@ -266,31 +266,56 @@ nonisolated enum PolishRoadSign {
         }
     }
 
+    private static let names: [String: String] = [
+        "A-1": "Niebezpieczny zakręt w prawo", "A-2": "Niebezpieczny zakręt w lewo",
+        "A-3": "Niebezpieczne zakręty, pierwszy w prawo", "A-4": "Niebezpieczne zakręty, pierwszy w lewo",
+        "A-5": "Skrzyżowanie dróg", "A-6A": "Skrzyżowanie z drogą podporządkowaną",
+        "A-6B": "Skrzyżowanie z drogą podporządkowaną z prawej",
+        "A-6C": "Skrzyżowanie z drogą podporządkowaną z lewej",
+        "A-7": "Ustąp pierwszeństwa", "A-8": "Skrzyżowanie o ruchu okrężnym", "A-9": "Przejazd kolejowy z zaporami",
+        "A-10": "Przejazd kolejowy bez zapór", "A-11": "Nierówna droga",
+        "A-11A": "Próg zwalniający", "A-12A": "Zwężenie jezdni",
+        "A-12B": "Zwężenie jezdni z prawej", "A-12C": "Zwężenie jezdni z lewej", "A-13": "Ruchomy most",
+        "A-14": "Roboty na drodze", "A-15": "Śliska jezdnia", "A-16": "Przejście dla pieszych",
+        "A-17": "Dzieci", "A-18A": "Zwierzęta gospodarskie", "A-18B": "Zwierzęta dzikie",
+        "A-19": "Boczny wiatr", "A-20": "Odcinek jezdni o ruchu dwukierunkowym", "A-21": "Tramwaj",
+        "A-22": "Niebezpieczny zjazd", "A-23": "Stromy podjazd", "A-24": "Rowerzyści",
+        "A-25": "Spadające odłamki skalne", "A-26": "Lotnisko", "A-27": "Nabrzeże lub brzeg rzeki",
+        "A-28": "Sypki żwir", "A-29": "Sygnalizacja świetlna", "A-30": "Inne niebezpieczeństwo",
+        "A-31": "Niebezpieczne pobocze", "A-32": "Oszronienie jezdni", "A-33": "Zator drogowy",
+        "A-34": "Wypadek drogowy",
+        "B-1": "Zakaz ruchu w obu kierunkach", "B-2": "Zakaz wjazdu",
+        "B-3": "Zakaz wjazdu pojazdów silnikowych", "B-5": "Zakaz wjazdu samochodów ciężarowych",
+        "B-16": "Ograniczenie wysokości", "B-18": "Ograniczenie masy",
+        "B-20": "STOP", "B-21": "Zakaz skrętu w lewo", "B-22": "Zakaz skrętu w prawo",
+        "B-23": "Zakaz zawracania", "B-25": "Zakaz wyprzedzania",
+        "B-27": "Koniec zakazu wyprzedzania", "B-33": "Ograniczenie prędkości",
+        "B-34": "Koniec ograniczenia prędkości", "B-35": "Zakaz postoju",
+        "B-36": "Zakaz zatrzymywania się", "B-42": "Koniec zakazów",
+        "B-43": "Strefa ograniczonej prędkości", "B-44": "Koniec strefy ograniczonej prędkości",
+        "C-1": "Nakaz jazdy w prawo", "C-2": "Nakaz jazdy w prawo", "C-3": "Nakaz jazdy w lewo",
+        "C-4": "Nakaz jazdy w lewo", "C-5": "Nakaz jazdy prosto",
+        "C-9": "Nakaz jazdy z prawej strony znaku", "C-10": "Nakaz jazdy z lewej strony znaku",
+        "C-12": "Ruch okrężny", "C-13": "Droga dla rowerów", "C-16": "Droga dla pieszych", "D-1": "Droga z pierwszeństwem",
+        "D-2": "Koniec drogi z pierwszeństwem", "D-3": "Droga jednokierunkowa",
+        "D-4A": "Droga bez przejazdu", "D-15": "Przystanek autobusowy", "D-17": "Przystanek tramwajowy",
+        "D-6": "Przejście dla pieszych", "D-7": "Droga ekspresowa", "D-9": "Autostrada",
+        "D-18": "Parking", "D-40": "Strefa zamieszkania", "D-41": "Koniec strefy zamieszkania",
+        "D-42": "Obszar zabudowany", "D-43": "Koniec obszaru zabudowanego",
+        "D-51": "Kontrola prędkości", "D-51A": "Początek odcinkowego pomiaru prędkości",
+        "D-51B": "Koniec odcinkowego pomiaru prędkości"
+    ]
+
+    /// Kody czytelne dla kierowcy, bez kraju, parametrów i technicznych pól OSM.
+    static func displayCodes(_ raw: String) -> String? {
+        let known = codes(raw).filter { $0.range(of: "^[A-Z]{1,2}-[0-9]+[A-Z]?$", options: .regularExpression) != nil }
+        guard !known.isEmpty else { return nil }
+        return known.map { code in
+            code.last?.isLetter == true ? String(code.dropLast()) + code.suffix(1).lowercased() : code
+        }.joined(separator: ", ")
+    }
+
     static func name(for raw: String) -> String? {
-        let names: [String: String] = [
-            "A-1": "Niebezpieczny zakręt w prawo", "A-2": "Niebezpieczny zakręt w lewo",
-            "A-7": "Ustąp pierwszeństwa", "A-9": "Przejazd kolejowy z zaporami",
-            "A-10": "Przejazd kolejowy bez zapór", "A-11": "Nierówna droga",
-            "A-11A": "Próg zwalniający", "A-12A": "Zwężenie jezdni",
-            "A-14": "Roboty na drodze", "A-16": "Przejście dla pieszych",
-            "A-17": "Dzieci", "A-24": "Rowerzyści", "A-29": "Sygnalizacja świetlna",
-            "B-1": "Zakaz ruchu w obu kierunkach", "B-2": "Zakaz wjazdu",
-            "B-3": "Zakaz wjazdu pojazdów silnikowych", "B-5": "Zakaz wjazdu samochodów ciężarowych",
-            "B-16": "Ograniczenie wysokości", "B-18": "Ograniczenie masy",
-            "B-20": "STOP", "B-21": "Zakaz skrętu w lewo", "B-22": "Zakaz skrętu w prawo",
-            "B-23": "Zakaz zawracania", "B-25": "Zakaz wyprzedzania",
-            "B-27": "Koniec zakazu wyprzedzania", "B-33": "Ograniczenie prędkości",
-            "B-34": "Koniec ograniczenia prędkości", "B-35": "Zakaz postoju",
-            "B-36": "Zakaz zatrzymywania się", "B-42": "Koniec zakazów",
-            "B-43": "Strefa ograniczonej prędkości", "B-44": "Koniec strefy ograniczonej prędkości",
-            "C-12": "Ruch okrężny", "D-1": "Droga z pierwszeństwem",
-            "D-2": "Koniec drogi z pierwszeństwem", "D-3": "Droga jednokierunkowa",
-            "D-6": "Przejście dla pieszych", "D-7": "Droga ekspresowa", "D-9": "Autostrada",
-            "D-18": "Parking", "D-40": "Strefa zamieszkania", "D-41": "Koniec strefy zamieszkania",
-            "D-42": "Obszar zabudowany", "D-43": "Koniec obszaru zabudowanego",
-            "D-51": "Kontrola prędkości", "D-51A": "Początek odcinkowego pomiaru prędkości",
-            "D-51B": "Koniec odcinkowego pomiaru prędkości"
-        ]
         let resolved = codes(raw).compactMap { names[$0] }
         return resolved.isEmpty ? nil : resolved.joined(separator: " · ")
     }

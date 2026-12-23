@@ -21,6 +21,25 @@ Planowanie tras, wyszukiwanie przystanków, tablice odjazdów i przystanki na ma
 
 Renderer MapLibre przekazuje widoczne granice oraz poziom zbliżenia do `TransitStore`. Dane przystanków mapy łączą się z regionalnymi przystankami z feedu pojazdów, a powtórzone identyfikatory są usuwane.
 
+## Wygląd przystanków
+
+Od iOS **1.1.202 (204)** przystanek jest zaokrąglonym kwadratem w kolorze transportu publicznego,
+z obwódką i cieniem wspólnymi z innymi znacznikami (`MapMarkerAppearance.stop`). Kształt odróżnia go
+od okrągłych miejsc, a symbol wskazuje autobus, tramwaj, kolej lub prom; metro ma literę „M”. Węzeł
+kilku środków transportu pokazuje je obok siebie.
+
+| Stan | Wygląd |
+| --- | --- |
+| Zwykły | Kolor transportu publicznego, ten sam co w miejscach |
+| Na trasie i następny | Kolor aktywnej trasy i dodatkowy pierścień; następny łagodnie pulsuje, o ile nie ograniczono ruchu |
+| Wybrany i wysiadanie | Kolor marki i pierścień; przy wysiadaniu także plakietka „WYSIĄDŹ” |
+| Grupa | Koło z liczbą przystanków, tym większe, im większa grupa |
+
+- Poniżej zbliżenia 16,5 większy węzeł zastępuje zachodzące na niego przystanki, a bliżej widać każdy.
+- Wybór przystanków zależy od położenia mapy zaokrąglonego do kroków. Drobne przesunięcie nie
+  przelicza ich ponownie, a niezmieniony wynik nie zapisuje źródła mapy.
+- VoiceOver zawsze czyta nazwę przystanku i do pięciu linii, także gdy podpis jest ukryty.
+
 ## Cache i ograniczenia
 
 - Odpowiedzi wyszukiwania przystanków i obszaru mapy są cache'owane przez 45 sekund; tablice odjazdów przez 12 sekund; wynik planowania przez 25 sekund.
@@ -43,5 +62,6 @@ Publiczny kontakt dla nagłówka `User-Agent` można ustawić w Ustawieniach. Sz
 - `NaviAstra/Transit/Transitous/TransitousClient.swift` — żądania API oraz cache.
 - `NaviAstra/Transit/Transitous/TransitousMapper.swift` — mapowanie itinerariów i kursów.
 - `NaviAstra/Transit/TransitStore.swift` — stan szczegółów oraz opóźnione pobieranie przystanków mapy.
+- `NaviAstra/Maps/iOS/TransitStopLayerRenderer.swift` i `TransitStopAnnotationView.swift` — przystanki na mapie.
 - `NaviAstra/Maps/MapLibreView.swift` — granice widocznego obszaru mapy.
 - `NaviAstra/Transit/TransitRepository+Queries.swift` — lokalne wyszukiwanie, rozkłady i pozycje MPK.

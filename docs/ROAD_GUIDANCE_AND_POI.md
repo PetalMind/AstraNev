@@ -43,6 +43,32 @@ W ustawieniach mapy sekcja „Szczegóły drogowe” udostępnia znaki, sygnaliz
 
 Nie ma danych o aktualnym kolorze świateł. Ograniczenia wysokości i masy są informacją o drodze; nie stanowią gwarancji trasy dopuszczalnej dla kampera lub ciężarówki. Proponowane w opisie przyszłe profile wymiarów pojazdu wymagają obsługi takich ograniczeń w routerze. Obecne zmiany nie deklarują tej nieistniejącej funkcji.
 
+## Wygląd znaków
+
+Od iOS **1.1.202 (204)** każdy znak ma jeden opis w `RoadSignArtwork`. Korzystają z niego
+znaczniki mapy, tarcze 3D i ostrzeżenie podczas jazdy.
+
+![Znaki i przystanki: wcześniej i teraz, w dzień i w nocy](images/signs-and-stops-preview.png)
+
+Podgląd powstał poza aplikacją: znaki „teraz” wprost z kodu Swift, wersję „wcześniej” odtworzono
+z poprzedniego kodu, a w miejscu SF Symbols są symbole Maki (CC0). Nie jest to zrzut z iPhone'a.
+
+| Grupa | Rozpoznawane kody |
+| --- | --- |
+| Ostrzegawcze | A-1, A-2, A-7, A-9, A-10, A-11, A-11a, A-12a, A-14, A-16, A-17, A-24, A-29; pozostałe nazwane znaki A mają żółty trójkąt z wykrzyknikiem |
+| Zakazu | B-1, B-2, B-3, B-5, B-16, B-18, B-20, B-21, B-22, B-23, B-25, B-27, B-33, B-34, B-35, B-36, B-42, B-43, B-44 |
+| Nakazu | C-1 do C-5, C-9, C-10, C-12, C-13, C-16 |
+| Informacyjne | D-1, D-2, D-3, D-4a, D-6, D-7, D-9, D-15, D-17, D-18, D-40 do D-43, D-51, D-51a, D-51b |
+| Przejazdy | G-3, G-4 |
+
+- Kod odczytuje jedno miejsce, `RoadSignSymbol(code:)`, dla trasy i dla przeglądania mapy. Kod
+  innego kraju nie otrzymuje polskiego rysunku, tylko neutralną tablicę.
+- Piktogramy są uproszczone, aby pozostały czytelne przy 24–30 punktach. Nie są wzorem z rozporządzenia.
+- Znaki z jednego miejsca stoją jeden pod drugim: najwyżej dwa, od najważniejszego dla kierowcy.
+  Licznik „+N” oznacza pozostałe punkty grupy, a dymek wymienia nazwy znaków.
+- Obraz znaku powstaje raz i jest współdzielony (`RoadSignImages`).
+- Sygnalizator oznacza położenie świateł, a nie ich aktualny kolor.
+
 ## Weryfikacja krytyczna
 
 `RoutingCriticalTests` obejmuje pomiary i znaki na równoległych drogach, przeciwny kierunek, brak danych kierunku, rozpoczęcie podróży w odcinku pomiarowym, niepewny i nieaktualny GPS oraz zmianę limitu dopiero po minięciu znaku. Nie dodano testów pojedynczych zmian układu ani przełączników.

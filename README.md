@@ -2,6 +2,8 @@
 
 Natywna aplikacja nawigacyjna dla iOS w SwiftUI. Mapa używa MapLibre Native i kafli OpenFreeMap.
 
+W iOS 1.1.202 (204) znaki drogowe wyglądają jak na polskich drogach i aplikacja rozpoznaje ich więcej, a przystanki mają czytelne tarcze z osobnym symbolem każdego środka transportu. [Znaki](docs/ROAD_GUIDANCE_AND_POI.md#wygląd-znaków), [przystanki](docs/TRANSIT_ROUTING.md#wygląd-przystanków).
+
 W iOS 1.1.201 (203) ikony miejsc, wyników wyszukiwania, początku i celu trasy mają jeden wygląd. Ważniejsze miejsca są większe, a nazwy obiektów sportowych czytelne w dzień i w nocy. [Wygląd znaczników](docs/OTOCZENIE_MAPY.md#wygląd-znaczników).
 
 W iOS 1.1.200 (202) jezdnie, chodniki, ścieżki rowerowe, parkingi i tory mają wspólne barwy i wymiary, a szczegóły mapy przeliczają się krótkimi etapami, bez pracy na nieruchomej mapie. [Drogi i chodniki](docs/OTOCZENIE_MAPY.md#drogi-chodniki-parkingi-i-tory), [płynność](docs/OTOCZENIE_MAPY.md#sterowanie-gotowością-i-szczegółowością).

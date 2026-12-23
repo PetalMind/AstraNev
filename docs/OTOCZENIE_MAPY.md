@@ -164,7 +164,8 @@ to zrzut z iPhone'a.
 
 Sam kolor i symbol kategorii definiuje `PlacePOIMapMarkerKind`. Z tych samych symboli
 korzysta nagłówek panelu miejsca. Zabytek zachowuje symbol swojej kategorii i wyróżnia
-go rozmiar, a nie gwiazdka. Znaki drogowe, przystanki i zdarzenia mają osobne kształty,
+go rozmiar, a nie gwiazdka. [Znaki drogowe](ROAD_GUIDANCE_AND_POI.md#wygląd-znaków),
+[przystanki](TRANSIT_ROUTING.md#wygląd-przystanków) i zdarzenia mają osobne kształty,
 wspólne są tylko obwódka i cień. Motyw znaczników wynika z ustawienia mapy, a nie telefonu.
 
 ### Przygotowanie danych

@@ -398,13 +398,17 @@ struct TransitStopMapPresentation: Equatable, Sendable {
     let showsAlightingBadge: Bool
 
     var isMultimodal: Bool { modes.count > 1 }
-    var accessibilityLabel: String {
+    var isHighlighted: Bool { isSelected || isActive || isAlighting || isOnRoute }
+    var accessibilityLabel: String { accessibilityLabel(stopName: name ?? "przystanek") }
+
+    /// Podpis na mapie bywa ukryty, ale VoiceOver zawsze potrzebuje nazwy przystanku.
+    func accessibilityLabel(stopName: String) -> String {
         let modeNames = modes.map(\.title).joined(separator: ", ")
         let status = isAlighting ? ", przystanek wysiadania"
             : isActive ? ", następny przystanek"
             : isSelected ? ", wybrany przystanek"
             : isOnRoute ? ", na bieżącej trasie" : ""
-        return "\(modeNames), \(name ?? "przystanek")\(status)"
+        return "\(modeNames), \(stopName)\(status)"
     }
 }
 

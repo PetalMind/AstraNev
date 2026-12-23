@@ -37,115 +37,6 @@ private final class PuckDisplayLinkTarget: NSObject {
     }
 }
 
-@MainActor
-private final class RoadSignMapLibreAnnotationView: MLNAnnotationView {
-    private var host: UIHostingController<RoadSignView>?
-    private var badge: UILabel?
-    private var symbol: RoadSignSymbol?
-    private var signSize: CGFloat = 24
-    private var isRoadSignSelected = false
-
-    func render(
-        symbol: RoadSignSymbol,
-        size: CGFloat,
-        clusterCount: Int? = nil,
-        directionUncertain: Bool = false
-    ) {
-        self.symbol = symbol
-        signSize = size
-
-        let frameSize = max(
-            size + 8,
-            clusterCount == nil ? 0 : 38
-        )
-
-        frame = CGRect(
-            x: 0,
-            y: 0,
-            width: frameSize,
-            height: frameSize
-        )
-
-        backgroundColor = .clear
-        layer.borderWidth = 0
-        layer.shadowOpacity = 0
-
-        if let host {
-            host.rootView = RoadSignView(
-                symbol: symbol,
-                size: size,
-                isSelected: isRoadSignSelected
-            )
-        } else {
-            let controller = UIHostingController(
-                rootView: RoadSignView(
-                    symbol: symbol,
-                    size: size,
-                    isSelected: isRoadSignSelected
-                )
-            )
-
-            controller.view.backgroundColor = .clear
-            controller.view.isUserInteractionEnabled = false
-            controller.view.frame = bounds
-            controller.view.autoresizingMask = [
-                .flexibleWidth,
-                .flexibleHeight
-            ]
-
-            addSubview(controller.view)
-            host = controller
-        }
-
-        host?.view.frame = bounds
-        host?.view.alpha = directionUncertain ? 0.66 : 1
-
-        badge?.removeFromSuperview()
-        badge = nil
-
-        if let clusterCount, clusterCount > 1 {
-            let label = UILabel(
-                frame: CGRect(
-                    x: frameSize - 19,
-                    y: 0,
-                    width: 19,
-                    height: 13
-                )
-            )
-
-            label.text = "+\(clusterCount - 1)"
-            label.textAlignment = .center
-            label.textColor = .white
-            label.font = .systemFont(ofSize: 8, weight: .bold)
-            label.backgroundColor = UIColor(
-                white: 0.12,
-                alpha: 0.92
-            )
-            label.layer.cornerRadius = 6.5
-            label.clipsToBounds = true
-
-            addSubview(label)
-            badge = label
-        }
-    }
-
-    func setRoadSignSelected(_ selected: Bool) {
-        guard isRoadSignSelected != selected,
-              let symbol
-        else {
-            return
-        }
-
-        isRoadSignSelected = selected
-
-        host?.rootView = RoadSignView(
-            symbol: symbol,
-            size: signSize,
-            isSelected: selected
-        )
-    }
-}
-
 private struct TrafficMapEvent {
     let id: String
     let coordinate: Coordinate
@@ -1135,10 +1026,6 @@ struct MapLibreView: UIViewRepresentable {
                 selectedStopID: parent.selectedTransitStopID,
                 activeStopID: parent.activeTransitStopID,
                 alightingStopID: parent.alightingTransitStopID,
-                selectedRouteID: parent.selectedTransitRouteID,
-                selectedTripStopIDs: parent.selectedTransitTripStopIDs,
-                showsOnlyRouteEndpoints: showsOnlyRouteEndpoints,
-                displayContext: parent.settings.context,
                 transportMode: parent.state.transportMode,
                 isPlanningCarRoute: isPlanningCarRoute,
                 isNavigating: isNavigating,
@@ -1637,17 +1524,26 @@ struct MapLibreView: UIViewRepresentable {
             }
             if let index = trafficEventPins.firstIndex(where: { $0 === annotation }),
                shownTrafficEventGroups.indices.contains(index),
-               let event = (shownTrafficEventGroups[index].filter { $0.presentation.roadSign != nil }
-                    .max(by: { $0.presentation.clusterPriority < $1.presentation.clusterPriority })
-                    ?? shownTrafficEventGroups[index].max(by: {
+               let event = shownTrafficEventGroups[index].max(by: {
                    $0.presentation.clusterPriority < $1.presentation.clusterPriority
-               })) {
+               }) {
+                let group = shownTrafficEventGroups[index]
+                let signs = group.compactMap(\.presentation.roadSign)
+                if !signs.isEmpty {
+                    let marker = mapView.dequeueReusableAnnotationView(withIdentifier: RoadSignAnnotationView.reuseID)
+                        as? RoadSignAnnotationView ?? RoadSignAnnotationView(reuseIdentifier: RoadSignAnnotationView.reuseID)
+                    marker.show(signs, groupCount: group.count,
+                                navigating: parent.state.status == .navigating || parent.state.status == .rerouting,
+                                directionUncertain: group.count == 1 && event.presentation.isDirectionUncertain)
+                    marker.accessibilityLabel = annotation.title ?? "Znak drogowy"
+                    marker.accessibilityHint = annotation.subtitle.flatMap { $0 }
+                    return marker
+                }
                 return trafficMarkerView(for: annotation,
                                          reuseIdentifier: "traffic-event-\(event.id)",
                                          presentation: event.presentation,
                                          compactIncident: event.compactIncident,
-                                         clusterCount: shownTrafficEventGroups[index].count > 1
-                                            ? shownTrafficEventGroups[index].count : nil)
+                                         clusterCount: group.count > 1 ? group.count : nil)
             }
 
             if let closurePin, annotation === closurePin {
@@ -1774,18 +1670,6 @@ struct MapLibreView: UIViewRepresentable {
                                        presentation: TrafficMapPresentation,
                                        compactIncident: Bool,
                                        clusterCount: Int? = nil) -> MLNAnnotationView {
-            if let roadSign = presentation.roadSign {
-                let marker = RoadSignMapLibreAnnotationView(reuseIdentifier: reuseIdentifier)
-                let isNavigating = parent.state.status == .navigating || parent.state.status == .rerouting
-                marker.render(symbol: roadSign,
-                              size: roadSign.displaySize(isNavigating: isNavigating),
-                              clusterCount: clusterCount,
-                              directionUncertain: presentation.isDirectionUncertain)
-                marker.isAccessibilityElement = true
-                marker.accessibilityLabel = annotation.title ?? "Znak drogowy"
-                marker.accessibilityHint = annotation.subtitle.flatMap { $0 }
-                return marker
-            }
             let marker = MLNAnnotationView(reuseIdentifier: reuseIdentifier)
             let size = CGFloat(compactIncident ? 28 : (clusterCount == nil ? presentation.markerSize : 38))
             let hitSize = compactIncident ? 44 : size
@@ -1820,14 +1704,6 @@ struct MapLibreView: UIViewRepresentable {
                 label.textColor = content
                 label.font = .boldSystemFont(ofSize: 15)
                 face.addSubview(label)
-            } else if let text = presentation.markerText {
-                let label = UILabel(frame: face.bounds)
-                label.text = text
-                label.textAlignment = .center
-                label.textColor = content
-                label.font = .systemFont(ofSize: text.count > 2 ? 10 : 13, weight: .bold)
-                label.adjustsFontSizeToFitWidth = true
-                face.addSubview(label)
             } else {
                 let glyphSize = size * 0.54
                 let image = UIImageView(image: UIImage(systemName: presentation.symbolName))
@@ -1843,8 +1719,8 @@ struct MapLibreView: UIViewRepresentable {
         func mapView(_ mapView: MLNMapView, didSelect view: MLNAnnotationView) {
             guard let annotation = view.annotation,
                   trafficEventPins.contains(where: { $0 === annotation }) else { return }
-            if let signMarker = view as? RoadSignMapLibreAnnotationView {
-                signMarker.setRoadSignSelected(true)
+            if let signMarker = view as? RoadSignAnnotationView {
+                signMarker.setEmphasized(true)
                 return
             }
             let scale = 42 / max(1, view.bounds.width)
@@ -1852,8 +1728,8 @@ struct MapLibreView: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MLNMapView, didDeselect view: MLNAnnotationView) {
-            if let signMarker = view as? RoadSignMapLibreAnnotationView {
-                signMarker.setRoadSignSelected(false)
+            if let signMarker = view as? RoadSignAnnotationView {
+                signMarker.setEmphasized(false)
                 return
             }
             UIView.animate(withDuration: 0.14) { view.transform = .identity }
@@ -1993,7 +1869,7 @@ struct MapLibreView: UIViewRepresentable {
             }
             let groups = clusteredTrafficEvents(events, on: map, isNavigating: isNavigating)
             let groupIDs = groups.map {
-                $0.map { "\($0.id):\($0.presentation.colorHex):\($0.presentation.priority):\($0.compactIncident)" }
+                $0.map { "\($0.id):\($0.presentation.colorHex):\($0.presentation.priority):\($0.compactIncident):\($0.presentation.roadSign?.hashValue ?? 0)" }
                     .sorted().joined(separator: ",")
             }
             var retainedPins = Dictionary(uniqueKeysWithValues: zip(shownTrafficEventGroupIDs, trafficEventPins))
@@ -2020,9 +1896,11 @@ struct MapLibreView: UIViewRepresentable {
                     title = event.title
                     subtitle = event.subtitle
                 } else {
-                    title = group.allSatisfy(\.isMapPOI)
-                        ? "Punkty drogowe (\(group.count))"
-                        : "\(group.count) zdarzenia drogowe"
+                    title = group.allSatisfy { $0.presentation.roadSign?.isRealSign == true }
+                        ? "Znaki drogowe (\(group.count))"
+                        : group.allSatisfy(\.isMapPOI) ? "Punkty drogowe (\(group.count))"
+                        : "\(group.count) " + VoiceGuidancePhrases.plural(group.count, one: "zdarzenie drogowe",
+                            few: "zdarzenia drogowe", many: "zdarzeń drogowych")
                     subtitle = trafficEventClusterSubtitle(group)
                 }
                 if pin.title != title { pin.title = title }
@@ -2130,7 +2008,12 @@ struct MapLibreView: UIViewRepresentable {
         }
 
         private func trafficEventClusterSubtitle(_ group: [TrafficMapEvent]) -> String {
-            Array(Set(group.map(\.categoryLabel))).sorted().prefix(3).joined(separator: " · ")
+            // Grupa samych znaków wymienia ich nazwy, bo „Znaki drogowe” jest już w tytule.
+            let signsOnly = group.allSatisfy { $0.presentation.roadSign?.isRealSign == true }
+            var seen: Set<String> = []
+            let labels = group.sorted { ($0.presentation.roadSign?.prominence ?? 0) > ($1.presentation.roadSign?.prominence ?? 0) }
+                .map { signsOnly ? $0.title : $0.categoryLabel }.filter { seen.insert($0).inserted }
+            return labels.prefix(3).joined(separator: " · ")
         }
         private func routeLinePresentation(for polyline: MLNPolyline,
                                            context: RouteLayerRenderContext) -> LineStyle? {

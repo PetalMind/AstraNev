@@ -1,7 +1,7 @@
 #if os(iOS)
 import MapLibre
 import MetalKit
-import SwiftUI
+import UIKit
 import simd
 import OSLog
 
@@ -33,8 +33,7 @@ final class MapSignFaceLayer: MLNCustomStyleLayer {
     private var revision = 0
     private var uploaded = -1
     private var key = ""
-    private var imagesBySymbol: [String: UIImage] = [:]
-    private var atlasKey = ""
+    private var atlasSymbols: [RoadSignSymbol] = []
     private var atlasRevision = 0
     private var uploadedAtlas = -1
     private var buffer: MTLBuffer?
@@ -45,38 +44,29 @@ final class MapSignFaceLayer: MLNCustomStyleLayer {
 
     @MainActor func update(on map: MLNMapView, faces: [MapSignFace]) {
         let faces = Array(faces.prefix(MapDetailPolicy.constrained ? 16 : 48))
-        let next = faces.map { $0.key + $0.pose.key + String(describing: $0.symbol) + String($0.verticalOffset) }.joined(separator: "|")
+        let next = faces.map { "\($0.key)\($0.pose.key)\($0.symbol.hashValue)\($0.verticalOffset)" }.joined(separator: "|")
         guard key != next else { return }
         key = next
         var geometry = BuildingMeshGenerator.make(features: [], map: map)
         geometry.walls = []; geometry.roofs = []
         let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = false
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1024, height: 1024), format: format)
-        var cells: [String: Int] = [:], images: [UIImage] = []
-        for face in faces {
-            let id = String(describing: face.symbol)
-            guard cells[id] == nil else { continue }
-            if let cached = imagesBySymbol[id] {
-                cells[id] = images.count; images.append(cached); continue
-            }
-            let view = RoadSignView(symbol: face.symbol, size: 112).environment(\.locale, Locale(identifier: "pl_PL"))
-            let image = ImageRenderer(content: view); image.scale = 1
-            guard let rendered = image.uiImage else { continue }
-            imagesBySymbol[id] = rendered
-            cells[id] = images.count; images.append(rendered)
+        var cells: [RoadSignSymbol: Int] = [:], symbols: [RoadSignSymbol] = [], images: [UIImage] = []
+        for face in faces where cells[face.symbol] == nil {
+            guard let image = RoadSignImages.image(face.symbol, size: 112, scale: 1) else { continue }
+            cells[face.symbol] = images.count
+            symbols.append(face.symbol); images.append(image)
         }
-        let nextAtlasKey = cells.sorted { $0.value < $1.value }.map(\.key).joined(separator: "|")
-        let changedAtlas = nextAtlasKey != atlasKey
+        let changedAtlas = symbols != atlasSymbols
         let atlas = changedAtlas ? renderer.image { _ in
             for (i, image) in images.enumerated() {
                 image.draw(in: CGRect(x: (i % 8) * 128 + 4, y: (i / 8) * 128 + 4, width: 120, height: 120))
             }
         }.cgImage : self.atlas
-        atlasKey = nextAtlasKey
-        if imagesBySymbol.count > 96 { imagesBySymbol = imagesBySymbol.filter { cells[$0.key] != nil } }
+        atlasSymbols = symbols
         var output: [Vertex] = []
         for face in faces {
-            guard let cell = cells[String(describing: face.symbol)] else { continue }
+            guard let cell = cells[face.symbol] else { continue }
             let origin = (BuildingMeshGenerator.mercator(face.pose.coordinate) - geometry.origin) * geometry.metersPerWorld
             let uvOrigin = SIMD2<Float>(Float(cell % 8) / 8, Float(cell / 8) / 8)
             // Artwork is placed just in front of the neutral backing, in meters.

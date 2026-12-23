@@ -25,6 +25,7 @@ Główne tokeny znajdują się w `NaviAstra/App/ColorPalette.swift`, a systemowy
 | Trasa piesza | `#3F4E5C` | `#B5C2CD` | Linia kropkowana/przerywana; odróżnia się też kształtem kreski. |
 | Trasa rowerowa | `#00A37A` | `#2BD9A8` | Zielona linia z jasnym obrysem i subtelnym wzorem. |
 | Fallback koloru transportu | `#8592A0` | — | Neutralna wartość tylko wtedy, gdy GTFS/Transitous nie podaje koloru. |
+| Przystanek i grupa przystanków | `#286DB5` | `#82B4EC` | Kolor transportu publicznego wspólny z miejscami; przystanki trasy przejmują kolor aktywnej trasy. |
 
 Początek i cel odróżnia przede wszystkim kształt: `A`/okrąg dla początku, pin lub flaga dla celu. Początek nie ma własnego fioletu ani czerwieni. Jeśli początek trasy jest bieżącą pozycją, pozostaje cyanowym znacznikiem „ja”.
 
@@ -42,6 +43,7 @@ Początek i cel odróżnia przede wszystkim kształt: `A`/okrąg dla początku, 
 | Zagrożenie | `#E5383B` | Wypadek i poważne zagrożenie. |
 | Informacja | `#3B82F6` | Informacyjny stan bez alarmu ani opóźnienia. |
 | Czerwień znaku drogowego | `#D10A14` | Wyjątek dla realistycznego rysunku znaku; nie jest ogólnym tokenem Danger. |
+| Żółty i niebieski znaku drogowego | `#FDBE0B`, `#0B3F9E` | Wyłącznie tarcze znaków, takie same w dzień i w nocy. |
 
 Incydenty używają wspólnych tokenów `Warning` i `Danger`; nie utrzymujemy osobnego odcienia czerwieni dla każdego źródła. Zamknięcie ma własny ciemny burgund wyłącznie dlatego, że dodatkowo otrzymuje ikonę zakazu i wzór kreskowany. Stan przewoźnika lub opóźnienie transportu publicznego pokazujemy osobnym badge'em, więc czerwona linia GTFS nadal oznacza wyłącznie linię przewoźnika.
 
@@ -105,5 +107,5 @@ Jedna tekstura krótkich, jasnych refleksów pojawia się płynnie między zoome
 - `NaviAstra/Maps/iOS/RouteLayerRenderer.swift`, `NaviAstra/Maps/MapLibreView.swift` — kolor, grubość, obrysy i wzory tras.
 - `NaviAstra/Traffic/TrafficProvider.swift` i `NaviAstra/Traffic/RouteTrafficMonitor.swift` — kolory ruchu, alerty i zamknięcia.
 - `NaviAstra/Maps/PlacePOIMapMarker.swift` — kolory i symbole kategorii miejsc; `NaviAstra/Maps/iOS/MapMarkerAppearance.swift` — tarcza, obwódka, cień i kontrast symbolu.
-- `NaviAstra/Maps/RoadSignView.swift` — realistyczne znaki.
+- `NaviAstra/Maps/RoadSignArtwork.swift` — barwy i rysunki znaków drogowych; `NaviAstra/Maps/RoadSignView.swift` — rozpoznawanie kodów i rysowanie.
 - `NaviAstra/Transit/GTFS/GTFSDatabase.swift`, `NaviAstra/Transit/Transitous/TransitousMapper.swift` — kolory przewoźników i dane transportu.

@@ -318,23 +318,10 @@ extension ContentView {
     @ViewBuilder
     private func roadAlertSymbol(_ alert: RoadSafetyAlert) -> some View {
         // Znaki zachowują wygląd z drogi; pozostałe ostrzeżenia korzystają z soczewek interfejsu.
-        switch alert.type {
-        case .stopSign:
-            Text("STOP")
-                .font(.system(size: 10, weight: .black))
-                .foregroundStyle(.white)
-                .frame(width: 42, height: 42)
-                .background(Color(naviHex: NaviAstraColorPalette.roadSignRed), in: RoadStopSignShape())
-                .overlay(RoadStopSignShape().stroke(.white, lineWidth: 1.5).padding(3))
-        case .speedLimitSign:
-            Text(alert.signCode?.hasSuffix("B-34") == true
-                 ? "KONIEC" : (alert.speedLimitKph.map(String.init) ?? "?"))
-                .font(.system(size: alert.speedLimitKph == nil ? 9 : 15, weight: .bold))
-                .foregroundStyle(.black)
-                .frame(width: 42, height: 42)
-                .background(.white, in: Circle())
-                .overlay(Circle().strokeBorder(Color(naviHex: NaviAstraColorPalette.roadSignRed), lineWidth: 4))
-        default:
+        let sign = alert.type.isTrafficSign || alert.type == .railwayCrossing ? RoadSignSymbol(alert) : nil
+        if let sign, !sign.isUnknown {
+            RoadSignView(symbol: sign, size: 44).frame(width: 46, height: 46)
+        } else {
             AstraIconTile(symbol: alert.type.symbolName, tint: .astraWarning, size: 42, filled: true)
         }
     }
@@ -650,25 +637,5 @@ extension ContentView {
         guard abs(seconds) >= 60 else { return "Na czas" }
         let sign = seconds > 0 ? "+" : "−"
         return sign + time(abs(seconds))
-    }
-}
-
-private struct RoadStopSignShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let cut = min(rect.width, rect.height) * 0.29
-        let points = [
-            CGPoint(x: rect.minX + cut, y: rect.minY),
-            CGPoint(x: rect.maxX - cut, y: rect.minY),
-            CGPoint(x: rect.maxX, y: rect.minY + cut),
-            CGPoint(x: rect.maxX, y: rect.maxY - cut),
-            CGPoint(x: rect.maxX - cut, y: rect.maxY),
-            CGPoint(x: rect.minX + cut, y: rect.maxY),
-            CGPoint(x: rect.minX, y: rect.maxY - cut),
-            CGPoint(x: rect.minX, y: rect.minY + cut)
-        ]
-        return Path { path in
-            path.addLines(points)
-            path.closeSubpath()
-        }
     }
 }
