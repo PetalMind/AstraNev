@@ -91,6 +91,27 @@ enum MapSportKind: String, CaseIterable {
         }
     }
 
+    /// Nawierzchnia pod liniami; ikona punktu zachowuje `colorHex`.
+    func surfaceHex(_ tone: MapSportCourt.Tone, dark: Bool) -> UInt32 {
+        // Fiolet znacznika piłki ręcznej jest zbyt mocny dla dużej powierzchni.
+        let field = self == .handball ? (dark ? 0x586985 : 0x9DAFCB) : colorHex(dark: dark)
+        switch tone {
+        case .field: return field
+        case .stripe: return Self.blend(field, 0xFFFFFF, dark ? 0.05 : 0.12)
+        case .key: return Self.blend(field, 0x1A2530, dark ? 0.18 : 0.14)
+        case .apron:
+            // Trawa przechodzi w pobocze, a twarde korty otacza stonowana zieleń.
+            return self == .soccer ? Self.blend(field, 0x4A6B45, dark ? 0.20 : 0.14) : (dark ? 0x3F5848 : 0xA9C3A3)
+        }
+    }
+
+    private static func blend(_ from: UInt32, _ to: UInt32, _ amount: Double) -> UInt32 {
+        [16, 8, 0].reduce(UInt32(0)) { result, shift in
+            let a = Double((from >> UInt32(shift)) & 255), b = Double((to >> UInt32(shift)) & 255)
+            return result | UInt32((a + (b - a) * amount).rounded()) << UInt32(shift)
+        }
+    }
+
     func imageName(dark: Bool) -> String { "naviastra-sport-\(rawValue)-\(dark)" }
 
     @MainActor func image(dark: Bool) -> UIImage {
@@ -102,43 +123,6 @@ enum MapSportKind: String, CaseIterable {
                 ?? UIImage(systemName: "sportscourt.fill")
             glyph?.withTintColor(.white, renderingMode: .alwaysOriginal)
                 .draw(in: CGRect(x: 9, y: 9, width: 18, height: 18))
-        }
-    }
-
-    /// Schematic markings in normalized pitch coordinates, not a survey of real lines.
-    var markings: [[CGPoint]] {
-        func line(_ x: Double, _ y: Double, _ u: Double, _ v: Double) -> [CGPoint] {
-            [CGPoint(x: x, y: y), CGPoint(x: u, y: v)]
-        }
-        func box(_ x: Double, _ y: Double, _ u: Double, _ v: Double) -> [CGPoint] {
-            [CGPoint(x: x, y: y), CGPoint(x: u, y: y), CGPoint(x: u, y: v), CGPoint(x: x, y: v), CGPoint(x: x, y: y)]
-        }
-        func ellipse(_ x: Double, _ y: Double, _ rx: Double, _ ry: Double) -> [CGPoint] {
-            (0...40).map { index in
-                let angle = Double(index) * .pi / 20
-                return CGPoint(x: x + cos(angle) * rx, y: y + sin(angle) * ry)
-            }
-        }
-        let boundary = box(0.06, 0.06, 0.94, 0.94)
-        switch self {
-        case .soccer:
-            return [boundary, line(0.5, 0.06, 0.5, 0.94), ellipse(0.5, 0.5, 0.085, 0.14),
-                    box(0.06, 0.22, 0.22, 0.78), box(0.78, 0.22, 0.94, 0.78),
-                    box(0.06, 0.37, 0.12, 0.63), box(0.88, 0.37, 0.94, 0.63)]
-        case .basketball:
-            return [boundary, line(0.5, 0.06, 0.5, 0.94), ellipse(0.5, 0.5, 0.06, 0.11),
-                    box(0.06, 0.34, 0.25, 0.66), box(0.75, 0.34, 0.94, 0.66),
-                    ellipse(0.25, 0.5, 0.06, 0.11), ellipse(0.75, 0.5, 0.06, 0.11),
-                    line(0.11, 0.44, 0.11, 0.56), line(0.89, 0.44, 0.89, 0.56)]
-        case .tennis:
-            return [boundary, line(0.5, 0.06, 0.5, 0.94), line(0.06, 0.17, 0.94, 0.17),
-                    line(0.06, 0.83, 0.94, 0.83), line(0.27, 0.17, 0.27, 0.83),
-                    line(0.73, 0.17, 0.73, 0.83), line(0.27, 0.5, 0.73, 0.5)]
-        case .volleyball:
-            return [boundary, line(0.5, 0.06, 0.5, 0.94), line(0.35, 0.06, 0.35, 0.94), line(0.65, 0.06, 0.65, 0.94)]
-        case .handball:
-            return [boundary, line(0.5, 0.06, 0.5, 0.94), box(0.06, 0.2, 0.23, 0.8), box(0.77, 0.2, 0.94, 0.8)]
-        default: return []
         }
     }
 }

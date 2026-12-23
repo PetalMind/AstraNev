@@ -2,6 +2,8 @@
 
 Natywna aplikacja nawigacyjna dla iOS w SwiftUI. Mapa używa MapLibre Native i kafli OpenFreeMap.
 
+W iOS 1.1.199 (201) boiska mają linie o właściwych proporcjach, pobocza i dokładniejsze bramki, kosze oraz siatki, a płoty słupki w narożnikach, podmurówkę i sztachety. [Boiska](docs/OTOCZENIE_MAPY.md#dyscypliny-sportowe-i-modele-boisk), [ogrodzenia](docs/OBIEKTY_MAPY_3D.md).
+
 W iOS 1.1.198 (200) wszystkie budynki mają wspólną paletę i światło, a z bliska nowe elewacje i dachy. Modele budynków Kenney usunięto. [Wygląd budynków](docs/OTOCZENIE_MAPY.md#wygląd-budynków).
 
 W iOS 1.1.197 (199) przyciski mapy podczas jazdy stoją pionowo przy prawej krawędzi i są większe. Zgłoszenie zdarzenia i podgląd całej trasy są dostępne jednym stuknięciem. [Przyciski podczas jazdy](docs/ASTRA_GLASS.md#przyciski-podczas-jazdy).

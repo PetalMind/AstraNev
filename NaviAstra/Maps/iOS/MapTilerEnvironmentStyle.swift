@@ -135,7 +135,6 @@ enum MapTilerEnvironmentStyle {
             line.predicate = subclasses.isEmpty ? NSPredicate(format: "class == %@", category)
                 : NSPredicate(format: "class == %@ AND subclass IN %@", category, subclasses)
             line.lineJoin = NSExpression(forConstantValue: "round")
-            if id == "fence" { line.lineDashPattern = NSExpression(forConstantValue: [1, 1.5]) }
             insert(line, into: style, below: bridge ?? building)
         }
         let trees = MLNCircleStyleLayer(identifier: prefix + "trees", source: source)
@@ -355,7 +354,7 @@ enum MapTilerEnvironmentStyle {
                         line.lineColor = NSExpression(mglJSONObject: ["case", ["==", ["get", "lowered"], true],
                             rgb(dark ? 0x525459 : 0xDEDAD2), rgb(dark ? 0x77787B : 0xC5C2BB)])
                     } else if line.sourceLayerIdentifier == "traffic_control" {
-                        line.lineColor = color(dark ? 0x727579 : 0xA7A9A5)
+                        line.lineColor = id.hasSuffix("fence") ? color(dark ? 0x56635F : 0x8E9A93) : color(dark ? 0x727579 : 0xA7A9A5)
                         let wall = id.hasSuffix("wall")
                         line.lineWidth = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"],
                             18, wall ? 1.4 : 0.8, 20, wall ? 2.5 : 1.5])

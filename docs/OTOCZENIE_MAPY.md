@@ -130,9 +130,34 @@ Planet v4 rozróżnia dyscypliny w polu `class` warstwy punktowej `poi_sport` (m
 
 `MapSportKind` definiuje odrębne symbole, polskie podpisy i kolory dla piłki nożnej, koszykówki, tenisa, siatkówki, piłki ręcznej oraz pozostałych rozpoznawanych dyscyplin. Sportowe punkty pojawiają się od z17 lub wcześniej, jeżeli obiekt ma wyższą ważność. Obiekty bez nazwy otrzymują podpis dyscypliny. Sporty nieobsługiwane i brak informacji zachowują ogólne oznaczenie; `multi` i kilka sportów rozdzielonych średnikami oznaczają obiekt wielofunkcyjny. Istniejące przełączniki POI, filtr atrakcji, kolizje i kliknięcia pozostają wspólne z pozostałymi miejscami.
 
-`MapSportSurfaceRenderer` od z17,5 dodaje stonowane powierzchnie, a od z18 stopniowo ujawnia schematyczne linie piłki nożnej, koszykówki, tenisa, siatkówki i piłki ręcznej. Wymaga pojedynczego punktu sportowego wewnątrz pojedynczego, niemal prostokątnego obrysu boiska. Pomija obrysy z otworami, fragmenty przy granicy kafla, niejednoznaczne przypisania i geometrię, w której linie wychodziłyby poza boisko. Orientacja i rozmiar wynikają z obrysu dostawcy. Linie są symbolem kartograficznym dyscypliny, a nie inwentaryzacją rzeczywistych oznaczeń, bramek ani koszy. Dla pozostałych sportów dostępne są symbole punktowe bez zgadywanej geometrii.
+Od iOS **1.1.199 (201)** `MapSportCourt` rysuje boiska w metrach, a nie w proporcjach
+obrysu. Koła pozostają kołami, a pola karne i linie mają przepisowe wymiary;
+mniejszy obrys zmniejsza je proporcjonalnie.
 
-Bez jednoznacznego dopasowania pozostaje pierwotna powierzchnia `leisure` i dostępny symbol sportu. Mapa satelitarna i zatrzymanie renderowania wyłączają modele powierzchniowe. Tryb nocny ma własną paletę, a nawigacja osłabia detal. Dane pochodzą z już ładowanych kafli; odświeżanie jest ograniczone do raz na sekundę i 250 obrysów w otoczeniu widoku. Bez skonfigurowanego Planet pozostają rozpoznawalne sportowe POI mapy bazowej. Nie dodajemy zapytań Overpass ani nowych płatnych usług.
+![Podgląd boisk i ogrodzeń w dzień i w nocy](images/sport-and-fences-preview.png)
+
+Podgląd powstał poza aplikacją: produkcyjna geometria na przykładowych danych.
+Nie jest zrzutem z iPhone'a.
+
+| Obiekt | Prezentacja |
+| --- | --- |
+| Piłka nożna | Pasy koszenia, pola karne, łuki, bramki z siatką; na dużym boisku chorągiewki |
+| Koszykówka | Pole trzech sekund, linia za trzy punkty i kosze; niemal kwadratowe boisko ma jeden kosz |
+| Tenis, siatkówka, badminton | Kort z poboczem, linie i siatka |
+| Piłka ręczna | Pola bramkowe, przerywana linia rzutów wolnych i bramki |
+| Padel | Kort z siatką i ażurową klatką |
+| Inna, nieznana lub niejednoznaczna dyscyplina | Nawierzchnia i linia obwodowa, bez sprzętu |
+| Kilka kortów w jednym obrysie | Nawierzchnia dyscypliny i linia obwodowa |
+
+Powierzchnie pojawiają się od z17,5, linie płynnie do z18, a sprzęt od z18 w trybie 3D.
+Dyscyplina wymaga pojedynczego punktu sportowego wewnątrz pojedynczego, niemal
+prostokątnego obrysu. Obrysy z otworami, przecięte krawędzią kafla i nieregularne
+zachowują pierwotną powierzchnię `leisure`. **Linie i sprzęt są symbolem dyscypliny,
+a nie inwentaryzacją.**
+
+Mapa satelitarna i zatrzymanie renderowania wyłączają boiska. Noc ma własną paletę,
+a nawigacja osłabia detal. Dane pochodzą z już ładowanych kafli, z limitem
+250 obrysów w otoczeniu widoku. Bez Planet pozostają sportowe POI mapy bazowej.
 
 ## MapTiler Planet v4: rzeczywiste warstwy
 

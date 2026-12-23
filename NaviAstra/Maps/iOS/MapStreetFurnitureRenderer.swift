@@ -260,6 +260,7 @@ final class MapStreetFurnitureRenderer {
             "locker", dark ? "#68737A" : "#87969F",
             "lockerDoor", dark ? "#859097" : "#B7C1C6",
             "wood", dark ? "#88715B" : "#A97D50",
+            "fence", dark ? "#56635F" : "#5F6E67",
             "bark", dark ? "#655444" : "#79604A",
             "foliage", dark ? "#456B51" : "#73985C",
             "foliageLight", dark ? "#4A7056" : "#799F62",
@@ -650,7 +651,9 @@ final class MapStreetFurnitureRenderer {
         let buildingLayers = MapTilerEnvironmentStyle.visibleBuildingBodies(in: style)
         let buildings = buildingLayers.isEmpty ? [] : map.visibleFeatures(in: map.bounds, styleLayerIdentifiers: buildingLayers)
         let occluders = buildings + shapes.compactMap { shape -> MLNFeature? in
-            guard let feature = shape as? MLNFeature, feature.attributes["_external"] as? Bool != true else { return nil }
+            // Ażurowe ogrodzenia nie zasłaniają, a zabierałyby limit maski budynkom.
+            guard let feature = shape as? MLNFeature, feature.attributes["_external"] as? Bool != true,
+                  feature.attributes["_thin"] as? Bool != true else { return nil }
             return feature
         }
         let uploaded = modelLayer?.update(on: map, instances: externalModels, forest: forest.instances,

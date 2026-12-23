@@ -1,6 +1,7 @@
 #if os(iOS)
 import Foundation
 import CoreLocation
+import MapLibre
 
 /// Original, schematic models in meters, anchored to real provider points.
 /// Planet supplies neither dimensions nor the orientation of these objects.
@@ -269,11 +270,30 @@ enum MapStreetFurnitureGeometry {
     static func bounds(for kind: Kind) -> Bounds { modelBounds[kind]! }
 
     static func coordinates(for part: Part, at origin: CLLocationCoordinate2D) -> [CLLocationCoordinate2D] {
+        part.outline.map { coordinate($0, at: origin) }
+    }
+
+    static func coordinate(_ point: SIMD2<Double>, at origin: CLLocationCoordinate2D) -> CLLocationCoordinate2D {
         let degreesPerMeter = 180 / (.pi * 6_378_137.0)
-        let longitudeScale = degreesPerMeter / cos(origin.latitude * .pi / 180)
-        return part.outline.map {
-            CLLocationCoordinate2D(latitude: origin.latitude + $0.y * degreesPerMeter,
-                                   longitude: origin.longitude + $0.x * longitudeScale)
+        return CLLocationCoordinate2D(latitude: origin.latitude + point.y * degreesPerMeter,
+            longitude: origin.longitude + point.x * degreesPerMeter / cos(origin.latitude * .pi / 180))
+    }
+
+    /// Części o tej samej wysokości i materiale tworzą jeden obiekt mapy.
+    static func merged(_ parts: [Part], attributes: [String: Any],
+                       coordinate: (SIMD2<Double>) -> CLLocationCoordinate2D) -> [MLNShape] {
+        struct Band: Hashable { let base: Double, top: Double, material: String }
+        var bands: [Band] = [], polygons: [Band: [MLNPolygon]] = [:]
+        for part in parts {
+            let band = Band(base: part.base, top: part.top, material: part.material)
+            if polygons[band] == nil { bands.append(band) }
+            var ring = part.outline.map(coordinate)
+            polygons[band, default: []].append(MLNPolygon(coordinates: &ring, count: UInt(ring.count)))
+        }
+        return bands.map { band in
+            let shape = MLNMultiPolygonFeature(polygons: polygons[band] ?? [])
+            shape.attributes = attributes.merging(["_base": band.base, "_top": band.top, "_material": band.material]) { $1 }
+            return shape
         }
     }
 

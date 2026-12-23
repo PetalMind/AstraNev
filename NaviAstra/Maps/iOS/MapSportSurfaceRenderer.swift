@@ -3,8 +3,8 @@ import MapLibre
 import UIKit
 import simd
 
-/// Matches a single sport POI to a single rectangular pitch. Ambiguity leaves the
-/// original leisure fill intact. No dimensions or discipline are inferred from imagery.
+/// Dopasowuje jeden punkt sportowy do jednego prostokątnego boiska. Bez jednoznacznej
+/// dyscypliny boisko dostaje tylko nawierzchnię i linię obwodową.
 @MainActor
 final class MapSportSurfaceRenderer {
     private static let prefix = MapEnvironmentStyle.prefix + "sport-"
@@ -14,8 +14,10 @@ final class MapSportSurfaceRenderer {
     private var refreshTask: Task<Void, Never>?
     private var active = false
     private var frames: [String: PitchFrame] = [:]
+    private var appliedDark: Bool?
     private struct Model {
-        let shapes: [MLNShape]
+        let ground: [MLNShape]
+        let equipment: [MLNShape]
         let coordinate: CLLocationCoordinate2D
         let width: Double
         var seen: Date
@@ -29,6 +31,7 @@ final class MapSportSurfaceRenderer {
         refreshTask = nil
         refreshedAt = .distantPast
         contentKey = ""
+        appliedDark = nil
         frames.removeAll()
         models.removeAll()
         active = false
@@ -37,12 +40,12 @@ final class MapSportSurfaceRenderer {
                   ($0 as? MLNVectorStyleLayer)?.sourceIdentifier == MapTilerEnvironmentStyle.sourceID
                       && ($0 as? MLNVectorStyleLayer)?.sourceLayerIdentifier == "leisure"
               }) else { return }
-        let source = MLNShapeSource(identifier: Self.sourceID, shape: nil, options: nil)
+        let source = MLNShapeSource(identifier: Self.sourceID, shape: nil,
+            options: [.maximumZoomLevel: 22, .buffer: 64, .simplificationTolerance: 0])
         style.addSource(source)
         let surface = MLNFillStyleLayer(identifier: Self.prefix + "surface", source: source)
         surface.minimumZoomLevel = 17.2
         surface.predicate = NSPredicate(format: "_part == %@", "surface")
-        surface.fillColor = NSExpression(mglJSONObject: ["to-color", ["get", "_color"]])
         surface.fillAntialiased = NSExpression(forConstantValue: true)
         style.insertLayer(surface, above: leisure)
         let equipment = MLNFillExtrusionStyleLayer(identifier: Self.prefix + "equipment", source: source)
@@ -50,15 +53,19 @@ final class MapSportSurfaceRenderer {
         equipment.predicate = NSPredicate(format: "_part == %@", "equipment")
         equipment.fillExtrusionBase = NSExpression(forKeyPath: "_base")
         equipment.fillExtrusionHeight = NSExpression(forKeyPath: "_top")
-        equipment.fillExtrusionColor = NSExpression(mglJSONObject: ["match", ["get", "_material"],
-            "steel", "#69747B", "wood", "#BE7D4E", "#E0E6DE"])
         equipment.fillExtrusionOpacity = NSExpression(forConstantValue: 1)
-        style.insertLayer(equipment, above: surface)
+        // Bramki i kosze są bryłami, więc nie mogą leżeć pod jezdniami ani elewacjami.
+        if let facade = style.layer(withIdentifier: MapBuildingFacadeLayer.layerID) {
+            style.insertLayer(equipment, above: facade)
+        } else {
+            style.insertLayer(equipment, above: surface)
+        }
         let lines = MLNLineStyleLayer(identifier: Self.prefix + "markings", source: source)
-        lines.minimumZoomLevel = 18
+        lines.minimumZoomLevel = 17.4
         lines.predicate = NSPredicate(format: "_part == %@", "markings")
         lines.lineJoin = NSExpression(forConstantValue: "round")
-        lines.lineWidth = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"], 18, 0.7, 20, 1.3, 22, 2])
+        // Od z20 szerokość odpowiada malowanej linii 10–12 cm; dalej zostaje czytelny włos.
+        lines.lineWidth = NSExpression(mglJSONObject: ["interpolate", ["exponential", 2], ["zoom"], 17.4, 0.6, 20, 2, 22, 8])
         style.insertLayer(lines, above: surface)
     }
 
@@ -80,9 +87,9 @@ final class MapSportSurfaceRenderer {
         }
         let quiet = settings.context.isNavigating ? 0.55 : 1.0
         surface?.fillOpacity = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"],
-            17.2, 0, 17.8, 0.8 * quiet])
-        lines?.lineColor = NSExpression(forConstantValue: UIColor(naviHex: dark ? 0xDFE7DD : 0xFCFCED))
-        lines?.lineOpacity = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"], 18, 0, 18.5, ["*", quiet * 0.9, ["get", "_detail"]]])
+            17.2, 0, 17.8, 0.92 * quiet])
+        applyPalette(surface: surface, lines: lines, equipment: style.layer(withIdentifier: Self.prefix + "equipment"), dark: dark)
+        lines?.lineOpacity = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"], 17.4, 0, 18, ["*", quiet * 0.9, ["get", "_detail"]]])
         let elapsed = Date().timeIntervalSince(refreshedAt)
         guard elapsed >= MapDetailPolicy.refreshInterval else { return }
         refreshedAt = .now
@@ -125,47 +132,42 @@ final class MapSportSurfaceRenderer {
                 let id = "\(point.identifier.map { String(describing: $0) } ?? ""):\(sport):\(point.coordinate.latitude):\(point.coordinate.longitude)"
                 unique[id] = point
             }
-            guard unique.count == 1, let point = unique.values.first,
-                  pitches.filter({ $0.frame.contains(point.coordinate) }).count == 1,
-                  let sport = MapSportKind.resolve(layer: "poi_sport", attributes: point.attributes),
-                  !sport.markings.isEmpty else { continue }
+            var sport = MapSportKind.other
+            if unique.count == 1, let point = unique.values.first,
+               pitches.filter({ $0.frame.contains(point.coordinate) }).count == 1 {
+                sport = MapSportKind.resolve(layer: "poi_sport", attributes: point.attributes) ?? .other
+            }
+            // Chwilowy brak kafla z punktem nie odbiera boisku znanej dyscypliny.
+            if unique.isEmpty, let known = models.keys.first(where: { $0.hasPrefix(pitch.key + ":") }) {
+                models[known]?.seen = .now
+                continue
+            }
             let modelKey = pitch.key + ":" + sport.rawValue
             models = models.filter { !$0.key.hasPrefix(pitch.key + ":") || $0.key == modelKey }
             if models[modelKey] != nil { models[modelKey]?.seen = .now; continue }
-            let markings = sport.markings
-            guard markings.allSatisfy({ marking in
-                zip(marking, marking.dropFirst()).allSatisfy { a, b in
-                    (0...16).allSatisfy { step in
-                        let t = CGFloat(step) / 16
-                        return pitch.frame.contains(pitch.frame.coordinate(
-                            CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)))
-                    }
-                }
-            }) else { continue }
-            var shapes: [MLNShape] = []
-            let color = String(format: "#%06X", sport.colorHex(dark: dark))
-            let surface = MLNPolygonFeature(coordinates: pitch.polygon.coordinates, count: pitch.polygon.pointCount)
-            surface.attributes = ["_part": "surface", "_color": color]
-            shapes.append(surface)
-            for marking in markings {
-                var coordinates = marking.map { pitch.frame.coordinate($0) }
+            let frame = pitch.frame, size = frame.high - frame.low
+            // Gdy linie dyscypliny wychodzą poza skośny obrys, zostaje sama linia obwodowa.
+            guard let court = [sport, .other].lazy.map({ MapSportCourt(sport: $0, length: size.x, width: size.y) })
+                .first(where: { $0.markings.allSatisfy { $0.allSatisfy { frame.contains(frame.coordinate($0)) } } }) else { continue }
+            var ground: [MLNShape] = []
+            func area(_ polygon: MLNPolygonFeature, _ tone: MapSportCourt.Tone) {
+                polygon.attributes = ["_part": "surface", "_fill": Self.fillKey(sport, tone)]
+                ground.append(polygon)
+            }
+            area(MLNPolygonFeature(coordinates: pitch.polygon.coordinates, count: pitch.polygon.pointCount), court.outlineTone)
+            for (ring, tone) in court.areas {
+                var coordinates = ring.map(frame.coordinate)
+                area(MLNPolygonFeature(coordinates: &coordinates, count: UInt(coordinates.count)), tone)
+            }
+            for marking in court.markings {
+                var coordinates = marking.map(frame.coordinate)
                 let line = MLNPolylineFeature(coordinates: &coordinates, count: UInt(coordinates.count))
                 line.attributes = ["_part": "markings"]
-                shapes.append(line)
+                ground.append(line)
             }
-            let size = pitch.frame.high - pitch.frame.low
-            let equipment = MapSportEquipmentGeometry.parts(sport: sport, length: size.x, width: size.y)
-            for (index, part) in equipment.enumerated() {
-                var coordinates = part.outline.map {
-                    pitch.frame.coordinate(CGPoint(x: $0.x / size.x + 0.5, y: $0.y / size.y + 0.5))
-                }
-                let shape = MLNPolygonFeature(coordinates: &coordinates, count: UInt(coordinates.count))
-                shape.identifier = "\(modelKey):equipment:\(index)" as NSString
-                shape.attributes = ["_part": "equipment", "_base": part.base, "_top": part.top, "_material": part.material]
-                shapes.append(shape)
-            }
-            models[modelKey] = Model(shapes: shapes, coordinate: pitch.frame.coordinate(CGPoint(x: 0.5, y: 0.5)),
-                width: min(pitch.frame.high.x - pitch.frame.low.x, pitch.frame.high.y - pitch.frame.low.y), seen: .now)
+            let equipment = MapStreetFurnitureGeometry.merged(court.equipment, attributes: ["_part": "equipment"], coordinate: frame.coordinate)
+            models[modelKey] = Model(ground: ground, equipment: equipment, coordinate: frame.coordinate(.zero),
+                width: min(size.x, size.y), seen: .now)
         }
         models = models.filter { Date().timeIntervalSince($0.value.seen) < MapDetailPolicy.retention
             && MapDetailPolicy.contains($0.value.coordinate, on: map, margin: 512) }
@@ -177,21 +179,38 @@ final class MapSportSurfaceRenderer {
         for (id, model) in models.sorted(by: { $0.key < $1.key }) {
             let pixels = MapDetailPolicy.projectedSpan(at: model.coordinate, meters: model.width, on: map)
             let detail = (MapDetailPolicy.smooth(pixels, from: 24, to: 72) * 10).rounded() / 10
-            let sport = id.split(separator: ":").last.flatMap { MapSportKind(rawValue: String($0)) } ?? .other
-            for shape in model.shapes {
-                if let feature = shape as? MLNPolylineFeature { feature.attributes["_detail"] = detail }
-                if let feature = shape as? MLNPolygonFeature { feature.attributes["_color"] = String(format: "#%06X", sport.colorHex(dark: dark)) }
-            }
+            for case let line as MLNPolylineFeature in model.ground { line.attributes["_detail"] = detail }
             let showEquipment = settings.cameraMode == .threeD && settings.overlays.poi && settings.visiblePOICategories.contains(.attractions) && pixels >= 45
                 && equipmentCount < (MapDetailPolicy.constrained ? 12 : 32)
             if showEquipment { equipmentCount += 1 }
-            shapes += model.shapes.filter { ($0 as? MLNFeature)?.attributes["_part"] as? String != "equipment" || showEquipment }
-            keys.append("\(id):\(detail):\(dark):\(showEquipment)")
+            shapes += model.ground + (showEquipment ? model.equipment : [])
+            keys.append("\(id):\(detail):\(showEquipment)")
         }
         let key = keys.joined(separator: "|")
         guard key != contentKey else { return }
         contentKey = key
         output.shape = MLNShapeCollectionFeature(shapes: shapes)
+    }
+
+    private static func fillKey(_ sport: MapSportKind, _ tone: MapSportCourt.Tone) -> String { "\(sport.rawValue)-\(tone.rawValue)" }
+
+    private func applyPalette(surface: MLNFillStyleLayer?, lines: MLNLineStyleLayer?, equipment: MLNStyleLayer?, dark: Bool) {
+        guard appliedDark != dark else { return }
+        appliedDark = dark
+        func css(_ hex: UInt32) -> String { String(format: "#%06X", hex) }
+        var fills: [Any] = ["match", ["get", "_fill"]]
+        for sport in MapSportKind.allCases {
+            for tone in MapSportCourt.Tone.allCases {
+                fills += [Self.fillKey(sport, tone), css(sport.surfaceHex(tone, dark: dark))]
+            }
+        }
+        fills.append(css(MapSportKind.other.surfaceHex(.field, dark: dark)))
+        surface?.fillColor = NSExpression(mglJSONObject: fills)
+        lines?.lineColor = NSExpression(forConstantValue: UIColor(naviHex: dark ? 0xC3CEC6 : 0xFFFFFF))
+        (equipment as? MLNFillExtrusionStyleLayer)?.fillExtrusionColor = NSExpression(mglJSONObject: ["match", ["get", "_material"],
+            "steel", css(dark ? 0x59646B : 0x7B868C), "net", css(dark ? 0x7F8A8E : 0xC9D0D1),
+            "hoop", css(dark ? 0xA85B36 : 0xDB6B35), "flag", css(dark ? 0xA8923F : 0xE8C33C),
+            css(dark ? 0xAEB8BA : 0xF6F8F6)])
     }
 
     private struct PitchFrame {
@@ -268,8 +287,9 @@ final class MapSportSurfaceRenderer {
             return inside
         }
 
-        func coordinate(_ point: CGPoint) -> CLLocationCoordinate2D {
-            let local = low + SIMD2(Double(point.x), Double(point.y)) * (high - low)
+        /// Metry od środka prostokąta: x wzdłuż dłuższego boku.
+        func coordinate(_ point: SIMD2<Double>) -> CLLocationCoordinate2D {
+            let local = (low + high) / 2 + point
             let meters = axis * local.x + normal * local.y
             return CLLocationCoordinate2D(latitude: origin.latitude + meters.y / 111_320,
                                           longitude: origin.longitude + meters.x / (111_320 * scale))
