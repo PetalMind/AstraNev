@@ -15,6 +15,7 @@ final class MapSportSurfaceRenderer {
     private var active = false
     private var frames: [String: PitchFrame] = [:]
     private var appliedDark: Bool?
+    private var appliedQuiet: Double?
     private struct Model {
         let ground: [MLNShape]
         let equipment: [MLNShape]
@@ -32,6 +33,7 @@ final class MapSportSurfaceRenderer {
         refreshedAt = .distantPast
         contentKey = ""
         appliedDark = nil
+        appliedQuiet = nil
         frames.removeAll()
         models.removeAll()
         active = false
@@ -86,12 +88,14 @@ final class MapSportSurfaceRenderer {
             return
         }
         let quiet = settings.context.isNavigating ? 0.55 : 1.0
-        surface?.fillOpacity = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"],
-            17.2, 0, 17.8, 0.92 * quiet])
+        if appliedQuiet != quiet {
+            appliedQuiet = quiet
+            surface?.fillOpacity = MapSurfaceAppearance.fade(17.2, 17.8, maximum: 0.92 * quiet)
+            lines?.lineOpacity = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"], 17.4, 0, 18, ["*", quiet * 0.9, ["get", "_detail"]]])
+        }
         applyPalette(surface: surface, lines: lines, equipment: style.layer(withIdentifier: Self.prefix + "equipment"), dark: dark)
-        lines?.lineOpacity = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"], 17.4, 0, 18, ["*", quiet * 0.9, ["get", "_detail"]]])
         let elapsed = Date().timeIntervalSince(refreshedAt)
-        guard elapsed >= MapDetailPolicy.refreshInterval else { return }
+        guard elapsed >= MapDetailPolicy.stageInterval else { return }
         refreshedAt = .now
         guard let planet = style.source(withIdentifier: MapTilerEnvironmentStyle.sourceID) as? MLNVectorTileSource else { return }
         // Read the original sport points, including unnamed facilities, not collision-filtered symbols.
@@ -106,9 +110,7 @@ final class MapSportSurfaceRenderer {
             else { continue }
             for polygon in polygons {
                 guard polygon.pointCount >= 4, polygon.pointCount <= 32 else { continue }
-                let geometryKey = (0..<Int(polygon.pointCount)).map {
-                    "\(polygon.coordinates[$0].latitude):\(polygon.coordinates[$0].longitude)"
-                }.sorted().joined(separator: ";")
+                let geometryKey = MapDetailPolicy.outlineKey(polygon)
                 guard let frame = frames[geometryKey] ?? PitchFrame(polygon: polygon) else { continue }
                 frames[geometryKey] = frame
                 let screen = (0..<Int(polygon.pointCount)).map { map.convert(polygon.coordinates[$0], toPointTo: map) }

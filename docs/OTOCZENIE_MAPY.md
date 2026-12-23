@@ -18,7 +18,11 @@ Nie dodajemy zapytań Overpass o lasy, budynki, chodniki, parkingi ani inne obie
 
 ## Sterowanie gotowością i szczegółowością
 
-Aktualizacje otoczenia, boisk, wyposażenia i POI przechodzą przez wspólną kolejkę `NaviAstraMapStyle` z odstępem co najmniej 350 ms, zwiększanym do 700 ms przy oszczędzaniu energii lub wysokiej temperaturze urządzenia. W tych warunkach budżety modeli wyposażenia i drzew maleją odpowiednio do 96 i 64; pozostałe obiekty zachowują reprezentację uproszczoną. Kolejka odczytuje najnowszy widok i ustawienia także podczas gestu, zamiast przechwytywać je osobno dla każdego renderera. Wstrzymanie lub zamknięcie mapy anuluje oczekujące zadania. W kompilacji Debug kategoria logów `MapDetails` zapisuje rzeczywisty czas aktualizacji, najwyżej raz na 10 sekund; nie jest to pomiar FPS.
+Aktualizacje otoczenia, boisk, wyposażenia i POI przechodzą przez wspólną kolejkę `NaviAstraMapStyle` z odstępem co najmniej 350 ms, zwiększanym do 700 ms przy oszczędzaniu energii lub wysokiej temperaturze urządzenia. W tych warunkach budżety modeli wyposażenia i drzew maleją odpowiednio do 96 i 64; pozostałe obiekty zachowują reprezentację uproszczoną. Kolejka odczytuje najnowszy widok i ustawienia także podczas gestu, zamiast przechwytywać je osobno dla każdego renderera. Wstrzymanie lub zamknięcie mapy anuluje oczekujące zadania. W kompilacji Debug kategoria logów `MapDetails` zapisuje czas najdłuższego etapu, najwyżej raz na 10 sekund; nie jest to pomiar FPS.
+
+Od iOS 1.1.200 jeden przebieg kolejki dzieli się na sześć etapów: zastępcze budynki, przejścia, sieć chodników, boiska, wyposażenie i POI. Każdy etap ma osobną kolej na głównym wątku, około jednej klatki po poprzednim. Zmiana w połowie przebiegu uruchamia po nim jeszcze jeden.
+
+Przebieg jest pomijany, gdy widok, ustawienia i dane pozostają bez zmian. Nowe dane zgłasza `MapDetailPolicy.contentChanged()`: wczytany kafel, jezdnie, przejścia, sieć chodników, zastępcze budynki albo inne punkty modeli. Po ostatniej zmianie kolejka pracuje jeszcze 2,5 sekundy, a później najwyżej raz na 10 sekund. Podczas przesuwania mapy pomocnicze obliczenia działają 10 razy na sekundę, a znacznik pozycji w każdej klatce.
 
 `MapDetailPolicy` ocenia rozmiar obiektu po projekcji do ekranu, uwzględniając perspektywę. `MapEnvironmentModelPolicy` ustala osobne progi nawigacji i przeglądania: modele wyposażenia wchodzą od 1,8/2,8 punktu, a raz wybrane zachowują się do 1,3/2 punktów; pełny detal wymaga 14/16 punktów. Odrębne progi wejścia i wyjścia ograniczają migotanie. Obiekty spoza budżetu i daleki plan otrzymują własne symbole, również wtedy, gdy część pobliskich punktów jest już modelem. Oryginalne symbole są zastępowane dopiero po opublikowaniu źródła zastępczego. Drzewa zachowują niezależność od przełącznika POI. Sondy źródłowe pozostają przezroczyste i są wykluczone z nadawania wyglądu.
 
@@ -48,11 +52,26 @@ Audyt z 27 października 2026 potwierdził na urządzeniu zachowane obszary z 14
 
 Zieleń Planet v4 ma cztery spokojne rodziny: las; park/ogród; trawa/łąka; zieleń szczególna (m.in. ogródki działkowe, pola golfowe i wrzosowiska). Pola i mokradła zachowują stonowane kolory mapy bazowej. Woda i małe cieki pozostają statyczne, a małe cieki pojawiają się później niż rzeki.
 
-Jezdnia ma kolor `#E8E9EC` w dzień i `#26282D` w nocy. Powierzchnie piesze mają `#F4F1EC` / `#313238`, a ich obramowanie `#D5D3CF` / `#42434A`. Drogi rowerowe stają się wyraźniejsze w istniejącym kontekście rowerowym. Przy prowadzeniu samochodowym detale są osłabione.
+Jezdnie, chodniki, parkingi i tory opisuje osobna sekcja [Drogi, chodniki, parkingi i tory](#drogi-chodniki-parkingi-i-tory). Przy prowadzeniu samochodowym detale są osłabione.
 
 Wypełnione wstęgi ścieżek mają szerokość kartograficzną zależną od zbliżenia, nie szerokość geodezyjną. Geometria pochodzi z kafli; nie tworzymy bocznych chodników na podstawie samej osi jezdni. `paved=false` daje stonowany odcień ścieżki nieutwardzonej, bez przypisywania konkretnego materiału. Podwójne szyny, podkłady i faktura kostki są symbolami kartograficznymi, nie inwentaryzacją terenu. Faktura płyt na powierzchniach MapTiler wymaga `paved=true`.
 
 Przy skonfigurowanym MapTiler główne budynki pochodzą z zestawu Buildings i wykorzystują `height` i `height_min`, pomijając obiekty podziemne. Mapa bazowa kończy swoje budynki na z15, aby geometrie obu dostawców nie nakładały się. Bez konfiguracji Planet v4 pozostają `render_height`, `render_min_height` i `hide_3d` OpenFreeMap. Są to wysokości przybliżone dostawców, bez lokalnego zgadywania kondygnacji; nie jest to model fotogrametryczny. Brak dodatniej wysokości pozostawia obrys 2D. Dotychczasowe ustawienia 3D, elewacje, dachy i dekoracyjne oświetlenie korzystają z wybranego źródła budynków. Gdy szczegółowe kafle Buildings nie udostępniają widocznych budynków, pozostaje zastępcza geometria Planet v4. Oba zestawy nie są stale rysowane jeden na drugim. Dopasowanie zastępczego obrysu sprawdza rzeczywiste przecięcie powierzchni, wszystkie zajęte komórki przestrzenne i otwory dziedzińców, zamiast wyłącznie punktu środkowego. Raz zastąpiony obrys nie powraca wskutek przejściowego braku szczegółowego kafla, dopóki pozostaje w pamięci obserwacji.
+
+### Drogi, chodniki, parkingi i tory
+
+Od iOS **1.1.200 (202)** barwy i wymiary nawierzchni mają jedno źródło: `MapSurfaceAppearance`. Korzystają z niego mapa bazowa, Planet v4, szczegółowe jezdnie i scalona sieć chodników. Powierzchnia nie zmienia więc koloru ani szerokości, gdy przejmuje ją dokładniejsze źródło. Tabela barw jest w [COLORS.md](COLORS.md#baza-kartograficzna-maplibre).
+
+![Podgląd dróg i chodników](images/roads-and-pavements-preview.png)
+
+Podgląd narysowano na wymyślonej okolicy silnikiem MapLibre dla przeglądarki, z warstwami wyeksportowanymi z kodu aplikacji. To nie zrzut z iPhone'a ani obraz prawdziwego miejsca.
+
+- Od z17 szerokości są podane w metrach i rosną razem z terenem. Przelicznik na punkty dotyczy 52° szerokości geograficznej; między 49° a 55° różnica nie przekracza 7%.
+- Chodnik ma umownie 2 m, ścieżka rowerowa 2,4 m, deptak 3 m, a droga gruntowa 3,2 m. Krawężnik ma 0,12 m po obu stronach krawędzi. To symbole, nie pomiary.
+- Linie na jezdni mają 0,12 m i proste końce kresek. Z daleka nie schodzą poniżej 0,7 punktu.
+- Szyny mają rozstaw 1,435 m, a podkłady 2,5 m. Tramwaj nie ma podkładów, bo zwykle jeździ w jezdni.
+- Tory, krawężniki i progi zwalniające leżą na asfalcie. Szczegółowe wiadukty przykrywają uproszczone mosty mapy bazowej.
+- Wzór kostki mają chodniki i place z `paved=true`, ale nie ścieżki rowerowe.
 
 ### Wygląd budynków
 
@@ -225,6 +244,7 @@ Warstwy bazowe korzystają z istniejących paczek offline. Źródło MapTiler do
 
 - `MapEnvironmentStyle.swift`: bazowe powierzchnie, kolej, woda i etykiety.
 - `MapTilerEnvironmentStyle.swift`: źródła Planet v4 i Buildings oraz ich warstwy.
+- `MapSurfaceAppearance.swift`: wspólne barwy i wymiary jezdni, chodników, parkingów, torów i oznakowania.
 - `MapSurfaceNetworkRenderer.swift` i `MapSurfaceNetworkGeometry.swift`: automatyczne scalanie powierzchni pieszych i dopasowanie pasów przejść do dostępnej geometrii jezdni.
 - `MapBuildingAppearance.swift`: wspólna paleta, rodzaje zabudowy i materiały dachów.
 - `MapBuildingMesh.swift`: ściany, maska głębokości i cień przy gruncie.
@@ -248,7 +268,7 @@ Szczeliny do 0,65 m mogą zostać domknięte tylko między wzajemnie najbliższy
 
 Dostępne powierzchnie `DetailedRoadRenderer` służą do przycinania ścieżek na styku z jezdnią. Przy punktach przejść z ustalonym kierunkiem generowane są wielokąty białych pasów, przycięte do ciągłej powierzchni danej jezdni. Wysepki i otwory w asfalcie pozostają wolne od farby. Szerokość całego przejścia w poprzek jezdni wynika z tej powierzchni; szerokość korytarza pieszego (3 m) i rytm pasów są symbolami kartograficznymi. Punkt przejścia bez dostępnej powierzchni jezdni pozostaje dotychczasowym symbolem. Przejścia na mostach i innych poziomach nie otrzymują geometrii wywnioskowanej z jezdni naziemnej.
 
-Obliczenia geometrii wykonują się poza głównym wątkiem, z anulowaniem po zmianie danych lub stylu. Wynik jest publikowany w całości; do tego czasu pozostają warstwy źródłowe. Limity złożoności pozostawiają pełną prezentację źródłową zamiast niekompletnej rekonstrukcji. Odtwarzanie powierzchni dotyczy prezentacji iOS, nie gwarantuje pomiarowej zgodności z terenem.
+Obliczenia geometrii wykonują się poza głównym wątkiem, z anulowaniem po zmianie danych lub stylu. Wynik jest publikowany w całości; do tego czasu pozostają warstwy źródłowe. Limity złożoności pozostawiają pełną prezentację źródłową zamiast niekompletnej rekonstrukcji. Warstwy powstają tylko dla poziomów obecnych w wyniku, a maska jezdni jest przeliczana dopiero po publikacji nowych jezdni. Poniżej z18 źródło jest czyszczone raz. Odtwarzanie powierzchni dotyczy prezentacji iOS, nie gwarantuje pomiarowej zgodności z terenem.
 
 
 ### Styk ścieżki z jezdnią

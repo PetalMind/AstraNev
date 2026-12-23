@@ -6,6 +6,7 @@ import UIKit
 /// Planet v4 augments OpenFreeMap. It never replaces DetailedRoad's lane geometry.
 @MainActor
 enum MapTilerEnvironmentStyle {
+    private typealias Surface = MapSurfaceAppearance.Tone
     private static let prefix = MapEnvironmentStyle.prefix + "planet-"
     static let sourceID = prefix + "source"
     static let buildingsSourceID = prefix + "buildings-source"
@@ -13,7 +14,15 @@ enum MapTilerEnvironmentStyle {
     static let fallbackBuildingID = prefix + "building-fallback-3d"
     static let fallbackFootprintID = prefix + "building-fallback-footprint"
 
+    static let parkingSymbolID = prefix + "parking-space-disabled-symbol"
+    /// Pierwsza warstwa przedmiotów leżących na jezdni; szczegółowy asfalt trafia tuż pod nią.
+    static let groundDetailID = prefix + "kerb-line"
     static let fallbackSourceID = prefix + "building-fallback-source"
+
+    /// Kafle, z których czytają renderery otoczenia. Źródła lokalne same zgłaszają swoje zmiany.
+    static func suppliesDetails(_ source: String) -> Bool {
+        [sourceID, buildingsSourceID, "openmaptiles", DetailedRoadRenderer.tileSourceID].contains(source)
+    }
 
     static var configuredURL: URL? {
         guard let raw = Bundle.main.object(forInfoDictionaryKey: "DetailedEnvironmentTileJSONURL") as? String,
@@ -101,8 +110,8 @@ enum MapTilerEnvironmentStyle {
                 if part == "steps" { filters.append(NSPredicate(format: "class == %@", "steps")) }
                 line.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: filters)
                 line.lineJoin = NSExpression(forConstantValue: "round")
-                line.lineCap = NSExpression(forConstantValue: "round")
-                if part == "steps" { line.lineDashPattern = NSExpression(forConstantValue: [0.35, 1.3]) }
+                line.lineCap = NSExpression(forConstantValue: part == "steps" ? "butt" : "round")
+                if part == "steps" { line.lineDashPattern = NSExpression(forConstantValue: MapSurfaceAppearance.stepsDash) }
                 insert(line, into: style, below: anchor)
             }
         }
@@ -118,7 +127,7 @@ enum MapTilerEnvironmentStyle {
             pathwayPredicate(bridge: false), NSPredicate(format: "paved == true")
         ])
         insert(paving, into: style, below: ground)
-        let kerb = MLNLineStyleLayer(identifier: prefix + "kerb-line", source: source)
+        let kerb = MLNLineStyleLayer(identifier: groundDetailID, source: source)
         kerb.sourceLayerIdentifier = "traffic_control"
         kerb.minimumZoomLevel = 18
         kerb.predicate = NSPredicate(format: "class == %@ AND subclass == %@", "protection", "kerb")
@@ -215,7 +224,7 @@ enum MapTilerEnvironmentStyle {
                 style.setImage(icon(symbol: symbol, dark: dark), forName: imageName(kind, dark: dark))
             }
         }
-        let accessibleParking = MLNSymbolStyleLayer(identifier: prefix + "parking-space-disabled-symbol", source: source)
+        let accessibleParking = MLNSymbolStyleLayer(identifier: parkingSymbolID, source: source)
         accessibleParking.sourceLayerIdentifier = "parking"
         accessibleParking.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
             parkingPredicate(spaces: true), NSPredicate(format: "parking_space == %@", "disabled")
@@ -277,13 +286,7 @@ enum MapTilerEnvironmentStyle {
         let driving = settings.context == .driving
         let navigating = settings.context.isNavigating
         let quiet = driving ? 0.72 : 1.0
-        let cycleFocus = settings.context == .cycling
-        let pavedPathColor: [Any] = ["match", ["get", "class"],
-            "cycleway", rgb(cycleFocus ? (dark ? 0x699594 : 0xB5D2C8) : (dark ? 0x333B3B : 0xE1E9DE)),
-            "pedestrian", rgb(dark ? 0x363538 : 0xEDE8DF), rgb(dark ? 0x313238 : 0xF4F1EC)]
-        // `paved` distinguishes unpaved paths, without claiming a specific material.
-        let pathColor: [Any] = ["case", ["==", ["get", "paved"], false],
-            rgb(dark ? 0x3B3932 : 0xE5DFD0), pavedPathColor]
+        let pathColor = MapSurfaceAppearance.pathColor(dark: dark, cycling: settings.context == .cycling)
         for layer in style.layers where [sourceID, buildingsSourceID, fallbackSourceID, MapCrosswalkRenderer.sourceID]
             .contains((layer as? MLNVectorStyleLayer)?.sourceIdentifier ?? "") {
             let id = layer.identifier
@@ -317,15 +320,15 @@ enum MapTilerEnvironmentStyle {
                     fill.fillOpacity = fade(16, 17, maximum: 0.8 * quiet)
                 } else if id == prefix + "parking" || id == prefix + "parking-space-fill" {
                     fill.fillColor = NSExpression(mglJSONObject: ["match", ["get", "parking_space"],
-                        "disabled", rgb(dark ? 0x3B535E : 0xD5E3EA),
-                        ["charging", "eletric_vehicle"], rgb(dark ? 0x354D43 : 0xD8E6D9),
-                        rgb(dark ? 0x303238 : 0xE3E2DE)])
+                        "disabled", Surface.parkingDisabled.json(dark: dark),
+                        ["charging", "eletric_vehicle"], Surface.parkingCharging.json(dark: dark),
+                        Surface.parking.json(dark: dark)])
                     let start = Double(fill.minimumZoomLevel)
                     fill.fillOpacity = fade(start, start + 0.5, maximum: id.hasSuffix("space-fill") ? 0.65 * quiet : 0.92)
                 } else if id == prefix + "building-footprint" || id == fallbackFootprintID {
                     MapBuildingAppearance.apply(to: fill, dark: dark, navigating: navigating)
                 } else if id == prefix + "pedestrian-pattern" {
-                    fill.fillPattern = NSExpression(forConstantValue: MapEnvironmentStyle.prefix + "paving-" + (dark ? "night" : "day"))
+                    fill.fillPattern = NSExpression(forConstantValue: MapSurfaceAppearance.pavingName(dark: dark))
                     fill.fillOpacity = fade(17, 18, maximum: driving ? 0.04 : 0.08)
                 } else {
                     fill.fillColor = NSExpression(mglJSONObject: pathColor)
@@ -339,20 +342,21 @@ enum MapTilerEnvironmentStyle {
                     applyRailway(line, settings: settings, dark: dark)
                     continue
                 }
-                line.lineColor = color(dark ? 0x42434A : 0xD5D3CF)
+                // Linie stanowisk są malowane, a obrys placu to krawężnik.
+                line.lineColor = (id.hasSuffix("space-edge") ? Surface.marking : .kerb).expression(dark: dark)
                 let start = Double(line.minimumZoomLevel)
                 line.lineOpacity = fade(start, start + 0.5, maximum: quiet)
                 if id.contains("path-") {
                     let edge = id.hasSuffix("edge")
-                    line.lineColor = edge ? color(dark ? 0x42434A : 0xD5D3CF) : NSExpression(mglJSONObject: pathColor)
-                    line.lineWidth = NSExpression(mglJSONObject: ["interpolate", ["exponential", 1.6], ["zoom"],
-                        15, edge ? 1.5 : 0.5, 16, edge ? 2.5 : 1.5, 17, edge ? 4.5 : 3.5, 18, edge ? 7 : 6, 20, edge ? 17 : 16])
-                    if id.hasSuffix("steps") { line.lineColor = color(dark ? 0x68686B : 0xBCB9B2) }
+                    line.lineColor = edge ? Surface.kerb.expression(dark: dark) : NSExpression(mglJSONObject: pathColor)
+                    line.lineWidth = MapSurfaceAppearance.pathWidth(edge: edge)
+                    if id.hasSuffix("steps") { line.lineColor = Surface.steps.expression(dark: dark) }
                 } else {
-                    line.lineWidth = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"], 15, 0.5, 18, 0.9, 20, 1.4])
+                    line.lineWidth = MapSurfaceAppearance.lineWidth(meters: id.hasSuffix("kerb-line") ? 0.15 : 0.12,
+                                                                    minimum: 0.7, from: 15)
                     if id.hasSuffix("kerb-line") {
                         line.lineColor = NSExpression(mglJSONObject: ["case", ["==", ["get", "lowered"], true],
-                            rgb(dark ? 0x525459 : 0xDEDAD2), rgb(dark ? 0x77787B : 0xC5C2BB)])
+                            Surface.loweredKerb.json(dark: dark), Surface.kerb.json(dark: dark)])
                     } else if line.sourceLayerIdentifier == "traffic_control" {
                         line.lineColor = id.hasSuffix("fence") ? color(dark ? 0x56635F : 0x8E9A93) : color(dark ? 0x727579 : 0xA7A9A5)
                         let wall = id.hasSuffix("wall")
@@ -363,7 +367,7 @@ enum MapTilerEnvironmentStyle {
                 }
             } else if let circle = layer as? MLNCircleStyleLayer {
                 let tree = id.hasSuffix("trees")
-                circle.circleColor = color(tree ? (dark ? 0x3F5E44 : 0x8DB872) : (dark ? 0x77787B : 0xC5C2BB))
+                circle.circleColor = tree ? color(dark ? 0x3F5E44 : 0x8DB872) : Surface.kerb.expression(dark: dark)
                 circle.circleRadius = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"],
                     15, tree ? 1.5 : 1.5, 17, tree ? 4 : 1.5, 20, tree ? 13 : 2.5])
                 circle.circleOpacity = fade(tree ? 15 : 18, tree ? 16 : 18.5, maximum: (tree ? 0.85 : 0.7) * quiet)
@@ -379,7 +383,7 @@ enum MapTilerEnvironmentStyle {
                 circle.circlePitchAlignment = NSExpression(forConstantValue: "map")
                 circle.circleScaleAlignment = NSExpression(forConstantValue: "map")
             } else if let symbol = layer as? MLNSymbolStyleLayer {
-                if id == prefix + "parking-space-disabled-symbol" {
+                if id == parkingSymbolID {
                     symbol.iconImageName = NSExpression(forConstantValue: imageName("parking-space-disabled", dark: dark))
                     symbol.iconScale = NSExpression(mglJSONObject: [
                         "interpolate", ["exponential", 2], ["zoom"],
@@ -445,24 +449,25 @@ enum MapTilerEnvironmentStyle {
             let mappedRail = NSCompoundPredicate(andPredicateWithSubpredicates: [elevation,
                 NSPredicate(format: "class IN %@ AND (construction == nil OR construction != true)",
                             ["rail", "tram", "light_rail", "narrow_gauge", "preserved", "disused", "abandoned"])])
-            let anchor = level == "bridge" ? elevated : ground
+            let anchor = level == "bridge" ? elevated
+                : (level == "tunnel" ? style.layer(withIdentifier: groundDetailID) ?? ground : ground)
             for part in (level == "tunnel" ? ["center"] : ["center", "sleepers", "left", "right"]) {
                 let line = MLNLineStyleLayer(identifier: prefix + "railway-" + level + "-" + part, source: source)
                 line.sourceLayerIdentifier = "railway"
                 line.minimumZoomLevel = 17
+                // Tramwaj jeździ zwykle po szynach w jezdni, bez widocznych podkładów.
                 line.predicate = level == "tunnel" ? mappedRail : NSCompoundPredicate(andPredicateWithSubpredicates: [
-                    mappedRail, NSPredicate(format: part == "center" ? "class == %@" : "class != %@", "abandoned")
+                    mappedRail, part == "sleepers" ? NSPredicate(format: "NOT (class IN %@)", ["abandoned", "tram"])
+                        : NSPredicate(format: part == "center" ? "class == %@" : "class != %@", "abandoned")
                 ])
                 line.lineJoin = NSExpression(forConstantValue: "round")
                 if part == "sleepers" {
-                    line.lineDashPattern = NSExpression(forConstantValue: [0.25, 2.5])
+                    line.lineDashPattern = NSExpression(forConstantValue: MapSurfaceAppearance.sleeperDash)
                 } else if level == "tunnel" || part == "center" {
                     line.lineDashPattern = NSExpression(forConstantValue: [2, 2])
                 }
                 if part == "left" || part == "right" {
-                    let side = part == "left" ? -1.0 : 1.0
-                    line.lineOffset = NSExpression(mglJSONObject: ["interpolate", ["exponential", 1.4], ["zoom"],
-                        17, side, 20, side * 3.5])
+                    line.lineOffset = MapSurfaceAppearance.railOffset(side: part == "left" ? -1 : 1)
                 }
                 insert(line, into: style, below: anchor)
             }
@@ -474,9 +479,9 @@ enum MapTilerEnvironmentStyle {
         let tunnel = line.identifier.contains("-tunnel-")
         let sleeper = line.identifier.hasSuffix("-sleepers")
         let center = line.identifier.hasSuffix("-center")
-        line.lineColor = color(dark ? 0x687279 : 0xA5AAA9)
-        line.lineWidth = NSExpression(mglJSONObject: ["interpolate", ["exponential", 1.4], ["zoom"],
-            17, sleeper ? 3 : 0.6, 20, sleeper ? 8 : 1.1])
+        line.lineColor = (sleeper ? Surface.sleeper : .rail).expression(dark: dark)
+        line.lineWidth = MapSurfaceAppearance.lineWidth(meters: sleeper ? MapSurfaceAppearance.sleeperLength : 0.1,
+                                                        minimum: sleeper ? 3 : 0.7)
         let activeOpacity: Any = center && !tunnel ? 0 : strength * (tunnel ? 0.55 : 1)
         line.lineOpacity = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"], 17, 0, 17.7,
             ["match", ["get", "class"], "abandoned", strength * 0.35,
@@ -497,13 +502,10 @@ enum MapTilerEnvironmentStyle {
         if let anchor { style.insertLayer(layer, below: anchor) } else { style.addLayer(layer) }
     }
     private static func fade(_ start: Double, _ end: Double, maximum: Double) -> NSExpression {
-        NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"], start, 0, end, maximum])
+        MapSurfaceAppearance.fade(start, end, maximum: maximum)
     }
-    private static func color(_ value: UInt32) -> NSExpression { NSExpression(forConstantValue: UIColor(naviHex: value)) }
-    // JSON colors must have an explicit color type; a bare string stays NSString in NSExpression.
-    private static func rgb(_ value: UInt32) -> [Any] {
-        ["rgb", (value >> 16) & 0xFF, (value >> 8) & 0xFF, value & 0xFF]
-    }
+    private static func rgb(_ value: UInt32) -> [Any] { MapSurfaceAppearance.rgb(value) }
+    private static func color(_ value: UInt32) -> NSExpression { MapSurfaceAppearance.color(value) }
     static func imageName(_ kind: String, dark: Bool) -> String { prefix + kind + (dark ? "-night" : "-day") }
     private static func accessibleParkingIcon(dark: Bool) -> UIImage {
         let format = UIGraphicsImageRendererFormat()

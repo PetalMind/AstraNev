@@ -39,7 +39,7 @@ final class MapBuildingFallbackRenderer {
             reset()
             currentOutput = output
         }
-        func polygons(_ features: [MLNFeature]) -> [(String, MLNPolygonFeature, CLLocationCoordinate2D)] {
+        func polygons<Known>(_ features: [MLNFeature], cached: MapDetailObservations<Known>) -> [(String, MLNPolygonFeature, CLLocationCoordinate2D)] {
             var result: [(String, MLNPolygonFeature, CLLocationCoordinate2D)] = []
             for feature in features {
                 let parts: [MLNPolygon]
@@ -48,9 +48,11 @@ final class MapBuildingFallbackRenderer {
                 else { continue }
                 for polygon in parts where polygon.pointCount >= 4 && polygon.pointCount <= 512 {
                     guard MapDetailPolicy.contains(polygon.coordinate, on: map, margin: 256) else { continue }
-                    let key = (0..<Int(polygon.pointCount)).map {
-                        "\(polygon.coordinates[$0].latitude):\(polygon.coordinates[$0].longitude)"
-                    }.sorted().joined(separator: ";")
+                    let key = MapDetailPolicy.outlineKey(polygon)
+                    if let known = cached.value(for: key) as? MLNPolygonFeature,
+                       "\(known.attributes["height"] ?? 0)" == "\(feature.attributes["height"] ?? 0)" {
+                        result.append((key, known, polygon.coordinate)); continue
+                    }
                     let copy = MLNPolygonFeature(coordinates: polygon.coordinates, count: polygon.pointCount,
                                                  interiorPolygons: polygon.interiorPolygons)
                     copy.attributes = feature.attributes
@@ -61,23 +63,27 @@ final class MapBuildingFallbackRenderer {
             return result
         }
         let filter = NSPredicate(format: "underground == nil OR underground != true")
-        let observations = polygons(source.features(sourceLayerIdentifiers: ["building"], predicate: filter))
+        let observations = polygons(source.features(sourceLayerIdentifiers: ["building"], predicate: filter), cached: planet)
         let fallback = planet.merge(observations, on: map, limit: 2_000)
         let buildings = style.source(withIdentifier: MapTilerEnvironmentStyle.buildingsSourceID) as? MLNVectorTileSource
-        let matches = polygons(buildings?.features(sourceLayerIdentifiers: ["building"], predicate: filter) ?? [])
+        let matches = polygons(buildings?.features(sourceLayerIdentifiers: ["building"], predicate: filter) ?? [], cached: detailed)
         let known = detailed.merge(matches.map { ($0.0, $0.1 as MLNPolygon, $0.2) }, on: map, limit: 2_000)
         style.layer(withIdentifier: MapTilerEnvironmentStyle.fallbackFootprintID)?.isVisible = true
         style.layer(withIdentifier: MapTilerEnvironmentStyle.fallbackBuildingID)?.isVisible = settings.overlays.buildings3D && settings.cameraMode == .threeD
 
         replaced.formIntersection(fallback.keys)
         currentFallback = fallback
-        let snapshot = Snapshot(planet: fallback.mapValues(Self.geometry), detailed: known.mapValues(Self.geometry))
-        if requested == snapshot {
+        // Klucz opisuje cały obrys, więc te same klucze oznaczają tę samą geometrię.
+        if let requested, requested.planet.count == fallback.count, requested.detailed.count == known.count,
+           fallback.keys.allSatisfy({ requested.planet[$0] != nil }), known.keys.allSatisfy({ requested.detailed[$0] != nil }) {
             if work == nil { publish(to: output) }
             return
         }
         work?.cancel()
         work = nil
+        let previous = requested
+        let snapshot = Snapshot(planet: Dictionary(uniqueKeysWithValues: fallback.map { ($0.key, previous?.planet[$0.key] ?? Self.geometry($0.value)) }),
+                                detailed: Dictionary(uniqueKeysWithValues: known.map { ($0.key, previous?.detailed[$0.key] ?? Self.geometry($0.value)) }))
         requested = snapshot
         guard !known.isEmpty, replaced.count < fallback.count else { publish(to: output); return }
         let alreadyReplaced = replaced
@@ -97,6 +103,7 @@ final class MapBuildingFallbackRenderer {
         let heights = selected.mapValues { "\($0.attributes["height"] ?? 0)" }
         guard publishedHeights != heights else { return }
         publishedHeights = heights
+        MapDetailPolicy.contentChanged()
         output.shape = MLNShapeCollectionFeature(shapes: selected.sorted { $0.key < $1.key }.map(\.value))
     }
 

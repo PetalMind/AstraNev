@@ -14,8 +14,14 @@ final class MapSurfaceNetworkRenderer {
     private var requestedKey: Int?
     private weak var outputSource: MLNShapeSource?
     private var appearanceKey = ""
+    private var latestAppearance: (settings: MapSettings, dark: Bool)?
     private var replacingPaths = false
     private var layerIDs: [String] = []
+    private struct PlaneKey: Hashable { let layer: Int; let bridge: Bool }
+    private var installedPlanes: Set<PlaneKey> = []
+    /// Asfalt zmienia się tylko z publikacją jezdni, więc nie trzeba go przepisywać przy każdym odświeżeniu.
+    private struct Road { let surface: MapSurfaceNetworkGeometry.Surface; let south, west, north, east: Double; let count, identity: Int }
+    private var roadCache: (publication: Int, roads: [Road])?
     private var fallbackMaxima: [String: Float] = [:]
     private let logger = Logger(subsystem: "NaviAstra", category: "SurfaceNetwork")
 
@@ -27,7 +33,7 @@ final class MapSurfaceNetworkRenderer {
     func configure(in style: MLNStyle) {
         suspend()
         outputSource = nil; appearanceKey = ""; replacingPaths = false
-        fallbackMaxima = [:]; layerIDs = []
+        fallbackMaxima = [:]; layerIDs = []; installedPlanes = []; roadCache = nil
         guard style.source(withIdentifier: MapTilerEnvironmentStyle.sourceID) != nil,
               style.source(withIdentifier: Self.sourceID) == nil,
               let planet = style.source(withIdentifier: MapTilerEnvironmentStyle.sourceID) else { return }
@@ -44,21 +50,6 @@ final class MapSurfaceNetworkRenderer {
             probe.lineOpacity = NSExpression(forConstantValue: 0)
             style.addLayer(probe)
         }
-        for level in -3...5 { for bridge in [false, true] {
-            let anchor = style.layer(withIdentifier: Self.original + "path-" + (bridge ? "bridge-" : "ground-") + "edge")
-            for part in ["surface", "paving", "edge"] {
-                let id = Self.prefix + "\(level)-\(bridge)-" + part
-                let layer = MLNFillStyleLayer(identifier: id, source: source)
-                layer.minimumZoomLevel = 18
-                layer.fillAntialiased = NSExpression(forConstantValue: true)
-                let filter = NSPredicate(format: "_layer == %d AND _bridge == %@ AND _part == %@", level,
-                    NSNumber(value: bridge), part == "paving" ? "surface" : part)
-                layer.predicate = part == "paving" ? NSCompoundPredicate(andPredicateWithSubpredicates: [
-                    filter, NSPredicate(format: "paved == true")]) : filter
-                if let anchor { style.insertLayer(layer, below: anchor) } else { style.addLayer(layer) }
-                layerIDs.append(id)
-            }
-        } }
         let crossing = MLNFillStyleLayer(identifier: Self.prefix + "crossing", source: source)
         crossing.minimumZoomLevel = 18
         crossing.predicate = NSPredicate(format: "_part == %@", "crossing")
@@ -75,12 +66,12 @@ final class MapSurfaceNetworkRenderer {
         if outputSource !== output {
             suspend(); outputSource = output; appearanceKey = ""; replacingPaths = false
         }
+        latestAppearance = (settings, dark)
         applyAppearance(in: style, settings: settings, dark: dark)
         guard settings.baseMap != .satellite, map.zoomLevel >= 18,
               abs(map.centerCoordinate.latitude) < 80,
               let planet = style.source(withIdentifier: MapTilerEnvironmentStyle.sourceID) as? MLNVectorTileSource else {
-            suspend(); output.shape = nil; replacePaths(false, in: style)
-            (style.layer(withIdentifier: Self.original + "point-crossing") as? MLNSymbolStyleLayer)?.predicate = nil
+            clear(output, in: style)
             return
         }
         let filter = NSPredicate(format: "(indoor == nil OR indoor != true) AND (construction == nil OR construction != true) AND (brunnel == %@ OR ((brunnel == nil OR NOT (brunnel IN %@)) AND (layer == nil OR layer >= 0))) AND (level == nil OR level >= 0)", "bridge", ["bridge", "tunnel"])
@@ -88,12 +79,13 @@ final class MapSurfaceNetworkRenderer {
         let areaFeatures = planet.features(sourceLayerIdentifiers: ["pedestrian"], predicate: filter)
         var paths: [MapSurfaceNetworkGeometry.Surface] = [], areas: [MapSurfaceNetworkGeometry.Surface] = []
         var roads: [MapSurfaceNetworkGeometry.Surface] = []
+        var roadIdentities: [Int] = []
         var count = 0
         func number(_ value: Any?) -> Int { (value as? NSNumber)?.intValue ?? (value as? String).flatMap(Int.init) ?? 0 }
         func surface(_ feature: MLNFeature, rings: [[DetailedRoad.Point]], road: Bool = false) -> MapSurfaceNetworkGeometry.Surface {
             let attributes = feature.attributes
             let kind = attributes["class"] as? String ?? "footway"
-            let width: Double = ["track": 3.2, "cycleway": 2.4, "pedestrian": 3.0, "platform": 3.0][kind] ?? 2.0
+            let width = MapSurfaceAppearance.pathWidths[kind] ?? MapSurfaceAppearance.defaultPathWidth
             return .init(rings: rings, plane: .init(layer: number(attributes[road ? "level" : "layer"]),
                 level: road ? 0 : number(attributes["level"]),
                 bridge: road ? ((attributes["bridge"] as? NSNumber)?.boolValue ?? false) : attributes["brunnel"] as? String == "bridge"),
@@ -135,40 +127,15 @@ final class MapSurfaceNetworkRenderer {
         let bounds = map.visibleCoordinateBounds
         let latitudeMargin = 100.0 / 111_320
         let longitudeMargin = latitudeMargin / max(0.1, cos(map.centerCoordinate.latitude * .pi / 180))
-        func intersectsViewport(_ coordinates: [[DetailedRoad.Point]]) -> Bool {
-            let points = coordinates.flatMap { $0 }
-            guard bounds.sw.longitude < bounds.ne.longitude else { return true }
-            guard let south = points.map(\.latitude).min(), let north = points.map(\.latitude).max(),
-                  let west = points.map(\.longitude).min(), let east = points.map(\.longitude).max() else { return false }
-            return north >= bounds.sw.latitude - latitudeMargin && south <= bounds.ne.latitude + latitudeMargin
-                && east >= bounds.sw.longitude - longitudeMargin && west <= bounds.ne.longitude + longitudeMargin
-        }
-        var queriedSources = Set<String>()
-        for layer in style.layers.compactMap({ $0 as? MLNFillStyleLayer }) where
-            layer.identifier.hasPrefix("naviastra-detailed-roads-") && layer.identifier.hasSuffix("-surface") && layer.isVisible {
-            guard let sourceID = layer.sourceIdentifier, queriedSources.insert(sourceID).inserted else { continue }
-            let features: [MLNFeature]
-            if let source = style.source(withIdentifier: sourceID) as? MLNShapeSource,
-               let collection = source.shape as? MLNShapeCollectionFeature {
-                features = collection.shapes.map { $0 as MLNFeature }
-            } else if let source = style.source(withIdentifier: sourceID) as? MLNVectorTileSource,
-                      let name = layer.sourceLayerIdentifier {
-                features = source.features(sourceLayerIdentifiers: [name], predicate: NSPredicate(format: "kind == %@", "surface"))
-            } else { continue }
-            for feature in features where feature.attributes["kind"] as? String == "surface"
-                && feature.attributes["renderLevel"] as? String != "underground"
-                && ["exact", "derived", "estimated"].contains(feature.attributes["confidence"] as? String ?? "") {
-                let polygons: [MLNPolygon]
-                if let polygon = feature as? MLNPolygon { polygons = [polygon] }
-                else if let multi = feature as? MLNMultiPolygon { polygons = multi.polygons }
-                else { continue }
-                for polygon in polygons {
-                    let coordinates = rings(polygon)
-                    guard intersectsViewport(coordinates) else { continue }
-                    count += coordinates.reduce(0) { $0 + $1.count }
-                    roads.append(surface(feature, rings: coordinates, road: true))
-                }
+        for road in roadSurfaces(in: style, surface: { surface($0, rings: $1, road: true) }, rings: rings) {
+            if bounds.sw.longitude < bounds.ne.longitude {
+                guard road.north >= bounds.sw.latitude - latitudeMargin, road.south <= bounds.ne.latitude + latitudeMargin,
+                      road.east >= bounds.sw.longitude - longitudeMargin,
+                      road.west <= bounds.ne.longitude + longitudeMargin else { continue }
             }
+            count += road.count
+            roads.append(road.surface)
+            roadIdentities.append(road.identity)
         }
         let crossingSource = style.source(withIdentifier: MapCrosswalkRenderer.sourceID) as? MLNShapeSource
         let crossingPoints = (crossingSource?.shape as? MLNShapeCollectionFeature)?.shapes.compactMap { $0 as? MLNPointFeature } ?? []
@@ -181,23 +148,15 @@ final class MapSurfaceNetworkRenderer {
         // An over-budget snapshot keeps all native geometry, rather than replacing just a subset.
         guard count <= 20_000, paths.count + areas.count + roads.count <= 1_500, crossings.count <= 256,
               (paths + areas).allSatisfy({ (-3...5).contains($0.plane.layer) }) else {
-            suspend(); output.shape = nil; replacePaths(false, in: style)
-            (style.layer(withIdentifier: Self.original + "point-crossing") as? MLNSymbolStyleLayer)?.predicate = nil
+            clear(output, in: style)
             return
         }
         let input = MapSurfaceNetworkGeometry.Input(latitude: map.centerCoordinate.latitude,
             longitude: map.centerCoordinate.longitude, paths: paths, areas: areas, roads: roads, crossings: crossings)
         var hasher = Hasher()
-        for collection in [paths, areas, roads] {
-            let identities = collection.map { item -> Int in
-                var content = Hasher()
-                content.combine(item.plane); content.combine(item.kind); content.combine(item.paved)
-                for ring in item.rings {
-                    content.combine(ring.count)
-                    for p in ring { content.combine(p.latitude); content.combine(p.longitude) }
-                }
-                return content.finalize()
-            }.sorted()
+        hasher.combine(roadIdentities.sorted())
+        for collection in [paths, areas] {
+            let identities = collection.map(Self.identity).sorted()
             hasher.combine(identities)
         }
         for c in crossings { hasher.combine(c.point.latitude); hasher.combine(c.point.longitude); hasher.combine(c.rotation) }
@@ -234,8 +193,12 @@ final class MapSurfaceNetworkRenderer {
                     if let paved = graphic.paved { attributes["paved"] = paved }
                     polygon.attributes = attributes; shapes.append(polygon)
                 }
-                output.shape = MLNShapeCollectionFeature(shapes: shapes)
                 if let style = map.style {
+                    self.installPlanes(Set(result.graphics.filter { $0.part != "crossing" }
+                        .map { PlaneKey(layer: $0.plane.layer, bridge: $0.plane.bridge) }), in: style)
+                    if let latest = self.latestAppearance { self.applyAppearance(in: style, settings: latest.settings, dark: latest.dark) }
+                    output.shape = MLNShapeCollectionFeature(shapes: shapes)
+                    MapDetailPolicy.contentChanged()
                     self.replacePaths(!paths.isEmpty || !areas.isEmpty, in: style)
                     let identities = result.resolvedCrossings.map { index in
                         MapCrosswalkRenderer.identity(latitude: crossings[index].point.latitude, longitude: crossings[index].point.longitude)
@@ -252,6 +215,15 @@ final class MapSurfaceNetworkRenderer {
         }
     }
 
+    /// Czyści tylko raz. Ponowne wysłanie pustego źródła wymuszało nową klatkę,
+    /// a ta kolejne odświeżenie, więc nieruchoma mapa nigdy nie odpoczywała.
+    private func clear(_ output: MLNShapeSource, in style: MLNStyle) {
+        suspend(); replacePaths(false, in: style)
+        guard output.shape != nil else { return }
+        output.shape = nil
+        (style.layer(withIdentifier: Self.original + "point-crossing") as? MLNSymbolStyleLayer)?.predicate = nil
+    }
+
     private func replacePaths(_ enabled: Bool, in style: MLNStyle) {
         guard replacingPaths != enabled else { return }
         replacingPaths = enabled
@@ -264,30 +236,98 @@ final class MapSurfaceNetworkRenderer {
         }
     }
 
+    private static func identity(_ item: MapSurfaceNetworkGeometry.Surface) -> Int {
+        var content = Hasher()
+        content.combine(item.plane); content.combine(item.kind); content.combine(item.paved)
+        for ring in item.rings {
+            content.combine(ring.count)
+            for p in ring { content.combine(p.latitude); content.combine(p.longitude) }
+        }
+        return content.finalize()
+    }
+
+    private func roadSurfaces(in style: MLNStyle, surface: (MLNFeature, [[DetailedRoad.Point]]) -> MapSurfaceNetworkGeometry.Surface,
+                              rings: (MLNPolygon) -> [[DetailedRoad.Point]]) -> [Road] {
+        let shapes = style.source(withIdentifier: DetailedRoadRenderer.surfaceSourceID) as? MLNShapeSource
+        if shapes != nil, let roadCache, roadCache.publication == DetailedRoadRenderer.publication { return roadCache.roads }
+        let features: [MLNFeature]
+        if let shapes {
+            features = (shapes.shape as? MLNShapeCollectionFeature)?.shapes.map { $0 as MLNFeature } ?? []
+        } else if let tiles = style.source(withIdentifier: DetailedRoadRenderer.tileSourceID) as? MLNVectorTileSource,
+                  let layer = style.layer(withIdentifier: DetailedRoadRenderer.prefix + "-0-ground-surface") as? MLNVectorStyleLayer,
+                  let name = layer.sourceLayerIdentifier {
+            features = tiles.features(sourceLayerIdentifiers: [name], predicate: NSPredicate(format: "kind == %@", "surface"))
+        } else { return [] }
+        var roads: [Road] = []
+        for feature in features where feature.attributes["kind"] as? String == "surface"
+            && feature.attributes["renderLevel"] as? String != "underground"
+            && ["exact", "derived", "estimated"].contains(feature.attributes["confidence"] as? String ?? "") {
+            let polygons: [MLNPolygon]
+            if let polygon = feature as? MLNPolygon { polygons = [polygon] }
+            else if let multi = feature as? MLNMultiPolygon { polygons = multi.polygons }
+            else { continue }
+            for polygon in polygons {
+                let item = surface(feature, rings(polygon))
+                guard let outer = item.rings.first, let first = outer.first else { continue }
+                var (south, north, west, east) = (first.latitude, first.latitude, first.longitude, first.longitude)
+                for point in outer {
+                    south = min(south, point.latitude); north = max(north, point.latitude)
+                    west = min(west, point.longitude); east = max(east, point.longitude)
+                }
+                roads.append(Road(surface: item, south: south, west: west, north: north, east: east,
+                                  count: item.rings.reduce(0) { $0 + $1.count }, identity: Self.identity(item)))
+            }
+        }
+        if shapes != nil { roadCache = (DetailedRoadRenderer.publication, roads) }
+        return roads
+    }
+
+    /// Dodaje tylko poziomy obecne w gotowej sieci, zwykle sam grunt i ewentualnie kładkę.
+    private func installPlanes(_ planes: Set<PlaneKey>, in style: MLNStyle) {
+        guard let source = outputSource else { return }
+        let missing = planes.subtracting(installedPlanes).filter { (-3...5).contains($0.layer) }
+        guard !missing.isEmpty else { return }
+        for plane in missing.sorted(by: { $0.layer < $1.layer }) {
+            func id(_ layer: Int, _ part: String) -> String { Self.prefix + "\(layer)-\(plane.bridge)-" + part }
+            let next = installedPlanes.filter { $0.bridge == plane.bridge && $0.layer > plane.layer }.map(\.layer).min()
+            let anchor = next.flatMap { style.layer(withIdentifier: id($0, "surface")) }
+                ?? style.layer(withIdentifier: Self.original + "path-" + (plane.bridge ? "bridge-" : "ground-") + "edge")
+            installedPlanes.insert(plane)
+            for part in ["surface", "paving", "edge"] {
+                let layer = MLNFillStyleLayer(identifier: id(plane.layer, part), source: source)
+                layer.minimumZoomLevel = 18
+                layer.fillAntialiased = NSExpression(forConstantValue: true)
+                let filter = NSPredicate(format: "_layer == %d AND _bridge == %@ AND _part == %@", plane.layer,
+                    NSNumber(value: plane.bridge), part == "paving" ? "surface" : part)
+                layer.predicate = part == "paving" ? NSCompoundPredicate(andPredicateWithSubpredicates: [
+                    // Kostka pasuje do chodnika i placu; ścieżka rowerowa jest gładka.
+                    filter, NSPredicate(format: "paved == true AND class != %@", "cycleway")]) : filter
+                if let anchor { style.insertLayer(layer, below: anchor) } else { style.addLayer(layer) }
+                layerIDs.append(layer.identifier)
+            }
+        }
+        appearanceKey = ""
+    }
+
     private func applyAppearance(in style: MLNStyle, settings: MapSettings, dark: Bool) {
         let key = "\(dark):\(settings.context)"
         guard appearanceKey != key else { return }
         appearanceKey = key
         let quiet = settings.context == .driving ? 0.72 : 1.0
-        let cycle = settings.context == .cycling
-        func rgb(_ hex: UInt32) -> [Any] { ["rgb", (hex >> 16) & 255, (hex >> 8) & 255, hex & 255] }
         for id in layerIDs {
             guard let layer = style.layer(withIdentifier: id) as? MLNFillStyleLayer else { continue }
             if id.hasSuffix("crossing") {
-                layer.fillColor = NSExpression(forConstantValue: UIColor(naviHex: dark ? 0xB8C6CB : 0xFFFFFF))
+                layer.fillColor = MapSurfaceAppearance.Tone.marking.expression(dark: dark)
                 layer.fillOpacity = NSExpression(forConstantValue: 0.92)
             } else if id.hasSuffix("edge") {
-                layer.fillColor = NSExpression(forConstantValue: UIColor(naviHex: dark ? 0x42434A : 0xD5D3CF))
+                layer.fillColor = MapSurfaceAppearance.Tone.kerb.expression(dark: dark)
                 // Keep coplanar surfaces out of the opaque depth-writing pass.
                 layer.fillOpacity = NSExpression(forConstantValue: quiet * 0.995)
             } else if id.hasSuffix("paving") {
-                layer.fillPattern = NSExpression(forConstantValue: MapEnvironmentStyle.prefix + "paving-" + (dark ? "night" : "day"))
+                layer.fillPattern = NSExpression(forConstantValue: MapSurfaceAppearance.pavingName(dark: dark))
                 layer.fillOpacity = NSExpression(forConstantValue: settings.context == .driving ? 0.04 : 0.08)
             } else {
-                layer.fillColor = NSExpression(mglJSONObject: ["case", ["==", ["get", "paved"], false],
-                    rgb(dark ? 0x3B3932 : 0xE5DFD0), ["match", ["get", "class"],
-                    "cycleway", rgb(cycle ? (dark ? 0x699594 : 0xB5D2C8) : (dark ? 0x333B3B : 0xE1E9DE)),
-                    "pedestrian", rgb(dark ? 0x363538 : 0xEDE8DF), rgb(dark ? 0x313238 : 0xF4F1EC)]])
+                layer.fillColor = NSExpression(mglJSONObject: MapSurfaceAppearance.pathColor(dark: dark, cycling: settings.context == .cycling))
                 // Keep coplanar surfaces out of the opaque depth-writing pass.
                 layer.fillOpacity = NSExpression(forConstantValue: quiet * 0.995)
             }

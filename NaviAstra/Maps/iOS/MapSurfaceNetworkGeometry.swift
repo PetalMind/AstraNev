@@ -4,6 +4,8 @@ import Foundation
 
 /// Presentation geometry only. Provider paths remain the authority for access and routing.
 nonisolated enum MapSurfaceNetworkGeometry {
+    /// Widoczna szerokość krawężnika na zewnątrz chodnika, w metrach.
+    static let kerbWidth = 0.12
     typealias Point = DetailedRoad.Point
     typealias Vector = DetailedRoadGeometry.Vector
     struct Plane: Hashable, Sendable {
@@ -280,7 +282,7 @@ nonisolated enum MapSurfaceNetworkGeometry {
         }
         for (region, surface) in envelopes {
             try Task.checkCancellation()
-            var outline = surface.copy(strokingWithWidth: 0.16, lineCap: .round, lineJoin: .round, miterLimit: 2)
+            var outline = surface.copy(strokingWithWidth: 2 * kerbWidth, lineCap: .round, lineJoin: .round, miterLimit: 2)
             if let road = roadMasks[region.plane] {
                 // Subtracting asphalt closes the polygon at its mouth. That closing
                 // edge is not a kerb across the sidewalk: leave just the road's casing.

@@ -7,12 +7,13 @@ import UIKit
 /// Fine details are opt-in via a real TileJSON endpoint, never generated from missing OSM tags.
 @MainActor
 enum MapEnvironmentStyle {
+    private typealias Surface = MapSurfaceAppearance.Tone
     static let prefix = "naviastra-environment-"
 
     static func configure(in style: MLNStyle) {
         guard let source = style.source(withIdentifier: "openmaptiles") else { return }
         for dark in [false, true] {
-            style.setImage(pavingPattern(dark: dark), forName: pavingName(dark))
+            style.setImage(pavingPattern(dark: dark), forName: MapSurfaceAppearance.pavingName(dark: dark))
         }
         // Liberty omits farmland and some small leisure areas, although the tiles contain them.
         if let anchor = style.layers.first(where: { ($0 as? MLNVectorStyleLayer)?.sourceLayerIdentifier == "waterway" }) {
@@ -52,7 +53,7 @@ enum MapEnvironmentStyle {
                 path.predicate, NSPredicate(format: "subclass == %@", "steps")
             ].compactMap { $0 })
             steps.minimumZoomLevel = 18
-            steps.lineDashPattern = NSExpression(forConstantValue: [0.35, 1.3])
+            steps.lineDashPattern = NSExpression(forConstantValue: MapSurfaceAppearance.stepsDash)
             style.insertLayer(steps, above: path)
         }
         // Real rail centerlines; offset rails and sleepers are a cartographic symbol, not a survey.
@@ -66,10 +67,8 @@ enum MapEnvironmentStyle {
                 track.sourceLayerIdentifier = rail.sourceLayerIdentifier
                 track.predicate = rail.predicate
                 track.minimumZoomLevel = 17
-                track.lineOffset = NSExpression(mglJSONObject: [
-                    "interpolate", ["exponential", 1.4], ["zoom"], 17, Double(side), 20, Double(side) * 3.5
-                ])
-                track.lineWidth = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"], 17, 0.6, 20, 1.1])
+                track.lineOffset = MapSurfaceAppearance.railOffset(side: Double(side))
+                track.lineWidth = MapSurfaceAppearance.lineWidth(meters: 0.1, minimum: 0.7)
                 style.insertLayer(track, above: rail)
             }
         }
@@ -114,10 +113,9 @@ enum MapEnvironmentStyle {
     static func apply(to style: MLNStyle, settings: MapSettings, dark: Bool) {
         let navigating = settings.context.isNavigating
         let cycling = settings.context == .cycling
-        let path = constantColor(dark ? 0x313238 : 0xF4F1EC)
-        let edge = constantColor(dark ? 0x42434A : 0xD5D3CF)
-        let cycle = constantColor(cycling ? (dark ? 0x699594 : 0xB5D2C8) : (dark ? 0x333B3B : 0xE1E9DE))
-        let shared = constantColor(cycling ? (dark ? 0x748F88 : 0xC4D7C9) : (dark ? 0x383A37 : 0xEBEBDD))
+        let path = Surface.pavement.expression(dark: dark), edge = Surface.kerb.expression(dark: dark)
+        let cycle = (cycling ? Surface.cyclewayFocus : .cycleway).expression(dark: dark)
+        let shared = constantColor(cycling ? (dark ? 0x748F88 : 0xC4D7C9) : (dark ? 0x2B3A40 : 0xE9F0EA))
         // MapLibre 6.29's multi-branch case serializer cannot encode a compound
         // predicate in MLN_IF. Nested binary conditionals preserve the same priority.
         let cycleColor = NSExpression(forMLNConditional: NSPredicate(format: "subclass == %@", "cycleway"),
@@ -138,10 +136,10 @@ enum MapEnvironmentStyle {
                     fill.fillPattern = nil
                     fill.minimumZoomLevel = 16
                     fill.fillColor = pathColor
-                    fill.fillOutlineColor = constantColor(dark ? 0x42434A : 0xD5D3CF)
+                    fill.fillOutlineColor = edge
                     fill.fillOpacity = fade(16, 17, maximum: opacity)
                 } else if fill.identifier == prefix + "paving" {
-                    fill.fillPattern = NSExpression(forConstantValue: pavingName(dark))
+                    fill.fillPattern = NSExpression(forConstantValue: MapSurfaceAppearance.pavingName(dark: dark))
                     fill.fillOpacity = fade(17, 18, maximum: navigating ? 0.04 : 0.08)
                 }
             }
@@ -153,26 +151,24 @@ enum MapEnvironmentStyle {
                     line.lineColor = casing ? edge : pathColor
                     line.lineCap = NSExpression(forConstantValue: "round")
                     line.lineJoin = NSExpression(forConstantValue: "round")
-                    line.lineWidth = pathWidth(casing: casing)
+                    line.lineWidth = MapSurfaceAppearance.pathWidth(edge: casing)
                     line.lineOpacity = fade(16, 17, maximum: opacity)
                     if id.hasSuffix("-steps") {
-                        line.lineColor = constantColor(dark ? 0x66676A : 0xBCB9B2)
-                        line.lineWidth = pathWidth(casing: false)
-                        line.lineOpacity = fade(18, 18.5, maximum: 0.65)
+                        line.lineColor = Surface.steps.expression(dark: dark)
+                        line.lineCap = NSExpression(forConstantValue: "butt")
+                        line.lineOpacity = fade(18, 18.5, maximum: 0.8)
                     } else {
                         // Solid ribbons represent mapped paths; the old dashed stroke looked like a road marking.
                         line.lineDashPattern = nil
                     }
                 } else if id.contains("rail") {
                     let strength = id.contains("transit") ? railOpacity * 0.75 : railOpacity
-                    line.lineColor = constantColor(dark ? 0x687279 : 0xA5AAA9)
+                    line.lineColor = (id.contains("hatching") ? Surface.sleeper : .rail).expression(dark: dark)
                     line.lineOpacity = NSExpression(forConstantValue: strength)
                     if id.contains("hatching") {
                         line.minimumZoomLevel = 17
-                        line.lineWidth = NSExpression(mglJSONObject: [
-                            "interpolate", ["exponential", 1.4], ["zoom"], 17, 3, 20, 8
-                        ])
-                        line.lineDashPattern = NSExpression(forConstantValue: [0.25, 2.5])
+                        line.lineWidth = MapSurfaceAppearance.lineWidth(meters: MapSurfaceAppearance.sleeperLength, minimum: 3)
+                        line.lineDashPattern = NSExpression(forConstantValue: MapSurfaceAppearance.sleeperDash)
                         line.lineOpacity = fade(17, 17.7, maximum: strength)
                     } else if !id.hasPrefix(prefix) {
                         line.lineWidth = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"], 12, 0.3, 15, 0.65, 17, 0.8])
@@ -209,15 +205,9 @@ enum MapEnvironmentStyle {
         ["yes", "designated"], ["yes", "designated"], ["footway", "path", "cycleway"]
     )
 
-    private static func pathWidth(casing: Bool) -> NSExpression {
-        let addition = casing ? 1.0 : 0.0
-        return NSExpression(mglJSONObject: ["interpolate", ["exponential", 1.6], ["zoom"],
-            16, 1.5 + addition, 17, 3.5 + addition, 18, 6 + addition, 20, 16 + addition])
-    }
-
     static func landuseColor(dark: Bool) -> NSExpression {
         NSExpression(mglJSONObject: ["match", ["get", "class"],
-            "parking", rgb(dark ? 0x303238 : 0xE3E2DE),
+            "parking", Surface.parking.json(dark: dark),
             ["pitch", "playground", "stadium", "track"], rgb(dark ? 0x33443C : 0xD8E2D1),
             "cemetery", rgb(dark ? 0x2F3C32 : 0xD5DFCD),
             ["school", "hospital", "university", "college", "kindergarten"], rgb(dark ? 0x33343A : 0xE9E5DF),
@@ -226,14 +216,10 @@ enum MapEnvironmentStyle {
     }
 
     private static func fade(_ start: Double, _ end: Double, maximum: Double) -> NSExpression {
-        NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"], start, 0, end, maximum])
+        MapSurfaceAppearance.fade(start, end, maximum: maximum)
     }
-    // JSON colors must have an explicit color type; a bare string stays NSString in NSExpression.
-    private static func rgb(_ value: UInt32) -> [Any] {
-        ["rgb", (value >> 16) & 0xFF, (value >> 8) & 0xFF, value & 0xFF]
-    }
-    private static func constantColor(_ value: UInt32) -> NSExpression { NSExpression(forConstantValue: UIColor(naviHex: value)) }
-    private static func pavingName(_ dark: Bool) -> String { prefix + "paving-" + (dark ? "night" : "day") }
+    private static func rgb(_ value: UInt32) -> [Any] { MapSurfaceAppearance.rgb(value) }
+    private static func constantColor(_ value: UInt32) -> NSExpression { MapSurfaceAppearance.color(value) }
     private static func pavingPattern(dark: Bool) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1

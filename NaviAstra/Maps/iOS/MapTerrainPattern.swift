@@ -14,7 +14,7 @@ enum MapTerrainPattern {
             case .forestGround: return dark ? 0x293A2D : 0xB9C6A4
             case .sand: return dark ? 0x4A4435 : 0xEEE5CF
             case .rock: return dark ? 0x3C4142 : 0xD6D7D2
-            case .asphalt: return dark ? 0x303238 : 0xDAD9D5
+            case .asphalt: return dark ? 0x333D49 : 0xD9DDE2
             }
         }
 

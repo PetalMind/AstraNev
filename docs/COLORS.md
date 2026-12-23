@@ -76,10 +76,18 @@ Szkło jest warstwą pływającą nad mapą, a płytki leżą na nim lub na tle 
 | Drogi lokalne z daleka | `#FFFFFF` z obrysem `#D8D5CF` | `#36414D` z obrysem `#0F1319` |
 | Drogi główne z daleka — eksploracja | `#FFE9AE` z obrysem `#E3CD94` | `#5A6979` |
 | Drogi główne — aktywna nawigacja | jak w eksploracji | `#4C5B6B` |
-| Asfalt z bliska | `#D5DAE1` z obrysem `#BDC2C9` | `#3A4552`; szczegółowe jezdnie z obrysem `#4C5763` |
+| Asfalt z bliska | `#D5DAE1` z obrysem `#BDC2C9` | `#3A4552` z obrysem `#4C5763` |
+| Oznakowanie poziome | `#FFFFFF` | `#B8C6CB` |
+| Chodnik | `#FCFBF9` | `#2A323C` |
+| Plac i deptak | `#F1EADD` | `#303742` |
+| Ścieżka rowerowa | `#D9E8DF`, w trybie rowerowym `#B5D2C8` | `#2C4143`, w trybie rowerowym `#699594` |
+| Droga nieutwardzona | `#E9E0CC` | `#38362F` |
+| Krawężnik | `#C9CBCC` | `#46515E` |
+| Parking | `#E2E5E9` | `#2D3641` |
+| Szyny i podkłady | `#949CA3`, `#C3BDB3` | `#77838E`, `#474E57` |
 | Etykiety | `#35414C` | `#D8E0E8` |
 
-Między zoomem 15,4 a 16,6 drogi przechodzą z koloru klasy w kolor asfaltu, na którym widać białe oznakowanie. W nocy drogi główne pozostają jaśniejsze od lokalnych także z bliska. Szerokość dróg rośnie z powiększeniem. Podczas prowadzenia przecznice mają pełne krycie, a nazwy mniejszych ulic 75%. Linia aktywnej trasy rośnie razem z drogą i nie ma białej smugi pośrodku; biały wzór zachowuje tylko trasa rowerowa. Dekoracyjne wzory lasu i fal wody dodają teksturę, ale nie wprowadzają nowego kodu znaczeniowego.
+Między zoomem 15,4 a 16,6 drogi przechodzą z koloru klasy w kolor asfaltu, na którym widać białe oznakowanie. Od iOS 1.1.200 dotyczy to także nocy: drogi główne wyróżniają się z daleka, a z bliska mają ten sam asfalt co lokalne i szczegółowe. Szerokość dróg rośnie z powiększeniem. Podczas prowadzenia przecznice mają pełne krycie, a nazwy mniejszych ulic 75%. Linia aktywnej trasy rośnie razem z drogą i nie ma białej smugi pośrodku; biały wzór zachowuje tylko trasa rowerowa. Dekoracyjne wzory lasu i fal wody dodają teksturę, ale nie wprowadzają nowego kodu znaczeniowego.
 
 ### Łagodniejsza prezentacja wód na iOS — 14 października 2026 r.
 
@@ -92,6 +100,7 @@ Jedna tekstura krótkich, jasnych refleksów pojawia się płynnie między zoome
 - `NaviAstra/App/ColorPalette.swift` i `NaviAstra/Assets.xcassets/AccentColor.colorset/Contents.json` — tokeny i akcent marki.
 - `NaviAstra/App/UI/Glass/AstraGlass.swift` — szkło, panele, płytki i tło ekranów.
 - `NaviAstra/App/UI/NavigationChrome.swift`, `NaviAstra/Navigation/UI/ManeuverLens.swift` — panel prowadzenia i soczewka manewru.
+- `NaviAstra/Maps/iOS/MapSurfaceAppearance.swift` — barwy i wymiary jezdni, chodników, parkingów, torów i oznakowania.
 - `NaviAstra/Maps/MapLibreStyle.swift` — kolorystyka bazowej mapy i jej uspokojenie podczas prowadzenia.
 - `NaviAstra/Maps/iOS/RouteLayerRenderer.swift`, `NaviAstra/Maps/MapLibreView.swift` — kolor, grubość, obrysy i wzory tras.
 - `NaviAstra/Traffic/TrafficProvider.swift` i `NaviAstra/Traffic/RouteTrafficMonitor.swift` — kolory ruchu, alerty i zamknięcia.

@@ -14,7 +14,7 @@ enum MapCrosswalkAppearance {
         return UIGraphicsImageRenderer(size: CGSize(width: 36, height: 16), format: format).image { renderer in
             let context = renderer.cgContext
             // Match the road paint, with transparent gaps exposing the actual asphalt.
-            context.setFillColor(UIColor(naviHex: dark ? 0xB8C6CB : 0xFFFFFF).cgColor)
+            context.setFillColor(MapSurfaceAppearance.Tone.marking.uiColor(dark: dark).cgColor)
             for column in 0..<8 {
                 context.fill(CGRect(x: 3 + CGFloat(column) * 4, y: 2, width: 2, height: 12))
             }
@@ -66,6 +66,7 @@ final class MapCrosswalkRenderer {
     private struct Cell: Hashable {
         let x: Int
         let y: Int
+        init(x: Int, y: Int) { self.x = x; self.y = y }
         init(_ point: SIMD2<Double>) {
             x = Int(floor(point.x / 24))
             y = Int(floor(point.y / 24))
@@ -90,10 +91,10 @@ final class MapCrosswalkRenderer {
         }
         // Coalesce tile/frame updates and retain a trailing refresh after rendering stops.
         let elapsed = Date().timeIntervalSince(refreshedAt)
-        if elapsed < MapDetailPolicy.refreshInterval {
+        if elapsed < MapDetailPolicy.stageInterval {
             if refreshTask == nil {
                 refreshTask = Task { [weak self, weak map] in
-                    do { try await Task.sleep(for: .seconds(MapDetailPolicy.refreshInterval - elapsed)) } catch { return }
+                    do { try await Task.sleep(for: .seconds(MapDetailPolicy.stageInterval - elapsed)) } catch { return }
                     guard let self, let map else { return }
                     self.refreshTask = nil
                     self.refresh(on: map, enabled: enabled)
@@ -153,9 +154,17 @@ final class MapCrosswalkRenderer {
                             rotation: Self.axis(atan2(delta.x, delta.y) * 180 / .pi))
                         let lower = Cell(SIMD2(min(start.x, end.x) - 4, min(start.y, end.y) - 4))
                         let upper = Cell(SIMD2(max(start.x, end.x) + 4, max(start.y, end.y) + 4))
-                        for cell in nearby where cell.x >= lower.x && cell.x <= upper.x
-                            && cell.y >= lower.y && cell.y <= upper.y {
-                            grid[cell, default: []].append(segment)
+                        // Odcinek zajmuje zwykle kilka komórek, a przejść w widoku bywają setki.
+                        if (upper.x - lower.x + 1) * (upper.y - lower.y + 1) <= nearby.count {
+                            for x in lower.x...upper.x { for y in lower.y...upper.y {
+                                let cell = Cell(x: x, y: y)
+                                if nearby.contains(cell) { grid[cell, default: []].append(segment) }
+                            } }
+                        } else {
+                            for cell in nearby where cell.x >= lower.x && cell.x <= upper.x
+                                && cell.y >= lower.y && cell.y <= upper.y {
+                                grid[cell, default: []].append(segment)
+                            }
                         }
                     }
                 }
@@ -211,6 +220,7 @@ final class MapCrosswalkRenderer {
         guard signature != updated else { return }
         signature = updated
         output.shape = MLNShapeCollectionFeature(shapes: points)
+        MapDetailPolicy.contentChanged()
     }
 
     static func identity(latitude: Double, longitude: Double) -> String {

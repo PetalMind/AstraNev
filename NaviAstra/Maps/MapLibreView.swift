@@ -815,11 +815,12 @@ struct MapLibreView: UIViewRepresentable {
                 updatePositionMarker(bearing: puckEngine.frame()?.bearing)
                 return
             }
-            if followCameraTransition != nil, parent.state.cameraState.usesNavigationPerspective {
-                let now = CACurrentMediaTime()
-                guard now - lastFollowDetailRefresh >= 0.1 else { return }
-                lastFollowDetailRefresh = now
-            }
+            let following = followCameraTransition != nil && parent.state.cameraState.usesNavigationPerspective
+            // Strzałka reaguje w każdej klatce gestu; podczas podążania prowadzi ją zegar znacznika.
+            if !following { updatePositionMarker(bearing: puckEngine.frame()?.bearing) }
+            let now = CACurrentMediaTime()
+            guard now - lastFollowDetailRefresh >= 0.1 else { return }
+            lastFollowDetailRefresh = now
             navigationStyle.updateBuildingFacadeVisibility(on: mapView, settings: parent.settings,
                 dark: usesDarkMapAppearance, renderingEnabled: parent.scene.energyPolicy.mapRenderingEnabled)
             updatePOIZoomDensity(on: mapView)
@@ -827,7 +828,7 @@ struct MapLibreView: UIViewRepresentable {
                 selected: parent.scene.selectedPlace)
             navigationStyle.refreshCrosswalks(on: mapView, settings: parent.settings,
                 renderingEnabled: parent.scene.energyPolicy.mapRenderingEnabled)
-            updatePositionMarker(bearing: puckEngine.frame()?.bearing)
+            if following { updatePositionMarker(bearing: puckEngine.frame()?.bearing) }
         }
 
         func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
@@ -837,13 +838,17 @@ struct MapLibreView: UIViewRepresentable {
 
         nonisolated func mapView(_ mapView: MLNMapView, tileDidTriggerAction operation: MLNTileOperation,
                                 x: Int, y: Int, z: Int, wrap: Int, overscaledZ: Int, sourceID: String) {
-            guard sourceID.hasPrefix(SatelliteTileRecovery.sourcePrefix),
-                  operation == .error || operation == .endParse else { return }
+            let satellite = sourceID.hasPrefix(SatelliteTileRecovery.sourcePrefix)
+            guard operation == .endParse || (satellite && operation == .error) else { return }
             let mapID = ObjectIdentifier(mapView)
             // MapLibre delivers tile events from worker threads. Keep every
             // mutation of style sources and layers on the main actor.
             Task { @MainActor [weak self] in
                 guard let self, let currentMap = self.map, ObjectIdentifier(currentMap) == mapID else { return }
+                guard satellite else {
+                    if MapTilerEnvironmentStyle.suppliesDetails(sourceID) { MapDetailPolicy.contentChanged() }
+                    return
+                }
                 self.navigationStyle.satelliteTileOperation(operation, sourceID: sourceID,
                     tile: SatelliteTileAddress(x: x, y: y, z: z))
             }

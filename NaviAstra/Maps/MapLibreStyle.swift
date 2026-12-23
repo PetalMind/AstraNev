@@ -63,6 +63,12 @@ final class NaviAstraMapStyle {
     private var detailRoute: [CLLocationCoordinate2D] = []
     private var detailEnabled = false
     private var detailGeneration = 0
+    private var detailStage = 0
+    private var detailPending = false
+    private var detailKey = ""
+    private var detailChangedAt = Date.distantPast
+    private var detailLongestStage = 0.0
+    private var modelInputsKey = 0
     private var lastDetailLog = Date.distantPast
     private let detailLogger = Logger(subsystem: "NaviAstra", category: "MapDetails")
     private let crosswalkRenderer = MapCrosswalkRenderer()
@@ -150,10 +156,11 @@ final class NaviAstraMapStyle {
                                                : NaviAstraColorPalette.mapMainRoadNightExploration
         let asphalt = dark ? NaviAstraColorPalette.mapAsphaltNight : NaviAstraColorPalette.mapAsphaltDay
         let majorRoad = roadColor(far: dark ? mainRoadNight : NaviAstraColorPalette.mapMainRoadDay,
-                                  close: dark ? mainRoadNight : asphalt)
+                                  close: asphalt)
         let minorRoad = roadColor(far: dark ? NaviAstraColorPalette.mapLocalRoadNight
                                             : NaviAstraColorPalette.mapLocalRoadDay, close: asphalt)
-        let nearOutline = dark ? NaviAstraColorPalette.mapRoadOutlineNight
+        // Te same barwy ma szczegółowa jezdnia, więc jej pojawienie się nie zmienia odcienia drogi.
+        let nearOutline = dark ? NaviAstraColorPalette.mapAsphaltOutlineNight
                                : NaviAstraColorPalette.mapAsphaltOutlineDay
         let majorOutline = roadColor(far: dark ? NaviAstraColorPalette.mapRoadOutlineNight
                                                : NaviAstraColorPalette.mapMainRoadOutlineDay, close: nearOutline)
@@ -405,7 +412,7 @@ final class NaviAstraMapStyle {
             if let layer = layer as? MLNLineStyleLayer, layer.sourceLayerIdentifier == "transportation",
                !layer.identifier.contains("rail"), !layer.identifier.contains("hatching") {
                 let id = layer.identifier
-                layer.lineWidth = roadWidth(for: id)
+                layer.lineWidth = MapSurfaceAppearance.roadWidth(for: id)
             }
         }
         installVegetationPatternLayers(in: style)
@@ -434,39 +441,10 @@ final class NaviAstraMapStyle {
         }
     }
 
-    /// Szerokość jezdni rośnie z powiększeniem, ale pozostaje węższa od rzeczywistej,
-    /// aby szczegółowy asfalt przykrywał ją bez wystających brzegów.
-    private func roadWidth(for id: String) -> NSExpression {
-        // Szerokości dla zoomu 10, 15, 17, 18 i 20.
-        let widths: [Double]
-        if id.contains("path") || id.contains("pedestrian") {
-            widths = [0.4, 1.35, 2.2, 3, 5]
-        } else if id.contains("service") || id.contains("track") {
-            widths = [0.2, 1.6, 5.5, 10, 28]
-        } else if id.contains("link") {
-            widths = [0.6, 3.8, 11, 19, 54]
-        } else if id.contains("motorway") || id.contains("trunk") || id.contains("primary") {
-            widths = [1.5, 6.5, 20, 34, 96]
-        } else if id.contains("secondary") || id.contains("tertiary") {
-            widths = [0.5, 4.6, 14, 25, 72]
-        } else {
-            widths = [0.4, 3, 10, 18, 52]
-        }
-        let outline: [Double] = id.contains("casing") ? [0.4, 1.5, 2, 2.4, 3] : [0, 0, 0, 0, 0]
-        var stops: [Any] = ["interpolate", ["exponential", 1.4], ["zoom"]]
-        for (index, zoom) in [10, 15, 17, 18, 20].enumerated() {
-            stops += [zoom, widths[index] + outline[index]]
-        }
-        return NSExpression(mglJSONObject: stops)
-    }
-
     /// Z daleka droga ma kolor swojej klasy, a z bliska kolor asfaltu.
     private func roadColor(far: UInt32, close: UInt32) -> NSExpression {
-        func rgb(_ value: UInt32) -> [Any] {
-            ["rgb", (value >> 16) & 0xFF, (value >> 8) & 0xFF, value & 0xFF]
-        }
-        return NSExpression(mglJSONObject: [
-            "interpolate", ["linear"], ["zoom"], 15.4, rgb(far), 16.6, rgb(close)
+        NSExpression(mglJSONObject: [
+            "interpolate", ["linear"], ["zoom"], 15.4, MapSurfaceAppearance.rgb(far), 16.6, MapSurfaceAppearance.rgb(close)
         ])
     }
 
@@ -799,6 +777,13 @@ final class NaviAstraMapStyle {
             return .init(coordinate: place.destination.coordinate.cl, kind: kind, category: kind == .charger ? .charging : .shopping,
                          identity: place.osmID ?? "", label: place.destination.name, priority: 3)
         }
+        var hasher = Hasher()
+        for point in points {
+            hasher.combine(point.identity); hasher.combine(point.kind); hasher.combine(point.label)
+            hasher.combine(point.coordinate.latitude); hasher.combine(point.coordinate.longitude)
+        }
+        let key = hasher.finalize()
+        if modelInputsKey != key { modelInputsKey = key; MapDetailPolicy.contentChanged() }
         streetFurnitureRenderer.additionalPoints = points
         scheduleDetails()
     }
@@ -824,6 +809,9 @@ final class NaviAstraMapStyle {
         detailEnabled = false
         detailWork?.cancel()
         detailWork = nil
+        detailStage = 0
+        detailPending = false
+        detailKey = ""
         buildingFallbackRenderer.suspend()
         crosswalkRenderer.suspend()
         surfaceNetworkRenderer.suspend()
@@ -834,32 +822,81 @@ final class NaviAstraMapStyle {
     }
 
     private func scheduleDetails() {
-        guard detailEnabled, detailWork == nil else { return }
-        let delay = max(0, MapDetailPolicy.refreshInterval - Date().timeIntervalSince(lastDetailRefresh))
+        guard detailEnabled else { return }
+        guard detailWork == nil else {
+            // Zmiana w połowie obiegu dotyczy też etapów już wykonanych.
+            if detailStage > 0 { detailPending = true }
+            return
+        }
+        enqueueDetailStage(after: max(0, MapDetailPolicy.refreshInterval - Date().timeIntervalSince(lastDetailRefresh)))
+    }
+
+    /// Każdy etap dostaje własną klatkę. Wcześniej wszystkie działały jednym blokiem,
+    /// który przy gęstej zabudowie przekraczał czas klatki i zacinał przesuwanie mapy.
+    private func enqueueDetailStage(after delay: TimeInterval) {
         let generation = detailGeneration
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.detailGeneration == generation else { return }
-            self.detailWork = nil
-            guard self.detailEnabled, let map = self.detailMap, let settings = self.detailSettings else { return }
-            let started = Date()
-            self.lastDetailRefresh = .now
-            self.buildingFallbackRenderer.refresh(on: map, settings: settings)
-            self.crosswalkRenderer.refresh(on: map, enabled: settings.baseMap != .satellite)
-            self.surfaceNetworkRenderer.refresh(on: map, settings: settings, dark: self.poiDark)
-            self.sportSurfaceRenderer.refresh(on: map, settings: settings, dark: self.poiDark, enabled: true)
-            self.streetFurnitureRenderer.refresh(on: map, settings: settings, enabled: true,
-                focus: self.detailFocus, route: self.detailRoute, routeFilter: self.poiRouteFilter)
-            self.poiVisualRenderer.refresh(on: map, settings: settings, dark: self.poiDark, selected: self.detailSelected)
-            #if DEBUG
-            if Date().timeIntervalSince(self.lastDetailLog) >= 10 {
-                self.lastDetailLog = .now
-                let milliseconds = Date().timeIntervalSince(started) * 1_000
-                self.detailLogger.debug("Map detail update: \(milliseconds) ms")
-            }
-            #endif
+            self.runDetailStage()
         }
         detailWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func runDetailStage() {
+        detailWork = nil
+        guard detailEnabled, let map = detailMap, let settings = detailSettings else { detailStage = 0; return }
+        let started = Date()
+        if detailStage == 0 {
+            guard detailsNeedRefresh(on: map, settings: settings, now: started) else { return }
+            lastDetailRefresh = started
+            detailLongestStage = 0
+        }
+        switch detailStage {
+        case 0: buildingFallbackRenderer.refresh(on: map, settings: settings)
+        case 1: crosswalkRenderer.refresh(on: map, enabled: settings.baseMap != .satellite)
+        case 2: surfaceNetworkRenderer.refresh(on: map, settings: settings, dark: poiDark)
+        case 3: sportSurfaceRenderer.refresh(on: map, settings: settings, dark: poiDark, enabled: true)
+        case 4: streetFurnitureRenderer.refresh(on: map, settings: settings, enabled: true,
+                    focus: detailFocus, route: detailRoute, routeFilter: poiRouteFilter)
+        default: poiVisualRenderer.refresh(on: map, settings: settings, dark: poiDark, selected: detailSelected)
+        }
+        detailLongestStage = max(detailLongestStage, Date().timeIntervalSince(started) * 1_000)
+        guard detailStage >= 5 else {
+            detailStage += 1
+            enqueueDetailStage(after: 1.0 / 60)
+            return
+        }
+        detailStage = 0
+        #if DEBUG
+        if Date().timeIntervalSince(lastDetailLog) >= 10 {
+            lastDetailLog = .now
+            let milliseconds = detailLongestStage
+            detailLogger.debug("Map detail update, longest stage: \(milliseconds) ms")
+        }
+        #endif
+        if detailPending { detailPending = false; scheduleDetails() }
+    }
+
+    /// Nieruchoma mapa bez nowych danych nie musi się przeliczać. Zapas po ostatniej zmianie
+    /// czeka na kafle, które są już wczytane, ale jeszcze nie trafiły do klatki.
+    private func detailsNeedRefresh(on map: MLNMapView, settings: MapSettings, now: Date) -> Bool {
+        let center = map.centerCoordinate, camera = map.camera
+        var hasher = Hasher()
+        for value in [center.latitude * 1_000_000, center.longitude * 1_000_000, map.zoomLevel * 200,
+                      Double(camera.pitch) * 10, camera.heading * 10, Double(map.bounds.width), Double(map.bounds.height),
+                      Double(map.contentInset.top), Double(map.contentInset.bottom)] { hasher.combine(value.rounded()) }
+        hasher.combine(settings.roadPOICategories)
+        if let focus = detailFocus {
+            hasher.combine((focus.latitude * 100_000).rounded()); hasher.combine((focus.longitude * 100_000).rounded())
+        }
+        let key = "\(hasher.finalize()):\(MapDetailPolicy.contentRevision):\(MapDetailPolicy.constrained):\(poiDark):\(lastKey):\(poiRouteFilterKey):\(detailSelected?.id.uuidString ?? "")"
+        guard key == detailKey else {
+            detailKey = key
+            detailChangedAt = now
+            return true
+        }
+        return now.timeIntervalSince(detailChangedAt) < 2.5 || now.timeIntervalSince(lastDetailRefresh) >= 10
     }
 
     private func color(_ hex: UInt32) -> UIColor {

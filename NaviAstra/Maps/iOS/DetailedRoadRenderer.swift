@@ -7,9 +7,18 @@ import UIKit
 @MainActor
 final class DetailedRoadRenderer {
     private enum Group: String, CaseIterable { case surface, lanes, arrows }
-    private let prefix = "naviastra-detailed-roads"
+    static let prefix = "naviastra-detailed-roads"
+    static let surfaceSourceID = prefix + "-surface-source"
+    static let tileSourceID = prefix + "-tiles-source"
+    /// Rośnie przy każdej publikacji jezdni; sieć chodników przelicza maskę tylko wtedy.
+    private(set) static var publication = 0
+    private struct Plane: Hashable { let level: Int; let bridge: Bool }
+    private static let kinds: [DetailedRoadGraphic.Kind] = [.casing, .surface, .junction, .gore, .edge, .separator, .center, .sharedBoundary, .arrow]
+    private let prefix = DetailedRoadRenderer.prefix
     private let provider: any DetailedRoadDataProvider
     private var layerIDs: [String] = []
+    private var installedPlanes: Set<Plane> = []
+    private var dataPlanes: Set<Plane> = []
     private var query: DetailedRoadQuery?
     private var task: Task<Void, Never>?
     private var isFetching = false
@@ -35,7 +44,7 @@ final class DetailedRoadRenderer {
     }
     func didLoadStyle(on map: MLNMapView) {
         stop()
-        layerIDs = []
+        layerIDs = []; installedPlanes = []
         // Sprite identities belong to retained features, even after replacing the style.
         dark = nil
         configure(on: map)
@@ -162,6 +171,8 @@ final class DetailedRoadRenderer {
     }
     private func publish(on map: MLNMapView) {
         guard case .shapes = provider.sourceConfiguration else { return }
+        Self.publication &+= 1
+        MapDetailPolicy.contentChanged()
         for group in Group.allCases {
             (map.style?.source(withIdentifier: shapeID(group)) as? MLNShapeSource)?.shape = collection(group)
         }
@@ -172,10 +183,14 @@ final class DetailedRoadRenderer {
         guard generation == token else { return }
         var nextFeatures: [Group: [MLNShape & MLNFeature]] = [:]
         var usedSprites: Set<String> = []
+        var planes: Set<Plane> = []
         for (index, graphic) in graphics.enumerated() {
             if index.isMultiple(of: 128) {
                 await Task.yield(); try Task.checkCancellation()
                 guard generation == token else { return }
+            }
+            if graphic.renderLevel != .underground, (-3...5).contains(graphic.level) {
+                planes.insert(Plane(level: graphic.level, bridge: graphic.bridge))
             }
             var points = graphic.points.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
             let turnType = graphic.turnTypes.joined(separator: ";")
@@ -204,6 +219,7 @@ final class DetailedRoadRenderer {
             }
         }
         features = nextFeatures
+        dataPlanes = planes
         configure(on: map)
         if let style = map.style {
             for name in usedSprites where style.image(forName: name) == nil {
@@ -218,11 +234,9 @@ final class DetailedRoadRenderer {
 
     private func configure(on map: MLNMapView) {
         // All detailed road layers and data start at zoom 16. The initial
-        // browsing map can render without creating 162 invisible layers.
+        // browsing map can render without them.
         guard map.zoomLevel >= 16, let style = map.style else { return }
         let sourceIdentifier: String
-        var sources: [Group: MLNSource] = [:]
-        var sourceLayers: [Group: String] = [:]
         switch provider.sourceConfiguration {
         case .shapes:
             sourceIdentifier = shapeID(.surface)
@@ -231,24 +245,43 @@ final class DetailedRoadRenderer {
                     let source = MLNShapeSource(identifier: shapeID(group), shape: collection(group), options: [
                         .maximumZoomLevel: 19, .buffer: 64, .simplificationTolerance: 0.1
                     ])
-                    style.addSource(source); sources[group] = source
+                    style.addSource(source)
                 }
             }
         case .vectorTiles(let configuration):
-            sourceIdentifier = prefix + "-tiles-source"
+            sourceIdentifier = Self.tileSourceID
             if style.source(withIdentifier: sourceIdentifier) == nil {
-                let source = MLNVectorTileSource(identifier: sourceIdentifier, configurationURL: configuration.tileJSONURL)
-                style.addSource(source)
-                for group in Group.allCases { sources[group] = source }
-                sourceLayers = [.surface: configuration.surfaceLayer, .lanes: configuration.laneLayer, .arrows: configuration.arrowLayer]
+                style.addSource(MLNVectorTileSource(identifier: sourceIdentifier, configurationURL: configuration.tileJSONURL))
             }
         }
-        guard !sources.isEmpty else {
-            if layerIDs.isEmpty { layerIDs = style.layers.map(\.identifier).filter { $0.hasPrefix(prefix) } }
-            keepBelowOverlays(in: style)
-            return
+        installMissingPlanes(in: style)
+        keepBelowOverlays(in: style)
+    }
+
+    /// Poziomy, które naprawdę występują w danych. Pusta warstwa też kosztuje
+    /// w każdej klatce i przy każdym kaflu, a typowa okolica ma jeden lub dwa poziomy.
+    /// Gotowe kafle MVT nie ujawniają swoich poziomów z góry, więc dostają komplet.
+    private var requiredPlanes: Set<Plane> {
+        guard case .shapes = provider.sourceConfiguration else {
+            return Set((-3...5).flatMap { [Plane(level: $0, bridge: false), Plane(level: $0, bridge: true)] })
         }
-        let existingLayers = style.layers
+        return dataPlanes
+    }
+
+    private func installMissingPlanes(in style: MLNStyle) {
+        let missing = requiredPlanes.subtracting(installedPlanes)
+        guard !missing.isEmpty else { return }
+        let sourceLayers: [Group: String], source: (Group) -> MLNSource?
+        switch provider.sourceConfiguration {
+        case .shapes:
+            sourceLayers = [:]
+            source = { style.source(withIdentifier: self.shapeID($0)) }
+        case .vectorTiles(let configuration):
+            sourceLayers = [.surface: configuration.surfaceLayer, .lanes: configuration.laneLayer, .arrows: configuration.arrowLayer]
+            source = { _ in style.source(withIdentifier: Self.tileSourceID) }
+        }
+        // Własne warstwy pomijamy: nowy poziom ustawia się względem mapy, a potem względem sąsiadów.
+        let existingLayers = style.layers.filter { !$0.identifier.hasPrefix(prefix) }
         let anchorIndex = existingLayers.lastIndex {
             ($0 is MLNLineStyleLayer || $0 is MLNFillStyleLayer)
                 && ($0 as? MLNVectorStyleLayer)?.sourceLayerIdentifier == "transportation"
@@ -258,19 +291,26 @@ final class DetailedRoadRenderer {
                 && ($0 as? MLNVectorStyleLayer)?.sourceLayerIdentifier == "transportation"
         }
         // Insertions below the same existing layer maintain insertion order.
-        // Compute both ceilings before the batch, avoiding 162 native layer-list copies.
+        // Compute both ceilings before the batch, avoiding repeated native layer-list copies.
         let firstOverlay = existingLayers.firstIndex(where: isOverlay) ?? existingLayers.count
         let upperIndex = min(anchorIndex.map { $0 + 1 } ?? existingLayers.count, firstOverlay)
-        let lowerIndex = firstBridge.map { min($0, firstOverlay) } ?? upperIndex
+        // Krawężniki, progi zwalniające i tory leżą na asfalcie, więc zostają nad nim.
+        let groundDetail = existingLayers.firstIndex { $0.identifier == MapTilerEnvironmentStyle.groundDetailID }
+        let lowerIndex = min([firstBridge, groundDetail].compactMap { $0 }.min() ?? upperIndex, upperIndex)
         let lowerCeiling = existingLayers.indices.contains(lowerIndex) ? existingLayers[lowerIndex] : nil
         let upperCeiling = existingLayers.indices.contains(upperIndex) ? existingLayers[upperIndex] : nil
-        layerIDs = []
-        for level in -3...5 {
-          for bridge in [false, true] {
-            for kind in [DetailedRoadGraphic.Kind.casing, .surface, .junction, .gore, .edge, .separator, .center, .sharedBoundary, .arrow] {
-                let id = "\(prefix)-\(level)-\(bridge ? "bridge" : "ground")-\(kind.rawValue)"
+        func rank(_ plane: Plane) -> Int { plane.level * 2 + (plane.bridge ? 1 : 0) }
+        for plane in missing.sorted(by: { rank($0) < rank($1) }) {
+            let (level, bridge) = (plane.level, plane.bridge)
+            let next = installedPlanes.filter { rank($0) > rank(plane) && (lowerIndex == upperIndex || ($0.level <= 0) == (level <= 0)) }
+                .min { rank($0) < rank($1) }
+            let above = next.flatMap { style.layer(withIdentifier: layerID($0, Self.kinds[0])) }
+            installedPlanes.insert(plane)
+            for kind in Self.kinds {
+                let id = layerID(plane, kind)
                 let group: Group = kind == .arrow ? .arrows : ([.casing, .surface, .junction, .gore].contains(kind) ? .surface : .lanes)
-                guard let source = sources[group] else { continue }
+                guard let source = source(group) else { continue }
+                guard style.layer(withIdentifier: id) == nil else { layerIDs.append(id); continue }
                 let layer: MLNVectorStyleLayer
                 if group == .surface {
                     let fill = MLNFillStyleLayer(identifier: id, source: source)
@@ -294,13 +334,14 @@ final class DetailedRoadRenderer {
                     layer = symbol
                 } else {
                     let line = MLNLineStyleLayer(identifier: id, source: source)
-                    line.lineCap = NSExpression(forConstantValue: "round"); line.lineJoin = NSExpression(forConstantValue: "round")
-                    line.lineWidth = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"], 16, 0.35, 18, 0.95, 20, 1.5])
+                    // Malowana linia kończy się równo; zaokrąglenie wydłużało kreski i zwężało przerwy.
+                    line.lineCap = NSExpression(forConstantValue: kind == .edge ? "round" : "butt"); line.lineJoin = NSExpression(forConstantValue: "round")
+                    line.lineWidth = MapSurfaceAppearance.lineWidth(meters: 0.12, minimum: 0.7, from: 16)
                     // coalesce preserves the existing contract for prepared vector tiles.
                     line.lineOpacity = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"],
                         16.8, 0, 18, ["*", kind == .edge ? 0.65 : 0.88,
                             ["coalesce", ["get", "paintOpacity"], 1]]])
-                    if kind != .edge { line.lineDashPattern = NSExpression(forConstantValue: kind == .separator ? [5, 7] : [7, 5]) }
+                    if kind != .edge { line.lineDashPattern = NSExpression(forConstantValue: kind == .separator ? [16, 24] : [22, 14]) }
                     layer = line
                 }
                 layer.sourceLayerIdentifier = sourceLayers[group]
@@ -311,22 +352,29 @@ final class DetailedRoadRenderer {
                                              kind.rawValue, level, confidences, "underground")
                 let elevation = NSPredicate(format: bridge ? "bridge == YES" : "bridge != YES")
                 layer.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [attributes, elevation])
-                if let ceiling = level <= 0 ? lowerCeiling : upperCeiling {
+                if let ceiling = above ?? (level <= 0 ? lowerCeiling : upperCeiling) {
                     style.insertLayer(layer, below: ceiling)
                 } else {
                     style.addLayer(layer)
                 }
                 layerIDs.append(id)
             }
-          }
         }
+        // Barwy nowych warstw nadaje następne applyAppearance.
         dark = nil
+    }
+
+    private func layerID(_ plane: Plane, _ kind: DetailedRoadGraphic.Kind) -> String {
+        "\(prefix)-\(plane.level)-\(plane.bridge ? "bridge" : "ground")-\(kind.rawValue)"
     }
 
     /// Road levels order the pavement, never the navigation or names above it.
     /// A style without a transportation anchor must also keep this upper bound.
     private func isOverlay(_ layer: MLNStyleLayer) -> Bool {
-        guard !layer.identifier.hasPrefix(prefix) else { return false }
+        // Znak na stanowisku parkingowym to farba na nawierzchni, a nie nakładka. Traktowany jak
+        // nakładka spychał szczegółowe wiadukty pod uproszczone mosty mapy bazowej.
+        guard !layer.identifier.hasPrefix(prefix),
+              layer.identifier != MapTilerEnvironmentStyle.parkingSymbolID else { return false }
         return layer is MLNSymbolStyleLayer || layer is MLNFillExtrusionStyleLayer || layer is MLNCustomStyleLayer
             || ["naviastra-active-route-", "naviastra-completed-route-", "naviastra-alternative-route-",
                 "naviastra-route-traffic-", "naviastra-incident-", "com.mapbox.annotations", "org.maplibre.annotations"]
@@ -355,11 +403,9 @@ final class DetailedRoadRenderer {
                 let casing = id.hasSuffix("-casing")
                 let marking = id.hasSuffix("-junction") || id.hasSuffix("-gore")
                 fill.fillColor = NSExpression(forConstantValue: UIColor(naviHex:
-                    marking ? (dark ? 0xB8C6CB : 0xFFFFFF)
-                        : (casing ? (dark ? NaviAstraColorPalette.mapAsphaltOutlineNight : NaviAstraColorPalette.mapAsphaltOutlineDay)
-                                  : (dark ? NaviAstraColorPalette.mapAsphaltNight : NaviAstraColorPalette.mapAsphaltDay))))
+                    (marking ? MapSurfaceAppearance.Tone.marking : (casing ? .asphaltEdge : .asphalt)).hex(dark: dark)))
             } else if let line = style.layer(withIdentifier: id) as? MLNLineStyleLayer {
-                line.lineColor = NSExpression(forConstantValue: UIColor(naviHex: dark ? 0xB8C6CB : 0xFFFFFF))
+                line.lineColor = MapSurfaceAppearance.Tone.marking.expression(dark: dark)
             }
         }
         for name in spriteNames { if let image = image(for: name) { style.setImage(image, forName: name) } }
@@ -374,7 +420,7 @@ final class DetailedRoadRenderer {
         spriteNames.insert(name)
         return UIGraphicsImageRenderer(size: CGSize(width: DetailedRoadArrowGeometry.width, height: DetailedRoadArrowGeometry.height)).image { context in
             let cg = context.cgContext
-            cg.setStrokeColor(UIColor(naviHex: requestedDark ? 0xB8C6CB : 0xFFFFFF).cgColor)
+            cg.setStrokeColor(MapSurfaceAppearance.Tone.marking.uiColor(dark: requestedDark).cgColor)
             cg.setLineWidth(1.6); cg.setLineCap(.round); cg.setLineJoin(.round)
             for path in paths {
                 guard let first = path.first else { continue }

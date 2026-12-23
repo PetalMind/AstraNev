@@ -11,7 +11,32 @@ enum MapDetailPolicy {
         return process.isLowPowerModeEnabled || process.thermalState == .serious || process.thermalState == .critical
     }
     static var refreshInterval: TimeInterval { constrained ? 0.7 : 0.35 }
+    /// Próg pojedynczego renderera. Odstęp pilnuje wspólna kolejka, a zapas chroni przed
+    /// opuszczeniem całego przebiegu, gdy jego etap wypadnie o kilka milisekund wcześniej.
+    static var stageInterval: TimeInterval { refreshInterval * 0.8 }
     static let retention: TimeInterval = 15
+
+    /// Zmienia się, gdy nowe dane mogły dotrzeć na mapę: kafel, jezdnie, przejścia, modele.
+    private(set) static var contentRevision = 0
+    static func contentChanged() { contentRevision &+= 1 }
+
+    /// Tożsamość obrysu niezależna od kolejności punktów i od kafla, z którego pochodzi.
+    /// Sumy skrótów zastępują napis ze wszystkich współrzędnych, liczony wcześniej dla
+    /// każdego budynku przy każdym odświeżeniu.
+    static func outlineKey(_ polygon: MLNPolygon) -> String {
+        var sum: UInt64 = 0, mix: UInt64 = 0
+        for index in 0..<Int(polygon.pointCount) {
+            let point = polygon.coordinates[index]
+            var hash = point.latitude.bitPattern &* 0x9E37_79B9_7F4A_7C15
+            hash = (hash << 27 | hash >> 37) ^ point.longitude.bitPattern
+            hash = (hash ^ hash >> 30) &* 0xBF58_476D_1CE4_E5B9
+            hash = (hash ^ hash >> 27) &* 0x94D0_49BB_1331_11EB
+            hash ^= hash >> 31
+            sum &+= hash
+            mix &+= (hash << 32 | hash >> 32) &* hash
+        }
+        return "\(polygon.pointCount):\(String(sum, radix: 36)):\(String(mix, radix: 36))"
+    }
 
     static func smooth(_ value: Double, from start: Double, to end: Double) -> Double {
         let t = max(0, min(1, (value - start) / (end - start)))
@@ -50,6 +75,8 @@ final class MapDetailObservations<Value> {
     private var entries: [String: Entry] = [:]
 
     func reset() { entries.removeAll() }
+
+    func value(for key: String) -> Value? { entries[key]?.value }
 
     func remove(keys: Set<String>) {
         for key in keys { entries.removeValue(forKey: key) }

@@ -84,6 +84,8 @@ Lokalna geometria korzysta z trzech zbiorczych `MLNShapeSource`: powierzchnie ja
 
 Nawierzchnia pojawia się między zbliżeniem 16 i 17, separatory między 16,8 i 18, a strzałki między 17,3 i 18,2. Motyw dzienny/nocny i zmiana stylu nie wymagają ponownego pobrania danych ani zbudowania geometrii.
 
+Od iOS 1.1.200 warstwy powstają tylko dla poziomów obecnych w danych. Sam grunt to 9 warstw zamiast stałych 162 (dziewięć poziomów, grunt i most, dziewięć rodzajów elementów). Kolejny poziom dołącza we właściwej kolejności, gdy pojawi się w danych. Gotowe kafle MVT nie ujawniają poziomów z góry, więc nadal dostają komplet. Barwy i grubość linii pochodzą z `MapSurfaceAppearance`: linie mają 0,12 m, a kreski proste końce. Asfalt naziemny leży pod krawężnikami, progami i torami.
+
 Zapytania Overpass obejmują zaokrąglony obszar z marginesem minimum 60 m. Siatka zapytania jest dopasowana do zbliżenia: 0,002° od 18, 0,004° od 17 i 0,008° poniżej 17. Pobieranie zaczyna się po 650 ms, a kolejne rozpoczęcia są rozdzielone minimum 10 sekundami. Nieaktualna praca jest anulowana. Awaria uruchamia ponowienie po 60 sekundach, a poprzednia poprawna geometria pozostaje do przygotowania nowej. Obliczenia działają poza głównym wątkiem, obiekty MapLibre są tworzone partiami. Obszar, dane wejściowe, liczba cech, wierzchołków i sprawdzeń geometrii mają limity. Budżet najpierw rezerwuje miejsce dla nawierzchni; przy dużej złożoności pomija nadmiarowe oznaczenia i dekoracje, zamiast odrzucać poprawną powierzchnię z powodu samych separatorów.
 
 ## Pamięć podręczna i offline

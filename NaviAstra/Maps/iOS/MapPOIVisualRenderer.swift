@@ -193,10 +193,10 @@ final class MapPOIVisualRenderer {
         let center = map.centerCoordinate
         let key = "\(Int(center.latitude * 10_000)):\(Int(center.longitude * 10_000)):\(Int(map.zoomLevel * 2)):\(dark):\(settings.context):\(settings.visiblePOICategories.map(\.rawValue).sorted())"
         let elapsed = Date().timeIntervalSince(refreshedAt)
-        if elapsed < MapDetailPolicy.refreshInterval {
+        if elapsed < MapDetailPolicy.stageInterval {
             if refreshTask == nil {
                 refreshTask = Task { [weak self, weak map] in
-                    do { try await Task.sleep(for: .seconds(MapDetailPolicy.refreshInterval - elapsed)) } catch { return }
+                    do { try await Task.sleep(for: .seconds(MapDetailPolicy.stageInterval - elapsed)) } catch { return }
                     guard let self, let map else { return }
                     self.refreshTask = nil
                     self.refresh(on: map, settings: settings, dark: dark, selected: nil, updatesSelection: false)
