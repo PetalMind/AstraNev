@@ -7,16 +7,20 @@ import UIKit
 /// Their dimensions are cartographic, as in the Planet v4 Streets style.
 @MainActor
 enum MapCrosswalkAppearance {
-    static func image(dark: Bool) -> UIImage {
+    static func kind(bump: Bool) -> String { bump ? "bump" : "crossing" }
+
+    static func image(dark: Bool, bump: Bool) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
+        // Pasy rosną razem z jezdnią, więc obraz potrzebuje zapasu rozdzielczości.
+        format.scale = 4
         format.opaque = false
         return UIGraphicsImageRenderer(size: CGSize(width: 36, height: 16), format: format).image { renderer in
             let context = renderer.cgContext
             // Match the road paint, with transparent gaps exposing the actual asphalt.
             context.setFillColor(MapSurfaceAppearance.Tone.marking.uiColor(dark: dark).cgColor)
+            let depth: CGFloat = bump ? 4.5 : 14
             for column in 0..<8 {
-                context.fill(CGRect(x: 3 + CGFloat(column) * 4, y: 2, width: 2, height: 12))
+                context.fill(CGRect(x: 3 + CGFloat(column) * 4, y: 8 - depth / 2, width: 2, height: depth))
             }
         }
     }
@@ -34,10 +38,10 @@ enum MapCrosswalkAppearance {
     }
 
     static func apply(to layer: MLNSymbolStyleLayer) {
-        // Fade in from street-level zoom, then grow with the road surface.
+        // Fade in from street-level zoom, then grow with the road surface. One image point
+        // is 0.2 m at Polish latitudes: stripes span 6 m across the road and 2.8 m along it.
         layer.iconScale = NSExpression(mglJSONObject: [
-            "interpolate", ["exponential", 2], ["zoom"],
-            17, 0.22, 18, 0.55, 20, 1.5, 22, 3.5
+            "interpolate", ["exponential", 2], ["zoom"], 17, 0.54, 22, 17.4
         ])
         layer.iconOpacity = NSExpression(mglJSONObject: [
             "interpolate", ["linear"], ["zoom"], 17, 0, 17.5, 0.65, 18, 0.92
@@ -56,6 +60,16 @@ final class MapCrosswalkRenderer {
     private var signature: Int?
     private var refreshedAt = Date.distantPast
     private var refreshTask: Task<Void, Never>?
+    private var markings: [Marking] = []
+
+    /// Powyżej tej liczby sieć chodników wraca do prostych symboli źródłowych.
+    static let crossingLimit = 256
+
+    /// Przejście lub próg z OSM. Uzupełnia przejścia, których nie ma w kaflach Planet.
+    struct Marking {
+        let coordinate: CLLocationCoordinate2D
+        let bump: Bool
+    }
 
     private struct Segment {
         let start: SIMD2<Double>
@@ -74,6 +88,15 @@ final class MapCrosswalkRenderer {
     }
 
     func suspend() { refreshTask?.cancel(); refreshTask = nil }
+
+    func setMarkings(_ values: [Marking]) {
+        guard !values.elementsEqual(markings, by: {
+            $0.bump == $1.bump && $0.coordinate.latitude == $1.coordinate.latitude
+                && $0.coordinate.longitude == $1.coordinate.longitude
+        }) else { return }
+        markings = values
+        MapDetailPolicy.contentChanged()
+    }
 
     func refresh(on map: MLNMapView, enabled: Bool) {
         guard enabled, map.zoomLevel >= 17,
@@ -121,15 +144,28 @@ final class MapCrosswalkRenderer {
                 let screen = map.convert($0.coordinate, toPointTo: map)
                 return screen.x.isFinite && screen.y.isFinite && viewport.contains(screen)
             }
+        // Przejścia przed progami: na wyniesionym przejściu widać zebrę. Dalej liczy się bliskość.
+        let supplements = markings.compactMap { marking -> (marking: Marking, point: SIMD2<Double>)? in
+            guard CLLocationCoordinate2DIsValid(marking.coordinate) else { return nil }
+            let point = local(marking.coordinate)
+            // Pobrany obszar jest większy od widoku. Odległe punkty odpadają przed projekcją.
+            guard abs(point.x) < 1_500, abs(point.y) < 1_500 else { return nil }
+            let screen = map.convert(marking.coordinate, toPointTo: map)
+            guard screen.x.isFinite, screen.y.isFinite, viewport.contains(screen) else { return nil }
+            return (marking, point)
+        }.sorted {
+            if $0.marking.bump != $1.marking.bump { return !$0.marking.bump }
+            return hypot($0.point.x, $0.point.y) < hypot($1.point.x, $1.point.y)
+        }
         var points: [MLNPointFeature] = []
         var seen = Set<String>()
         var grid: [Cell: [Segment]] = [:]
-        if !crossings.isEmpty {
+        if !crossings.isEmpty || !supplements.isEmpty {
             // Use the same native z15 tiles as the crossing points. Exclude other
             // levels and paths: a bridge, tunnel or sidewalk must not rotate road paint.
             let roads = planet.features(sourceLayerIdentifiers: ["road"], predicate: NSPredicate(
                 format: "construction != true AND (brunnel == nil OR brunnel == %@) AND (layer == nil OR layer == 0)", "ford"))
-            let occupied = Set(crossings.map { Cell(local($0.coordinate)) })
+            let occupied = Set(crossings.map { Cell(local($0.coordinate)) } + supplements.map { Cell($0.point) })
             var nearby = Set<Cell>()
             for cell in occupied {
                 for x in -1...1 {
@@ -202,8 +238,23 @@ final class MapCrosswalkRenderer {
             }
             let ground = integer(crossing.attributes["layer"]) == 0 && integer(crossing.attributes["level"]) == 0
                 && !["bridge", "tunnel"].contains(crossing.attributes["brunnel"] as? String ?? "")
-            resolved.attributes = ["_crosswalkRotation": rotation, "_crosswalkIdentity": identity, "_crosswalkGround": ground]
+            resolved.attributes = ["_crosswalkRotation": rotation, "_crosswalkIdentity": identity, "_crosswalkGround": ground,
+                                   "_crosswalkKind": MapCrosswalkAppearance.kind(bump: false)]
             points.append(resolved)
+        }
+        var painted = points.map { local($0.coordinate) }
+        for (marking, point) in supplements {
+            // Zebra z kafla i z OSM to ten sam węzeł, przesunięty najwyżej o zaokrąglenie kafla.
+            guard points.count < Self.crossingLimit,
+                  !painted.contains(where: { hypot($0.x - point.x, $0.y - point.y) < 3 }),
+                  let rotation = Self.roadRotation(at: point, segments: grid[Cell(point)] ?? []) else { continue }
+            let resolved = MLNPointFeature()
+            resolved.coordinate = marking.coordinate
+            resolved.attributes = ["_crosswalkRotation": rotation, "_crosswalkGround": true,
+                "_crosswalkIdentity": Self.identity(latitude: marking.coordinate.latitude, longitude: marking.coordinate.longitude),
+                "_crosswalkKind": MapCrosswalkAppearance.kind(bump: marking.bump)]
+            points.append(resolved)
+            painted.append(point)
         }
         points.sort {
             if $0.coordinate.latitude != $1.coordinate.latitude { return $0.coordinate.latitude < $1.coordinate.latitude }
@@ -215,6 +266,7 @@ final class MapCrosswalkRenderer {
             hasher.combine(point.coordinate.longitude)
             hasher.combine((point.attributes["_crosswalkRotation"] as? NSNumber)?.doubleValue)
             hasher.combine((point.attributes["_crosswalkGround"] as? NSNumber)?.boolValue)
+            hasher.combine(point.attributes["_crosswalkKind"] as? String)
         }
         let updated = hasher.finalize()
         guard signature != updated else { return }

@@ -143,10 +143,11 @@ final class MapSurfaceNetworkRenderer {
             guard let rotation = ($0.attributes["_crosswalkRotation"] as? NSNumber)?.doubleValue,
                   rotation.isFinite, CLLocationCoordinate2DIsValid($0.coordinate),
                   ($0.attributes["_crosswalkGround"] as? NSNumber)?.boolValue != false else { return nil }
-            return .init(point: .init(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude), rotation: rotation)
+            return .init(point: .init(latitude: $0.coordinate.latitude, longitude: $0.coordinate.longitude), rotation: rotation,
+                         bump: $0.attributes["_crosswalkKind"] as? String == MapCrosswalkAppearance.kind(bump: true))
         }
         // An over-budget snapshot keeps all native geometry, rather than replacing just a subset.
-        guard count <= 20_000, paths.count + areas.count + roads.count <= 1_500, crossings.count <= 256,
+        guard count <= 20_000, paths.count + areas.count + roads.count <= 1_500, crossings.count <= MapCrosswalkRenderer.crossingLimit,
               (paths + areas).allSatisfy({ (-3...5).contains($0.plane.layer) }) else {
             clear(output, in: style)
             return
@@ -159,7 +160,7 @@ final class MapSurfaceNetworkRenderer {
             let identities = collection.map(Self.identity).sorted()
             hasher.combine(identities)
         }
-        for c in crossings { hasher.combine(c.point.latitude); hasher.combine(c.point.longitude); hasher.combine(c.rotation) }
+        for c in crossings { hasher.combine(c.point.latitude); hasher.combine(c.point.longitude); hasher.combine(c.rotation); hasher.combine(c.bump) }
         let key = hasher.finalize()
         guard requestedKey != key else { return }
         suspend(); requestedKey = key

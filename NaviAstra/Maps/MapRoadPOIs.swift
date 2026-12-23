@@ -66,6 +66,24 @@ nonisolated enum MapRoadPOIStatus: Equatable, Sendable {
     case unavailable
 }
 
+/// Oznakowanie malowane na jezdni w miejscu punktu OSM.
+nonisolated enum MapRoadMarking: String, Codable, Sendable {
+    case crossing
+    case speedBump
+    /// Miejsce przekraczania jezdni bez namalowanych pasów.
+    case unmarked
+
+    init?(_ tags: [String: String]) {
+        let bump = ["bump", "hump", "table", "cushion"].contains(tags["traffic_calming"] ?? "")
+        if tags["highway"] == "crossing" {
+            let unmarked = ["unmarked", "no"].contains(tags["crossing"] ?? "") || tags["crossing:markings"] == "no"
+            self = !unmarked ? .crossing : bump ? .speedBump : .unmarked
+        } else if bump {
+            self = .speedBump
+        } else { return nil }
+    }
+}
+
 nonisolated struct MapRoadPOI: Identifiable, Codable, Equatable, Sendable {
     let id: String
     let category: MapSafetyPOICategory
@@ -78,6 +96,17 @@ nonisolated struct MapRoadPOI: Identifiable, Codable, Equatable, Sendable {
     var weightValue: String? = nil
     var signSource: RoadSignSource? = nil
     var condition: String? = nil
+    var roadMarking: MapRoadMarking? = nil
+
+    /// Punkty zapisane przed dodaniem `roadMarking` korzystają z kategorii.
+    var paintedMarking: MapRoadMarking? {
+        if let roadMarking { return roadMarking == .unmarked ? nil : roadMarking }
+        return switch category {
+        case .pedestrianCrossings: .crossing
+        case .speedBumps: .speedBump
+        default: nil
+        }
+    }
 
     init(id: String, category: MapSafetyPOICategory, coordinate: Coordinate,
          title: String, subtitle: String = "© OpenStreetMap contributors") {
@@ -547,6 +576,8 @@ actor MapRoadPOIProvider {
                     point.weightValue = OSMWeightRestriction.parse(tags).first {
                         $0.kind == (baseCode == "B-5" ? .trucks : .actualMass)
                     }?.value
+                    // Znak D-6 lub A-11a bywa zapisany na tym samym węźle co przejście albo próg.
+                    if index == 0, element.type == "node" { point.roadMarking = MapRoadMarking(tags) }
                     unique[id] = point
                 }
                 // An explicit sign is already represented by this independent layer.
@@ -602,8 +633,9 @@ actor MapRoadPOIProvider {
             }
             let subtitle = [detail, "© OpenStreetMap contributors"].compactMap { $0 }
                 .joined(separator: " · ")
-            let point = MapRoadPOI(id: knownID, category: category, coordinate: coordinate,
+            var point = MapRoadPOI(id: knownID, category: category, coordinate: coordinate,
                                    title: title, subtitle: subtitle)
+            point.roadMarking = MapRoadMarking(tags)
             if let existing = unique[knownID], existing.category.priority <= category.priority { continue }
             unique[knownID] = point
         }

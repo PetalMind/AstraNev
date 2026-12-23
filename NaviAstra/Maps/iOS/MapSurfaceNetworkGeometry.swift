@@ -23,6 +23,7 @@ nonisolated enum MapSurfaceNetworkGeometry {
     struct Crossing: Sendable {
         let point: Point
         let rotation: Double
+        let bump: Bool
     }
     struct Input: Sendable {
         let latitude: Double
@@ -243,7 +244,9 @@ nonisolated enum MapSurfaceNetworkGeometry {
                 guard let left = edge(-1), let right = edge(1), left + right >= 1.5,
                       // A nearly longitudinal ray must not turn a point into a huge zebra.
                       left + right <= 32 else { continue }
-                let stripeWidth = 0.5, period = 1.0, crossingWidth = 3.0
+                let stripeWidth = 0.5, period = 1.0
+                // Wzdłuż jezdni próg jest znacznie krótszy od przejścia.
+                let crossingWidth = crossing.bump ? 0.9 : 3.0
                 let length = left + right
                 let count = max(1, Int(floor((length + period - stripeWidth) / period)))
                 let total = Double(count - 1) * period + stripeWidth
@@ -261,6 +264,8 @@ nonisolated enum MapSurfaceNetworkGeometry {
                 guard !clipped.isEmpty else { continue }
                 try emit(clipped, plane: ground, part: "crossing")
                 output.resolvedCrossings.append(index)
+                // Próg nie dochodzi do chodnika, więc nie otwiera krawężnika.
+                if crossing.bump { continue }
                 // Open only the pedestrian outline where the observed crossing reaches it.
                 let opening = DetailedRoadSurfaceGeometry.path([center - along * (left + 0.5),
                     center + along * (right + 0.5)], closed: false)

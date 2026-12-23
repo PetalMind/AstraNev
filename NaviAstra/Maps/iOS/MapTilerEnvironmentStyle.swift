@@ -215,7 +215,10 @@ enum MapTilerEnvironmentStyle {
             }
         }
         for dark in [false, true] {
-            style.setImage(MapCrosswalkAppearance.image(dark: dark), forName: imageName("crossing", dark: dark))
+            for bump in [false, true] {
+                style.setImage(MapCrosswalkAppearance.image(dark: dark, bump: bump),
+                               forName: imageName(MapCrosswalkAppearance.kind(bump: bump), dark: dark))
+            }
             style.setImage(MapMarkerAppearance.plainSymbol("figure.roll", hex: dark ? 0xC2DFEE : 0x356782, halo: nil),
                            forName: imageName("parking-space-disabled", dark: dark))
             for (kind, symbol) in [("entrance", "door.left.hand.open"),
@@ -399,6 +402,9 @@ enum MapTilerEnvironmentStyle {
                 let kind = String(id.dropFirst((prefix + "point-").count))
                 symbol.iconImageName = NSExpression(forConstantValue: imageName(kind, dark: dark))
                 if kind == "crossing" {
+                    symbol.iconImageName = NSExpression(mglJSONObject: [
+                        "concat", prefix, ["get", "_crosswalkKind"], dark ? "-night" : "-day"
+                    ])
                     MapCrosswalkAppearance.apply(to: symbol)
                     continue
                 }

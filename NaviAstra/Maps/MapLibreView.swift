@@ -1826,7 +1826,11 @@ struct MapLibreView: UIViewRepresentable {
                 let latitudeMargin = abs(bounds.ne.latitude - bounds.sw.latitude) * 0.5
                 let longitudeSpan = bounds.ne.longitude - bounds.sw.longitude
                 let longitudeMargin = abs(longitudeSpan) * 0.5
+                // Pasy i progi leżą na jezdni, a na zdjęciach satelitarnych widać prawdziwe.
+                // Pinezka zostaje tylko wtedy, gdy mapa nie ma źródła do ich namalowania.
+                let paintsMarkings = parent.settings.baseMap == .satellite || MapTilerEnvironmentStyle.configuredURL != nil
                 for poi in mapRoadPOIs where !routePOIIDs.contains(poi.id) {
+                    if paintsMarkings, poi.category == .pedestrianCrossings || poi.category == .speedBumps { continue }
                     guard MapDisplayPriorityEngine.showsRoadDetail(poi.category, zoom: map.zoomLevel,
                                                                    navigating: isNavigating) else { continue }
                     // Reject distant downloaded POIs before crossing into MapLibre's

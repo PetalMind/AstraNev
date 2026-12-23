@@ -711,6 +711,9 @@ final class NaviAstraMapStyle {
         let key = hasher.finalize()
         if modelInputsKey != key { modelInputsKey = key; MapDetailPolicy.contentChanged() }
         streetFurnitureRenderer.additionalPoints = points
+        crosswalkRenderer.setMarkings(roadPOIs.compactMap { poi in
+            poi.paintedMarking.map { .init(coordinate: poi.coordinate.cl, bump: $0 == .speedBump) }
+        })
         scheduleDetails()
     }
 

@@ -41,6 +41,15 @@ Skróty jazdy obejmują paliwo, parking, EV i MOP. MOP wyszukuje obiekty OSM `hi
 
 W ustawieniach mapy sekcja „Szczegóły drogowe” udostępnia znaki, sygnalizację, kamery, ograniczenia wysokości i masy, zakazy dla ciężarówek, przejścia dla pieszych, progi i przejazdy kolejowe. Szczegóły są wyświetlane przy zoomie 17+, a pomiary od zoomu 12. Podczas prowadzenia punkty z przeglądania ustępują ostrzeżeniom dopasowanym do trasy. Przełączniki mapy i ustawienia głosu zachowują osobne działanie.
 
+Od iOS **1.1.205 (207)** przejścia i progi z OSM nie mają pinezek. `MapCrosswalkRenderer` maluje je na jezdni od zoomu 17, razem z przejściami z kafli Planet:
+
+- Punkt OSM bliżej niż 3 m od namalowanego przejścia jest jego powtórzeniem. Na wyniesionym przejściu widać zebrę, a nie próg.
+- Kierunek pochodzi z osi jezdni w odległości do 4 m. Punkt bez jednoznacznego kierunku nie jest malowany.
+- Miejsca `crossing=unmarked`, `crossing=no` i `crossing:markings=no` nie dostają pasów ani pinezki.
+- Przejście z sygnalizacją dostaje pasy i zachowuje symbol świateł.
+- Na mapie satelitarnej pasy widać na zdjęciu. Bez skonfigurowanego Planet v4 mapa nie zna osi jezdni, więc pozostają pinezki.
+- Podczas prowadzenia punkty OSM z przeglądania nie są pobierane; widać wtedy przejścia z kafli Planet.
+
 Nie ma danych o aktualnym kolorze świateł. Ograniczenia wysokości i masy są informacją o drodze; nie stanowią gwarancji trasy dopuszczalnej dla kampera lub ciężarówki. Proponowane w opisie przyszłe profile wymiarów pojazdu wymagają obsługi takich ograniczeń w routerze. Obecne zmiany nie deklarują tej nieistniejącej funkcji.
 
 ## Wygląd znaków
