@@ -76,6 +76,9 @@ final class NavigationPuckEngine {
     private static let maximumHeldReversal = 8.0
     /// Po dłuższej ciszy błąd szacowania bywa duży i pierwszy odczyt poprawia go w całości.
     private static let signalGap: TimeInterval = 5
+    /// Tak długo bez klatki oznacza, że mapa była niewidoczna, np. aplikacja działała w tle.
+    /// Nikt nie widział starego miejsca, więc strzałka nie dojeżdża z niego do obecnego.
+    static let hiddenInterval: TimeInterval = 1
     private var signalLoss = SignalLossPrediction.none
     private let bearingSmoothingDuration: TimeInterval = 0.16
     private var geometry: RouteGeometry?
@@ -94,6 +97,7 @@ final class NavigationPuckEngine {
     /// Najdalszy pokazany punkt trasy; chroni przed drganiem wstecz.
     private var progressFloor: Double?
     private var lastFrameTime: Date?
+    private var wasHidden = false
     private var smoothedBearing: CLLocationDirection?
 
     func update(location: NavigationLocation?, route: NavigationRoute?, isNavigating: Bool,
@@ -107,9 +111,15 @@ final class NavigationPuckEngine {
         let activeRoute = isNavigating && route?.journey == nil ? route : nil
         let routeID = activeRoute?.id
         guard location.timestamp != lastInputTimestamp || routeID != lastInputRouteID ||
-                isNavigating != lastInputWasNavigating else { return }
+                isNavigating != lastInputWasNavigating else {
+            wasHidden = false
+            return
+        }
 
-        let oldFrame = frame(at: now)
+        let shownFrame = frame(at: now)
+        let resumes = wasHidden && isNavigating && lastInputWasNavigating
+        wasHidden = false
+        let oldFrame = resumes ? nil : shownFrame
         let routeChanged = routeID != geometry?.id
         if routeChanged {
             geometry = activeRoute.map(RouteGeometry.init)
@@ -186,7 +196,8 @@ final class NavigationPuckEngine {
             directCorrectionEast = Correction()
             directCorrectionNorth = Correction()
             anchorCourse = usableCourse ?? routeProjection.flatMap { geometry?.bearing(at: $0.alongRoute) }
-            smoothedBearing = anchorCourse
+                ?? smoothedBearing
+            smoothedBearing = resumes ? nil : anchorCourse
         }
 
         if routeChanged, let routeProjection, oldFrame == nil {
@@ -194,7 +205,8 @@ final class NavigationPuckEngine {
             anchorProgress = routeProjection.alongRoute
         }
         anchorSpeed = usableSpeed
-        anchorTime = now
+        // Po powrocie odczyt może mieć prawie sekundę, więc ruch liczy się od chwili pomiaru.
+        anchorTime = resumes ? min(now, location.timestamp) : now
         lastInputTimestamp = location.timestamp
         lastInputRouteID = routeID
         lastInputWasNavigating = isNavigating
@@ -229,6 +241,7 @@ final class NavigationPuckEngine {
         }
 
         let deltaTime = lastFrameTime.map { max(0, now.timeIntervalSince($0)) } ?? 0
+        if deltaTime > Self.hiddenInterval { wasHidden = true }
         if let targetBearing {
             if let smoothedBearing, deltaTime > 0 {
                 let factor = 1 - exp(-deltaTime / bearingSmoothingDuration)

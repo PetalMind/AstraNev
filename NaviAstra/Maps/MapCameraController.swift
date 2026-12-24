@@ -430,6 +430,16 @@ final class MapCameraController {
         }
     }
 
+    /// Po powrocie z tła kadr ma od razu pasować do obecnego miejsca, a nie dojeżdżać
+    /// ze stanu sprzed przerwy.
+    func resumeFollowing() {
+        guard state.cameraState.usesNavigationPerspective else { return }
+        navigationCameraEngine.resetForNavigation()
+        navigationIntentSmoother.reset()
+        navigationHeadingFilter.reset()
+        lastNavigationCameraFix = nil
+    }
+
     func updateNavigationCameraState(force: Bool = false) {
         // Preserve an explicitly requested route overview until the user returns
         // to navigation follow; progress and location updates must not replace it.

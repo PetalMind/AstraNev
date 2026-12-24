@@ -261,6 +261,31 @@ struct NavigationCameraCriticalTests {
             shown = progress
         }
 
+        // Po powrocie z tła strzałka jest od razu w obecnym miejscu i jedzie równo dalej.
+        for reported in [12.0, 0] {
+            let resumed = NavigationPuckEngine()
+            func fix(_ along: Double, speed: Double, at time: Double) {
+                let coordinate = finish.coordinate(at: along) ?? point(), measured = start.addingTimeInterval(time)
+                resumed.update(location: NavigationLocation(coordinate: coordinate, speed: speed, course: 0,
+                        accuracy: 6, timestamp: measured, speedAccuracy: 0.5, courseAccuracy: 5),
+                    route: puckRoute, isNavigating: true,
+                    matchedRoute: NavigationRouteMatch(routeID: puckRoute.id, locationTimestamp: measured,
+                        match: RouteMatch(projection: RouteProjection(coordinate: coordinate, distanceFromRoute: 0,
+                            alongRoute: along, segment: 0), confidence: 0.9)),
+                    signalLoss: .open, at: start.addingTimeInterval(time < 20 ? time : 20.6))
+            }
+            fix(20, speed: 12, at: 0)
+            _ = resumed.frame(at: start.addingTimeInterval(0.5))
+            // Klatka zegara mapy może wyprzedzić pierwszy odczyt po powrocie.
+            _ = resumed.frame(at: start.addingTimeInterval(20.58))
+            fix(500, speed: reported, at: 20)
+            for step in 0...20 {
+                let time = 20.6 + Double(step) / 60
+                let progress = try #require(resumed.frame(at: start.addingTimeInterval(time))?.routeProgress)
+                #expect(abs(progress - (500 + reported * (time - 20))) < 0.01)
+            }
+        }
+
         // W tunelu strzałka jedzie dalej, ale nie za wylot; bez zgody staje jak dotąd.
         for (prediction, expected) in [(SignalLossPrediction.none, 24.0), (.open, 120.0),
                                        (.init(duration: 300, limit: 80), 60.0)] {

@@ -2,6 +2,8 @@
 
 Natywna aplikacja nawigacyjna dla iOS w SwiftUI. Mapa używa MapLibre Native i kafli OpenFreeMap.
 
+W iOS 1.1.218 (220) po powrocie z tła strzałka i mapa są od razu w obecnym miejscu i jadą dalej równo, zamiast doganiać drogę przejechaną w międzyczasie. Szczegóły: [Nawigacja w tle](docs/BACKGROUND_NAVIGATION.md).
+
 W iOS 1.1.217 (219) nawigacja nie ostrzega już o znakach, które kierowca i tak widzi: „ustąp pierwszeństwa”, zakazie wyprzedzania, rondzie czy wyższym limicie. Zostają pomiary prędkości, zagrożenia i niższe limity. Karta ostrzeżenia pokazuje od razu znak, odległość i pasek zbliżania, a STOP przy skręcie widać na karcie manewru. [Co ostrzega podczas jazdy](docs/ROAD_GUIDANCE_AND_POI.md#co-ostrzega-podczas-jazdy).
 
 W tej samej wersji znaki, ostrzeżenia, miejsca i utrudnienia nie migają podczas jazdy ani po zmianie trasy: aplikacja zachowuje dane z okolicy auta, dopóki nie pobierze nowych. Zmiana trasy mniej obciąża ekran, bo porównanie i pomiar długich tras działają w tle, a znaki są dopasowywane kilka razy szybciej. [Szczegóły](docs/ROAD_GUIDANCE_AND_POI.md#ciągłość-znaków-podczas-jazdy).

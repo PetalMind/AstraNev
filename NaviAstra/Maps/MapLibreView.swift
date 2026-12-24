@@ -304,6 +304,9 @@ struct MapLibreView: UIViewRepresentable {
         private var followCameraSmoother = NavigationCameraRenderSmoother()
         private var followViewportTransition = NavigationCameraViewportTransition()
         private var followCameraHandoff = NavigationCameraFollowHandoff()
+        private var lastPuckRenderAt: CFTimeInterval?
+        /// Pierwszy kadr po powrocie z tła pokazuje od razu obecny widok, bez dojazdu ze starego.
+        private var resumesFollowCamera = false
         private var lastRenderedFollowIntent: CameraIntent?
         private var lastFollowIdleRefresh: CFTimeInterval = 0
         private var lastFollowDetailRefresh: CFTimeInterval = 0
@@ -428,6 +431,12 @@ struct MapLibreView: UIViewRepresentable {
 
         private func renderPuckFrame() {
             guard let map, let frame = puckEngine.frame() else { return }
+            let renderedAt = CACurrentMediaTime()
+            if let lastPuckRenderAt, renderedAt - lastPuckRenderAt > NavigationPuckEngine.hiddenInterval,
+               followCameraTransition != nil {
+                resumesFollowCamera = true
+            }
+            lastPuckRenderAt = renderedAt
             if vehiclePin == nil {
                 let pin = MLNPointAnnotation()
                 pin.title = "Twoja pozycja"
@@ -459,6 +468,11 @@ struct MapLibreView: UIViewRepresentable {
             }
             var rendered = transition.target
             var renderedViewport = parent.viewportPadding
+            if resumesFollowCamera {
+                followCameraSmoother.reset()
+                followViewportTransition.reset()
+                followCameraHandoff.cancel()
+            }
             if usesCameraSpring {
                 renderedViewport = followViewportTransition.step(parent.viewportPadding, timestamp: timestamp,
                     isTrackingFinger: parent.scene.isBottomSheetTrackingFinger, reduceMotion: parent.reduceMotion)
@@ -468,7 +482,7 @@ struct MapLibreView: UIViewRepresentable {
                     width: Double(map.bounds.width), height: Double(map.bounds.height))
                 // Podczas obrotu geometria musi mieścić się także przy aktualnym
                 // kierunku i pochyleniu, zanim sprężyna osiągnie kadr docelowy.
-                context.bearing = map.camera.heading
+                if !resumesFollowCamera { context.bearing = map.camera.heading }
                 context.pitch = followCameraSmoother.current?.pitch ?? context.pitch
                 let currentHeadingFit = context.fittingViewport(renderedViewport,
                     width: Double(map.bounds.width), height: Double(map.bounds.height))
@@ -1471,7 +1485,10 @@ struct MapLibreView: UIViewRepresentable {
             }
             if intent == lastIntent && !enteringOverview && !newOverview && !cameraCommandChanged &&
                !routePreviewPaddingChanged && !cameraModeChanged && !cameraStateChanged &&
-               !cameraRouteChanged && !forceFollowRefresh { return }
+               !cameraRouteChanged && !forceFollowRefresh {
+                resumesFollowCamera = false
+                return
+            }
             if cameraAnimationInFlight {
                 // The start also accepts the first route projection within its
                 // original deadline. Recenter/overview consume the latest fix
@@ -1632,6 +1649,7 @@ struct MapLibreView: UIViewRepresentable {
             lastRoutePreviewExpanded = parent.routePreviewExpanded
             if cameraState == .routeOverview { lastOverviewRouteID = routeID }
             if usesDisplayFollow, let puckFrame { renderFollowCamera(with: puckFrame, on: map) }
+            resumesFollowCamera = false
         }
 
         private func isMostlyVisible(_ points: [Coordinate], on map: MLNMapView) -> Bool {

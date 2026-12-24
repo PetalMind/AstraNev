@@ -20,11 +20,14 @@ private struct AppScene: View {
                 guard !Task.isCancelled else { return }
                 await dependencies.recoverDrivingHistoryAfterLaunch()
             }
-            .onChange(of: appPhase) { _, phase in
+            .onChange(of: appPhase) { previous, phase in
                 #if DEBUG
                 guard !IOSDebugDrivingScenario.isEnabled else { return }
                 #endif
-                dependencies.navigationStore.setAppIsForeground(phase == .active)
+                // Przy powrocie z tła ekran widać, zanim aplikacja stanie się aktywna,
+                // więc mapa musi już wtedy pokazywać obecne miejsce.
+                dependencies.navigationStore.setAppIsForeground(
+                    phase == .active || (phase == .inactive && previous == .background))
                 updateScreenIdleTimer()
                 if phase == .background { BackgroundMaintenance.schedule() }
             }

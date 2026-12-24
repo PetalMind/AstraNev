@@ -32,6 +32,7 @@ final class NavigationSession {
     private var locationStartedAt = Date.distantPast
     private var gpsWatchdog: Task<Void, Never>?
     var appIsForeground = true
+    private var leftForegroundAt: Date?
     var arrivalDetector = ArrivalDetector()
     let liveActivity = NavigationLiveActivityManager()
     private var didStartLocation = false
@@ -220,6 +221,7 @@ final class NavigationSession {
             state.speedLimitRemainingMeters = nil
         }
         if !isForeground {
+            leftForegroundAt = .now
             checkpointTrip(force: true)
             mapCameraController.cancelNavigationCameraTasks()
             mapCameraController.cancelManeuverTransition()
@@ -234,8 +236,12 @@ final class NavigationSession {
         if isForeground {
             onHistoryMaintenance?()
             if state.status == .navigating || state.status == .rerouting {
+                if let leftForegroundAt, Date().timeIntervalSince(leftForegroundAt) > NavigationPuckEngine.hiddenInterval {
+                    mapCameraController.resumeFollowing()
+                }
                 updateNavigationCameraState(force: true)
             }
+            leftForegroundAt = nil
             updateCameraIntent()
         }
     }
