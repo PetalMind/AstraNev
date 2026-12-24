@@ -261,6 +261,21 @@ struct NavigationCameraCriticalTests {
             shown = progress
         }
 
+        // W tunelu strzałka jedzie dalej, ale nie za wylot; bez zgody staje jak dotąd.
+        for (prediction, expected) in [(SignalLossPrediction.none, 24.0), (.open, 120.0),
+                                       (.init(duration: 300, limit: 80), 60.0)] {
+            let tunnelPuck = NavigationPuckEngine()
+            let along = 20.0, coordinate = finish.coordinate(at: along) ?? point()
+            tunnelPuck.update(location: NavigationLocation(coordinate: coordinate, speed: 12, course: 0,
+                    accuracy: 6, timestamp: start, speedAccuracy: 0.5, courseAccuracy: 5),
+                route: puckRoute, isNavigating: true,
+                matchedRoute: NavigationRouteMatch(routeID: puckRoute.id, locationTimestamp: start,
+                    match: RouteMatch(projection: RouteProjection(coordinate: coordinate, distanceFromRoute: 0,
+                        alongRoute: along, segment: 0), confidence: 0.9)), signalLoss: prediction, at: start)
+            let progress = try #require(tunnelPuck.frame(at: start.addingTimeInterval(10))?.routeProgress)
+            #expect(abs(progress - along - expected) < 1)
+        }
+
         engine.clearRoute()
         #expect(engine.update(restoredInput) == nil)
         engine.setRouteGeometry(geometry)

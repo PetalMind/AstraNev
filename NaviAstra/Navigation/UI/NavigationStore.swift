@@ -119,6 +119,9 @@ final class NavigationStore {
         await session.previewNewTrip(destination, transportMode: transportMode)
     }
     func select(_ route: NavigationRoute) { session.select(route) }
+    func requestRouteChange(to routeID: UUID) { session.requestRouteChange(to: routeID) }
+    func acceptRouteOffer() { session.acceptRouteOffer() }
+    func dismissRouteOffer() { session.dismissRouteOffer() }
     func setVoiceEnabled(_ enabled: Bool) { session.setVoiceEnabled(enabled) }
     func setVoicePreferences(_ preferences: VoiceGuidancePreferences) {
         session.setVoicePreferences(preferences)

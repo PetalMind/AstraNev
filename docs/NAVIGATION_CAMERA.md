@@ -271,6 +271,9 @@ pozycji, zoomu i tożsamości źródeł oraz dotychczasowe odświeżanie co 2 s.
 
 `NavigationPuckEngine` prowadzi znacznik z prędkością próbki przez 1,5 s,
 a przez następną sekundę wygasza ruch. Łączna predykcja nie przekracza 2 s.
+Od iOS 1.1.214 po pewnym odczycie na trasie samochodowej ruch trwa dłużej:
+do 60 s, a w znanym tunelu do 300 s, lecz nie dalej niż 60 m za wylot. Pierwszy
+odczyt po przerwie dłuższej niż 5 s poprawia pozycję w całości.
 Różnicę względem nowej próbki wygasza sprężyna z tłumieniem krytycznym
 (częstość 3/s), która zaczyna od pokazanej pozycji i prędkości. Różnica do
 10 m wchodzi w 60%, a od 30 m w całości; dodatkowo działa waga dokładności GPS.

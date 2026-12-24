@@ -246,7 +246,7 @@ extension NavigationSession {
                                     currentRoute: NavigationRoute,
                                     location: Coordinate) {
         let isPreview = state.status == .routePreview
-        guard state.transportMode == .car, isPreview || state.status == .navigating,
+        guard state.transportMode == .car, isPreview || (state.status == .navigating && !state.weakGPS),
               state.journeyTimeMode == .now,
               isPreview || state.pendingWaypointIDs.isEmpty,
               isPreview || state.routingPreferences.advanced.effectiveRoutePreference != .shortest,
@@ -396,16 +396,7 @@ extension NavigationSession {
                     let selectedETA = RoadRouteETA.estimate(selected, from: starts[selected.id] ?? 0,
                                                             traffic: selectedTraffic)
                     guard selectedETA.isFinite || (preservesManualSelection && currentClosed) else { return }
-                    if !isPreview {
-                        guard selected.id != currentRouteID, currentETA.isFinite,
-                              currentETA - selectedETA >= max(120, currentETA * 0.15) else { return }
-                    }
-                    guard isCurrent() else { return }
-                    if !isPreview, self.state.voiceEnabled {
-                        self.voice.announceFasterRoute(savedSeconds: currentETA - selectedETA, routeID: selected.id)
-                    }
-                    self.arrivalDetector.reset()
-                    if !isPreview { self.learningAllowsDeviations = false }
+                    guard isPreview || currentETA.isFinite, isCurrent() else { return }
                     let routesToPublish = preservesManualSelection ? candidates : ranked
                     let publishedRoutes = routesToPublish.compactMap { route -> NavigationRoute? in
                         let eta = RoadRouteETA.estimate(route, from: starts[route.id] ?? 0, traffic: snapshots[route.id])
@@ -420,31 +411,54 @@ extension NavigationSession {
                         }
                         return displayed
                     }
-                    self.state.route = publishedRoutes.first { $0.id == selected.id } ?? selected
-                    self.state.routeOptions = publishedRoutes
-                    self.commitEVChargingStops(for: selected)
-                    if selected.id != currentRouteID {
-                        self.loadRoadData(for: selected)
-                        self.invalidateSpeedLimit()
-                        if let currentLocation = self.state.location { self.refreshSpeedLimit(for: currentLocation) }
+                    if !isPreview {
+                        // Podczas jazdy trasę zmienia dopiero zgoda kierowcy.
+                        let times = Dictionary(publishedRoutes.map { route in
+                            (route.id, RoadRouteETA.estimate(route, from: starts[route.id] ?? 0,
+                                                             traffic: snapshots[route.id]))
+                        }, uniquingKeysWith: { first, _ in first })
+                        await self.publishRouteComparison(routes: publishedRoutes, estimates: times,
+                            traffic: snapshots, traveled: starts[currentRouteID] ?? 0, fastest: selected.id)
+                        return
                     }
-                    self.routeTrafficIncidents = selectedTraffic.incidents
-                    self.routeTrafficDataAvailable = true
-                    self.routeTrafficUpdatedAt = selectedTraffic.updatedAt
-                    self.routeTrafficFlowSegments = selectedTraffic.routeFlowSegments
-                    self.routeTrafficColorSegments = selectedTraffic.routeFlowSegments
-                    self.routeTrafficFlowUpdatedAt = selectedTraffic.updatedAt
-                    self.routeFlowRouteID = selected.id
-                    self.lastRouteFlowFetch = selectedTraffic.updatedAt
-                    self.lastRouteTrafficFetch = selectedTraffic.updatedAt
-                    self.publishTrafficSnapshot()
-                    self.updateProgress()
-                    if isPreview { self.updateCameraIntent() }
+                    self.applyRoadRoute(publishedRoutes.first { $0.id == selected.id } ?? selected,
+                                        options: publishedRoutes, traffic: selectedTraffic)
+                    self.updateCameraIntent()
                 }
             } catch {
                 // Retain the user's current route when observations or candidate generation fail.
             }
         }
+    }
+
+    /// Wspólna zmiana trasy w podglądzie i podczas jazdy, bez ponownego planowania.
+    func applyRoadRoute(_ route: NavigationRoute, options: [NavigationRoute], traffic: TrafficSnapshot?) {
+        let changesRoute = state.route?.id != route.id
+        arrivalDetector.reset()
+        if state.status == .navigating { learningAllowsDeviations = false }
+        state.route = route
+        state.routeOptions = options
+        commitEVChargingStops(for: route)
+        if changesRoute {
+            loadRoadData(for: route)
+            invalidateSpeedLimit()
+            if let location = state.location { refreshSpeedLimit(for: location) }
+        }
+        if let traffic {
+            routeTrafficIncidents = traffic.incidents
+            routeTrafficDataAvailable = true
+            routeTrafficUpdatedAt = traffic.updatedAt
+            routeTrafficFlowSegments = traffic.routeFlowSegments
+            routeTrafficColorSegments = traffic.routeFlowSegments
+            routeTrafficFlowUpdatedAt = traffic.updatedAt
+            routeFlowRouteID = route.id
+            lastRouteFlowFetch = traffic.updatedAt
+            lastRouteTrafficFetch = traffic.updatedAt
+            publishTrafficSnapshot()
+        } else {
+            invalidateTraffic()
+        }
+        updateProgress()
     }
 
     private static let manualPreviewClosureMessage =

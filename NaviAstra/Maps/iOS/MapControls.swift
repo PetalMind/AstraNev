@@ -18,25 +18,45 @@ nonisolated enum DrivingControlsLayout {
 
 extension ContentView {
     @ViewBuilder
-    func drivingMapControls(at date: Date, screenHeight: CGFloat) -> some View {
+    func drivingMapControls(screenHeight: CGFloat) -> some View {
         if DrivingControlsLayout.isVertical(screenHeight: screenHeight) {
-            let target = DrivingControlsLayout.target(screenHeight: screenHeight)
-            ViewThatFits(in: .horizontal) {
-                speedCard(at: date, compact: true, condensed: false)
-                speedCard(at: date, compact: true, condensed: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.trailing, DrivingControlsLayout.reservedWidth(screenHeight: screenHeight))
-            .frame(minHeight: target, alignment: .bottom)
-            // Kolumna wystaje ponad wiersz prędkości i nie zwiększa jego wysokości,
-            // więc kamera nie odsuwa z jej powodu znacznika auta od panelu.
-            .overlay(alignment: .bottomTrailing) { drivingControlsColumn(target: target) }
+            // Kolumna stoi nad panelem i nie zajmuje wysokości, więc kamera nie odsuwa
+            // z jej powodu znacznika auta. Środek nad panelem należy do nazwy ulicy.
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .frame(height: 0)
+                .overlay(alignment: .bottomTrailing) {
+                    drivingControlsColumn(target: DrivingControlsLayout.target(screenHeight: screenHeight))
+                }
         } else {
-            ViewThatFits(in: .horizontal) {
-                drivingMapControlsRow(at: date, condensed: false)
-                drivingMapControlsRow(at: date, condensed: true)
+            TimelineView(.periodic(from: .now, by: 5)) { context in
+                ViewThatFits(in: .horizontal) {
+                    drivingMapControlsRow(at: context.date, condensed: false)
+                    drivingMapControlsRow(at: context.date, condensed: true)
+                }
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// Prędkość i limit w pionie telefonu: lewa krawędź, tuż pod kartą manewru, z dala od strzałki
+    /// i nazwy ulicy. Nie zajmuje wysokości, więc nie zmienia marginesów kamery.
+    @ViewBuilder
+    func drivingSpeedOverlay(availableHeight: CGFloat) -> some View {
+        if availableHeight >= 60 {
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .frame(height: 0)
+                .overlay(alignment: .topLeading) {
+                    TimelineView(.periodic(from: .now, by: 5)) { context in
+                        ViewThatFits(in: .vertical) {
+                            speedCard(at: context.date, compact: true, vertical: true)
+                            speedCard(at: context.date, compact: true, condensed: true)
+                        }
+                    }
+                    .frame(height: availableHeight, alignment: .topLeading)
+                }
+                .allowsHitTesting(false)
         }
     }
 

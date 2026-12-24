@@ -89,6 +89,9 @@ extension NavigationSession {
             state.etaConfidence = nil
             return
         }
+        // Dane o ruchu i znakach odświeżają postęp także w tunelu. Stary odczyt nie może wtedy
+        // cofnąć prowadzenia do miejsca, w którym zniknął sygnał.
+        guard state.predictedRouteDistance == nil else { return }
         let previousMatch = previousRouteMatch?.routeID == route.id ? previousRouteMatch : nil
         guard let measurement = routeProgressTracker.measureRoadProgress(
             route: route,
@@ -224,6 +227,9 @@ extension NavigationSession {
             projection: routeMatch?.projection ?? projection,
             matchConfidence: routeMatch?.confidence ?? 0)
         state.deviationState = offRouteDetector.deviationState
+        prepareSignalLossPrediction(match: routeMatch, isAmbiguous: measurement.matching?.ambiguous ?? true,
+                                    location: location)
+        refreshRouteAlternatives()
         if hasSustainedDeparture,
            Date().timeIntervalSince(rerouteController.lastReroute) > 20,
            state.status != .rerouting {
@@ -314,6 +320,9 @@ extension NavigationSession {
         guard state.status == .navigating || state.status == .rerouting else { return }
         arrivalDetector.reset()
         rerouteController.stop()
+        routeChoices.reset()
+        state.alternativeMarkers = []
+        state.routeOffer = nil
         requestGeneration += 1
         invalidateTraffic()
         navigationTransitionTask?.cancel()

@@ -94,8 +94,9 @@ jeszcze rzeczywistego przejazdu z tą wersją ani wyglądu podglądu na ekranie 
 W tle TomTom jest odpytywany w korytarzu przed pojazdem, zwykle co 90 sekund,
 a przy oszczędzaniu energii lub wysokiej temperaturze co 120 sekund. Nie jest wtedy
 pobierany ruch wokół całej pozycji ani warstwy mapy. Flow zachowuje własny interwał
-180 sekund. Istniejący wybór szybszej trasy wymaga pełnych danych porównawczych,
-co najmniej 2 minut i 15 procent zysku; zmiana jest ogłaszana głosowo.
+180 sekund. Propozycja szybszej trasy wymaga pełnych danych porównawczych,
+co najmniej 2 minut i 15 procent zysku. Jest czytana głosem i czeka w aplikacji
+120 sekund; bez zgody trasa się nie zmienia.
 
 BGAppRefreshTask utrzymuje cache szczegółów miejsc. BGProcessingTask odświeża i
 indeksuje istniejący, wcześniej pobrany lokalny feed GTFS i utrzymuje cache. Zadania

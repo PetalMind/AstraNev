@@ -5,6 +5,23 @@ struct RouteETAMarkerData: Equatable {
     let coordinate: Coordinate
     let timeText: String
     let isSelected: Bool
+    var isFaster = false
+    var accessibilityText: String
+
+    /// Podczas jazdy etykieta stoi tuż za rozjazdem i mówi, ile czasu zmienia skręt.
+    @MainActor
+    static func drivingMarkers(in state: NavigationState) -> [RouteETAMarkerData] {
+        guard state.status == .navigating else { return [] }
+        return state.alternativeMarkers.compactMap { marker in
+            guard let difference = marker.minutesDifference else { return nil }
+            let time = TravelDurationFormatter.string(minutes: abs(difference))
+            let text = difference == 0 ? "podobnie" : (difference < 0 ? "−\(time)" : "+\(time)")
+            let spoken = difference == 0 ? "podobny czas" : (difference < 0 ? "\(time) szybciej" : "\(time) dłużej")
+            return RouteETAMarkerData(routeID: marker.routeID, coordinate: marker.coordinate, timeText: text,
+                                      isSelected: false, isFaster: difference < 0,
+                                      accessibilityText: "Alternatywna trasa, \(spoken)")
+        }
+    }
 
     @MainActor
     static func planningMarkers(in state: NavigationState) -> [RouteETAMarkerData] {
@@ -43,7 +60,9 @@ struct RouteETAMarkerData: Equatable {
             return RouteETAMarkerData(routeID: route.id,
                                       coordinate: coordinate,
                                       timeText: timeText,
-                                      isSelected: route.id == selectedID)
+                                      isSelected: route.id == selectedID,
+                                      accessibilityText: (route.id == selectedID
+                                          ? "Wybrana trasa, " : "Alternatywna trasa, ") + timeText)
         }
     }
 

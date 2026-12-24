@@ -36,6 +36,27 @@ Przez maksymalnie 15 sekund zachowywane są ostatnio zaobserwowane obiekty z oto
 
 `MapBuildingFallbackRenderer` porównuje konkretne obrysy Planet z zaobserwowanymi obrysami Buildings, z zachowaniem otworów dziedzińców. Pojedynczy gotowy budynek nie wyłącza zastępstwa dla całego ekranu. Maska fasad oraz światła latarni korzystają ze wspólnej pamięci siatki budynków i skwantowanego początku współrzędnych; sam mały ruch kamery nie wymusza każdorazowej wymiany buforów. Efekty nadal mają osobne przebiegi GPU. Fasady stopniowo ograniczają okna według wielkości ekranowej i nachylenia, bez nagłego poszerzania całego zbioru na z18. Szczegółowe drogi pokazują dostępną pamięć podręczną od razu, a opóźnienie dotyczy tylko nowego pobrania.
 
+### Mapa gotowa przed pojazdem
+
+MapLibre prosi o kafel dopiero wtedy, gdy ma go narysować. Podczas jazdy cały kwartał potrafił więc pojawić się na oczach kierowcy. Od iOS 1.1.215 mapa przygotowuje drogę wcześniej:
+
+- `MapTilePrefetcher` pobiera kafle pasa wzdłuż trasy, na 75 sekund jazdy do przodu (od 1,2 do 4 km). Pas ma przy pojeździe około 520 m szerokości, a w oddali do 1,2 km, bo pochylona mapa pokazuje tam szerszy teren. Bez trasy albo po zjechaniu z niej używa kierunku jazdy, najdalej 1,5 km. Obejmuje mapę bazową, Planet v4 i Buildings, od najbliższych kafli, po cztery naraz.
+- Gotowe kafle czekają w pamięci (`MapTileReserve`, do 20 MB i 10 minut). `PreparedTileURLProtocol` oddaje je mapie, gdy o nie poprosi. Przejmuje wyłącznie kafel, który jest w całości gotowy. Brakujący kafel, styl, czcionki i ponowne sprawdzenie ważności idą dotychczasową drogą, więc awaria wyprzedzenia nie pogarsza mapy.
+- Kafli już wczytanych lub właśnie pobieranych przez mapę nie pobieramy drugi raz. Własny magazyn na dysku (96 MB) obsługuje powtarzane trasy, zgodnie z terminem ważności podanym przez serwer.
+- Pobieranie działa na widocznej mapie. Przy oszczędzaniu energii i wysokiej temperaturze sięga najwyżej 1,5 km. Nie działa w widoku satelitarnym ani w trybie małej ilości danych. Po odpowiedzi 429 lub 503 czeka co najmniej minutę, a po odmowie dostępu 15 minut.
+- `DetailedRoadRenderer.lead` rozszerza zapytanie o szczegółowe jezdnie wzdłuż trasy. Następny obszar jest pobierany, gdy przed pojazdem zostaje około 12 sekund zapasu (co najmniej 250 m), a nie dopiero na brzegu kadru. Odstęp między zapytaniami do Overpass pozostaje bez zmian.
+
+Od iOS 1.1.216 obiekty nie pojawiają się i nie znikają jednym skokiem:
+
+- `MapPresence` prowadzi widoczność każdego drzewa, modelu ulicznego, elewacji i dachu od 0 do 1. Na skraju zasięgu i limitu obiektów cel maleje do zera, a każda zmiana trwa 1,2 s. Obiekt wycofany z doboru gaśnie, zanim zniknie. Efekt nie przesuwa ani nie powiększa obiektów.
+- Daleki skraj mapy w widoku prowadzenia przykrywa mgiełka w kolorze tła mapy (`mapDistanceHaze`). Kończy się tuż pod kartą manewru. Tam MapLibre dokłada kolejne kafle i bryły budynków, których samych nie da się rozjaśniać stopniowo.
+- Próg, powyżej którego MapLibre podmienia dalekie kafle na mniej dokładne, wynosi 66° zamiast 60°. Od 90 km/h kamera ustawia się dokładnie na 60°, więc zaokrąglenie mogło przełączać dalekie kafle tam i z powrotem.
+- Budynek zastępczy z Planet czeka podczas jazdy 1,5 s na dokładny odpowiednik z Buildings, żeby bryła nie zmieniała kształtu zaraz po pojawieniu się.
+- Podczas jazdy samochodem chodniki zachowują jedną postać. Połączona siatka od zbliżenia 18 działa nadal pieszo, rowerem i przy przeglądaniu mapy.
+- Pamięć obiektów po przekroczeniu limitu zachowuje najbliższe środka mapy, a nie przypadkowe.
+
+Pobieranie z wyprzedzeniem korzysta z tych samych serwerów co mapa. Część kafli z brzegu pasa może się nie przydać, na przykład po skręcie w inną ulicę. Przy bardzo słabym zasięgu nadal może zabraknąć czasu na przygotowanie drogi.
+
 ### Odzyskiwanie szczegółowych jezdni
 
 Nawierzchnie, pasy i strzałki `DetailedRoadRenderer` powstają z zapisanej geometrii i tagów OSM; nie wymagają osobnej bitmapy nawierzchni w aplikacji. Świeżość danych pozostaje ograniczona do 24 godzin, a podczas niedostępności Overpass lokalna geometria może służyć jako zastępstwo wizualne do 30 dni. Nie uczestniczy w wyznaczaniu trasy, ocenie przejezdności ani ograniczeń. Pamięć zachowuje dotychczasowe limity obszarów i wierzchołków. Nakładające się fragmenty cache mogą pokryć część nowego kadru, ale częściowy wynik zawsze wymaga pobrania brakującego obszaru.
@@ -308,6 +329,8 @@ Warstwy bazowe korzystają z istniejących paczek offline. Źródło MapTiler do
 
 - `MapEnvironmentStyle.swift`: bazowe powierzchnie, kolej, woda i etykiety.
 - `MapTilerEnvironmentStyle.swift`: źródła Planet v4 i Buildings oraz ich warstwy.
+- `MapTilePrefetcher.swift`: kafle pobierane przed pojazdem i oddawane mapie z zapasu.
+- `MapPresence.swift`: łagodne pojawianie się i znikanie obiektów oraz elewacji.
 - `MapSurfaceAppearance.swift`: wspólne barwy i wymiary jezdni, chodników, parkingów, torów i oznakowania.
 - `MapSurfaceNetworkRenderer.swift` i `MapSurfaceNetworkGeometry.swift`: automatyczne scalanie powierzchni pieszych i dopasowanie pasów przejść do dostępnej geometrii jezdni.
 - `MapBuildingAppearance.swift`: wspólna paleta, rodzaje zabudowy i materiały dachów.

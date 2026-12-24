@@ -44,6 +44,8 @@ Początek i cel odróżnia przede wszystkim kształt: `A`/okrąg dla początku, 
 | Informacja | `#3B82F6` | Informacyjny stan bez alarmu ani opóźnienia. |
 | Czerwień znaku drogowego | `#D10A14` | Wyjątek dla realistycznego rysunku znaku; nie jest ogólnym tokenem Danger. |
 | Żółty i niebieski znaku drogowego | `#FDBE0B`, `#0B3F9E` | Wyłącznie tarcze znaków, takie same w dzień i w nocy. |
+| Tablice i tarcze dróg | zielony `#00703C`, niebieski `#0A4DA3`, czerwony `#C8102E`, żółty `#FFD100` | Wyłącznie tablica przed zjazdem, takie same w dzień i w nocy. |
+| Szybszy wariant na mapie | `#1B7F4D` | Etykieta z białym tekstem podczas jazdy. |
 
 Incydenty używają wspólnych tokenów `Warning` i `Danger`; nie utrzymujemy osobnego odcienia czerwieni dla każdego źródła. Zamknięcie ma własny ciemny burgund wyłącznie dlatego, że dodatkowo otrzymuje ikonę zakazu i wzór kreskowany. Stan przewoźnika lub opóźnienie transportu publicznego pokazujemy osobnym badge'em, więc czerwona linia GTFS nadal oznacza wyłącznie linię przewoźnika.
 

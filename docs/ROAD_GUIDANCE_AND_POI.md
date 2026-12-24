@@ -25,7 +25,7 @@ Oznaczenia podczas jazdy nie tworzą stosu ikon w jednym miejscu. Wygrywa priory
 
 ## Co ostrzega podczas jazdy
 
-Od iOS **1.1.215 (217)** o tym, czy znak dociera do kierowcy, decyduje `MapDisplayPriorityEngine.drivingPresence`. Ostrzeżenie jest dla rzeczy, które łatwo przeoczyć albo które drogo kosztują. Znaki widoczne przez szybę nie zajmują ekranu.
+Od iOS **1.1.217 (219)** o tym, czy znak dociera do kierowcy, decyduje `MapDisplayPriorityEngine.drivingPresence`. Ostrzeżenie jest dla rzeczy, które łatwo przeoczyć albo które drogo kosztują. Znaki widoczne przez szybę nie zajmują ekranu.
 
 | Obiekt | Karta | Mapa | Głos |
 | --- | --- | --- | --- |

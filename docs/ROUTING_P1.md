@@ -56,7 +56,7 @@ Pomiar przepływu zachowuje swój czas pobrania i wygasa po 240 s. Zdarzenie zac
 
 Budżet zapytań na korytarz wynosi 40 w podglądzie, 64 podczas zwykłej nawigacji, do 96 przy wykrytym problemie i 24 w tle. Limit 96 jest pułapem. Korytarz nadal odpowiada do 25 minutom jazdy. Porównanie kilku wariantów wykonuje osobny zestaw zapytań dla każdego i raportuje ich łączną liczbę.
 
-Automatyczne przełączenie wymaga świeżego pokrycia co najmniej 50% obu porównywanych korytarzy. Kandydat nie może mieć pokrycia gorszego o więcej niż 10 punktów procentowych. Nadal obowiązują zgodność pozycji/kierunku, pozyskanie zdarzeń, minimum 75% odpowiedzi na próbki i oszczędność `max(120 s, 15% aktualnego ETA)`.
+Propozycja szybszej trasy podczas jazdy wymaga świeżego pokrycia co najmniej 50% obu porównywanych korytarzy. Kandydat nie może mieć pokrycia gorszego o więcej niż 10 punktów procentowych. Nadal obowiązują zgodność pozycji/kierunku, pozyskanie zdarzeń, minimum 75% odpowiedzi na próbki i oszczędność `max(120 s, 15% aktualnego ETA)`.
 
 Ocena jakości danych ma stany: brak danych, ograniczone, częściowe pokrycie, dobre pokrycie, zamknięcie. Dobre pokrycie najbliższego korytarza nie oznacza dobrego pokrycia wielogodzinnej podróży. `ETAConfidence` uwzględnia również jakość GPS. Wyjaśnienie pojawia się w rozwiniętym panelu jazdy oraz diagnostyce.
 

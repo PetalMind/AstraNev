@@ -2,7 +2,15 @@
 
 Natywna aplikacja nawigacyjna dla iOS w SwiftUI. Mapa używa MapLibre Native i kafli OpenFreeMap.
 
-W iOS 1.1.215 (217) nawigacja nie ostrzega już o znakach, które kierowca i tak widzi: „ustąp pierwszeństwa”, zakazie wyprzedzania, rondzie czy wyższym limicie. Zostają pomiary prędkości, zagrożenia i niższe limity. Karta ostrzeżenia pokazuje od razu znak, odległość i pasek zbliżania, a STOP przy skręcie widać na karcie manewru. [Co ostrzega podczas jazdy](docs/ROAD_GUIDANCE_AND_POI.md#co-ostrzega-podczas-jazdy).
+W iOS 1.1.217 (219) nawigacja nie ostrzega już o znakach, które kierowca i tak widzi: „ustąp pierwszeństwa”, zakazie wyprzedzania, rondzie czy wyższym limicie. Zostają pomiary prędkości, zagrożenia i niższe limity. Karta ostrzeżenia pokazuje od razu znak, odległość i pasek zbliżania, a STOP przy skręcie widać na karcie manewru. [Co ostrzega podczas jazdy](docs/ROAD_GUIDANCE_AND_POI.md#co-ostrzega-podczas-jazdy).
+
+W iOS 1.1.216 (218) prędkość i ograniczenie stoją podczas jazdy po lewej stronie pod kartą manewru, więc nazwa ulicy pod strzałką już ich nie zasłania. Drzewa, wyposażenie ulic i elewacje wyłaniają się i gasną stopniowo, a daleki skraj mapy osłania mgiełka w kolorze tła. [Przyciski i licznik](docs/ASTRA_GLASS.md#przyciski-podczas-jazdy), [płynność mapy](docs/OTOCZENIE_MAPY.md#mapa-gotowa-przed-pojazdem).
+
+W iOS 1.1.215 (217) mapa przygotowuje się przed pojazdem. Kafle z drogami, budynkami i zielenią są pobierane wzdłuż trasy, zanim wjadą na ekran, a szczegółowe jezdnie powstają z zapasem przed kadrem. Nowe drzewa, wyposażenie ulic i elewacje pojawiają się łagodnie zamiast nagle. [Szczegóły](docs/OTOCZENIE_MAPY.md#mapa-gotowa-przed-pojazdem).
+
+W iOS 1.1.214 (216) nawigacja samochodowa prowadzi dalej w tunelu, gdy zniknie GPS. Zjazdy mają tablicę z numerem, drogą i kierunkiem w barwach polskich znaków. Szybsza trasa czeka na Twoją zgodę zamiast włączać się sama, a warianty z różnicą czasu widać na mapie także podczas jazdy. Z panelu jazdy można wysłać gotową wiadomość z godziną przyjazdu. [Szczegóły](docs/CAR_ROUTING.md#13-znaki-i-widok-podczas-jazdy).
+
+W iOS 1.1.213 (215) podczas prowadzenia pod strzałką widać nazwę ulicy, po której jedziesz. [Szczegóły](docs/CAR_ROUTING.md#13-znaki-i-widok-podczas-jazdy).
 
 W iOS 1.1.212 (214) mapa przesuwana palcem rysuje się do 60 razy na sekundę zamiast 30, a przygotowanie szczegółów ustępuje miejsca ruchowi. Budynki, pasy, boiska, punkty i pinezki powstają z zapasem za krawędzią ekranu, nowe pinezki pojawiają się łagodnie, a ścieżki rowerowe i przystanki nie znikają podczas doczytywania. [Szczegóły](docs/OTOCZENIE_MAPY.md#sterowanie-gotowością-i-szczegółowością).
 

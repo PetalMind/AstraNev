@@ -141,7 +141,7 @@ extension ContentView {
     }
 
     @ViewBuilder
-    func speedCard(at now: Date, compact: Bool = false, condensed: Bool = false) -> some View {
+    func speedCard(at now: Date, compact: Bool = false, condensed: Bool = false, vertical: Bool = false) -> some View {
         let fresh = navigationStore.state.location.map { now.timeIntervalSince($0.timestamp) < 15 } ?? false
         let speed = navigationStore.state.location?.speed
         let current: Int? = speed.flatMap { value -> Int? in
@@ -159,6 +159,7 @@ extension ContentView {
             .compactMap { $0 }.joined(separator: ", ")
         if compact {
             DrivingSpeedInstrument(speed: current, limit: limit, exceedsLimit: aboveLimit, condensed: condensed,
+                                   vertical: vertical,
                                    remainingDistanceText: remaining)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(description)

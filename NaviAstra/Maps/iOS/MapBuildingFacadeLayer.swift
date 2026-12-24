@@ -33,6 +33,12 @@ final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
     private var roofsBuffer: MTLBuffer?
     private var roofFinishesBuffer: MTLBuffer?
     private var groundBuffer: MTLBuffer?
+    private var wallRampsBuffer: MTLBuffer?
+    private var roofRampsBuffer: MTLBuffer?
+    /// Siła wykończenia każdego budynku. Nowa wartość z następnego odczytu jest osiągana stopniowo.
+    private var presence = MapPresence<Float>()
+    private var rampRevision = 0
+    private var uploadedRampRevision = 0
     private var uploadedSignature: Int?
     private var colorTarget: MTLTexture?
     private var depthTarget: MTLTexture?
@@ -67,8 +73,12 @@ final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
         lock.lock()
         let changed = updated.signature != mesh.signature
         mesh = updated
+        var targets: [Float: Float] = [:]
+        for wall in updated.walls where wall.light.w != 0 { targets[wall.normal.z] = max(targets[wall.normal.z] ?? 0, wall.light.z) }
+        let ramped = presence.update(targets)
+        if ramped { rampRevision &+= 1 }
         lock.unlock()
-        if changed { setNeedsDisplay() }
+        if changed || ramped { setNeedsDisplay() }
     }
 
     override func didMove(to mapView: MLNMapView) {
@@ -128,6 +138,8 @@ final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
         roofsBuffer = nil
         roofFinishesBuffer = nil
         groundBuffer = nil
+        wallRampsBuffer = nil
+        roofRampsBuffer = nil
         colorTarget = nil
         depthTarget = nil
         library = nil
@@ -151,6 +163,7 @@ final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
         lock.lock()
         let mesh = self.mesh, enabled = self.enabled, intensity = self.intensity
         let dark = self.dark, quiet = self.quiet, navigating = self.navigating
+        let presence = self.presence, rampRevision = self.rampRevision
         lock.unlock()
         // MapLibre 6.29 passes pitch in radians through the native drawing context.
         guard enabled, context.zoomLevel >= 16.8, context.pitch > 22 * .pi / 180, !mesh.walls.isEmpty else {
@@ -177,7 +190,7 @@ final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
             depth.storageMode = .private
             depthTarget = device.makeTexture(descriptor: depth)
         }
-        if uploadedSignature != mesh.signature {
+        if uploadedSignature != mesh.signature || uploadedRampRevision != rampRevision {
             func buffer<T>(_ values: [T]) -> MTLBuffer? {
                 guard !values.isEmpty else { return nil }
                 return values.withUnsafeBytes { bytes in
@@ -189,9 +202,14 @@ final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
             roofsBuffer = buffer(mesh.roofs)
             roofFinishesBuffer = buffer(mesh.roofFinishes)
             groundBuffer = buffer(mesh.ground)
+            wallRampsBuffer = buffer(mesh.walls.map { presence.ramp(of: $0.normal.z) })
+            roofRampsBuffer = buffer(mesh.roofOwners.flatMap {
+                Array(repeating: presence.ramp(of: $0.building), count: $0.vertices)
+            })
             uploadedSignature = mesh.signature
+            uploadedRampRevision = rampRevision
         }
-        guard let colorTarget, let depthTarget, let wallsBuffer, let wallColorsBuffer else { return }
+        guard let colorTarget, let depthTarget, let wallsBuffer, let wallColorsBuffer, let wallRampsBuffer else { return }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = colorTarget
         pass.colorAttachments[0].loadAction = .clear
@@ -210,21 +228,27 @@ final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
                                         * min(1, max(0, (context.pitch * 180 / .pi - 22) / 13))))
         var night = SIMD4<Float>(MapBuildingAppearance.rgb(MapBuildingAppearance.nightTint),
                                  Float(MapBuildingAppearance.nightRetention))
+        let now = CACurrentMediaTime()
+        var clock = SIMD2<Float>(presence.time(now), Float(1 / MapPresence<Float>.duration))
+        if presence.isAnimating(now) { DispatchQueue.main.async { [weak self] in self?.setNeedsDisplay() } }
         encoder.setCullMode(.none)
         encoder.setVertexBytes(&matrix, length: MemoryLayout<simd_float4x4>.stride, index: 1)
+        encoder.setVertexBytes(&clock, length: MemoryLayout<SIMD2<Float>>.stride, index: 4)
         encoder.setFragmentBytes(&lighting, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
         encoder.setFragmentBytes(&night, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
         func drawWalls(_ pipeline: MTLRenderPipelineState) {
             encoder.setRenderPipelineState(pipeline)
             encoder.setVertexBuffer(wallsBuffer, offset: 0, index: 0)
             encoder.setVertexBuffer(wallColorsBuffer, offset: 0, index: 2)
+            encoder.setVertexBuffer(wallRampsBuffer, offset: 0, index: 3)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: mesh.walls.count)
         }
         func drawRoofs(_ pipeline: MTLRenderPipelineState) {
-            guard let roofsBuffer, let roofFinishesBuffer else { return }
+            guard let roofsBuffer, let roofFinishesBuffer, let roofRampsBuffer else { return }
             encoder.setRenderPipelineState(pipeline)
             encoder.setVertexBuffer(roofsBuffer, offset: 0, index: 0)
             encoder.setVertexBuffer(roofFinishesBuffer, offset: 0, index: 2)
+            encoder.setVertexBuffer(roofRampsBuffer, offset: 0, index: 3)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: mesh.roofs.count)
         }
         encoder.setDepthStencilState(writeDepth)
@@ -287,6 +311,7 @@ final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
         float4 dimensions [[flat]];
         float4 color [[flat]];
         float3 normal [[flat]];
+        float appearance [[flat]];
     };
     constant float2 corners[6] = {float2(0,0), float2(1,0), float2(1,1), float2(0,0), float2(1,1), float2(0,1)};
     constant float3 warmLight = float3(1.0, 0.84, 0.62);
@@ -300,11 +325,14 @@ final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
         float3 tint = mix(float3(1.02, 1.0, 0.965), float3(0.80, 0.86, 0.94), lighting.x);
         return base * tint * mix(mix(0.70, 0.80, lighting.x), 1.04, sun);
     }
+    // Przejście od poprzedniej do nowej siły wykończenia: początek, cel, czas startu.
+    float rampValue(float4 ramp, float2 clock) { return mix(ramp.x, ramp.y, saturate((clock.x - ramp.z) * clock.y)); }
     float presence(float detail, float4 lighting) { return smoothstep(0.02, 0.55, detail) * lighting.w; }
 
     vertex FacadeOut facadeVertex(uint v [[vertex_id]], uint i [[instance_id]],
                                   const device Wall *walls [[buffer(0)]], constant float4x4 &matrix [[buffer(1)]],
-                                  const device float4 *colors [[buffer(2)]]) {
+                                  const device float4 *colors [[buffer(2)]],
+                                  const device float4 *ramps [[buffer(3)]], constant float2 &clock [[buffer(4)]]) {
         Wall wall = walls[i]; float2 uv = corners[v];
         FacadeOut out;
         float h = wall.origin.w - wall.origin.z;
@@ -314,6 +342,7 @@ final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
         out.layout = wall.layout; out.light = wall.light;
         out.color = colors[i];
         out.normal = float3(wall.normal.xy, 0);
+        out.appearance = rampValue(ramps[i], clock);
         return out;
     }
     fragment float4 facadeFragment(FacadeOut in [[stage_in]], constant float4 &lighting [[buffer(0)]],
@@ -322,7 +351,7 @@ final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
         int profile = int(abs(in.light.w) + 0.5);
         bool residential = profile == 1 || profile == 8, office = profile == 2, retail = profile == 4;
         bool industrial = profile == 6, landmark = profile == 7;
-        float fade = presence(in.light.z, lighting);
+        float fade = presence(in.appearance, lighting);
         float contrast = lighting.z;
         float2 m = in.meters;
         float span = in.dimensions.x, story = in.dimensions.y, height = in.dimensions.z;
@@ -425,18 +454,20 @@ final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
     }
 
     struct RoofFinish { float4 color; float4 normal; };
-    struct RoofOut { float4 position [[position]]; float3 meters; float4 color [[flat]]; float4 normal [[flat]]; };
+    struct RoofOut { float4 position [[position]]; float3 meters; float4 color [[flat]]; float4 normal [[flat]]; float appearance [[flat]]; };
     vertex RoofOut roofFinishVertex(uint v [[vertex_id]], const device float4 *vertices [[buffer(0)]],
-                                    constant float4x4 &matrix [[buffer(1)]], const device RoofFinish *finishes [[buffer(2)]]) {
+                                    constant float4x4 &matrix [[buffer(1)]], const device RoofFinish *finishes [[buffer(2)]],
+                                    const device float4 *ramps [[buffer(3)]], constant float2 &clock [[buffer(4)]]) {
         RoofOut out;
         out.position = clip(matrix * vertices[v]);
         out.meters = vertices[v].xyz;
         out.color = finishes[v].color; out.normal = finishes[v].normal;
+        out.appearance = rampValue(ramps[v], clock);
         return out;
     }
     fragment float4 roofFinishFragment(RoofOut in [[stage_in]], constant float4 &lighting [[buffer(0)]],
                                        constant float4 &night [[buffer(1)]]) {
-        if (in.normal.w < 0.02) discard_fragment();
+        if (in.normal.w < 0.02 || in.appearance < 0.02) discard_fragment();
         float3 normal = in.normal.xyz;
         float3 color = lit(in.color.rgb, normal, lighting, night);
         int material = int(in.color.w + 0.5);
@@ -456,7 +487,7 @@ final class MapBuildingFacadeLayer: MLNCustomStyleLayer {
             color *= 1.05;
         }
         color *= 1 - pattern * lighting.z;
-        return float4(color, 1) * presence(in.normal.w, lighting);
+        return float4(color, 1) * presence(in.appearance, lighting);
     }
 
     struct GroundOut { float4 position [[position]]; float2 light; };

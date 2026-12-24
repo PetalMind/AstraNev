@@ -14,7 +14,7 @@ enum MapTileNetwork {
         guard !prepared else { return }
         prepared = true
         let configuration = MLNNetworkConfiguration.sharedManager.sessionConfiguration ?? .default
-        configuration.protocolClasses = [SatelliteTileURLProtocol.self] + (configuration.protocolClasses ?? [])
+        configuration.protocolClasses = [SatelliteTileURLProtocol.self, PreparedTileURLProtocol.self] + (configuration.protocolClasses ?? [])
         MLNNetworkConfiguration.sharedManager.sessionConfiguration = configuration
         // The SDK's 50 MB default held only about sixteen pairs of 1024 px PNGs.
         // This ambient limit does not resize, invalidate or remove offline packs.

@@ -12,7 +12,14 @@ final class NavigationState {
     var cameraLocation: NavigationLocation?
     var deviceHeading: Double?
     var route: NavigationRoute? {
-        didSet { if oldValue?.id != route?.id { speedLimitRemainingMeters = nil } }
+        didSet {
+            guard oldValue?.id != route?.id else { return }
+            speedLimitRemainingMeters = nil
+            signalLossPrediction = .none
+            predictedRouteDistance = nil
+            alternativeMarkers = []
+            routeOffer = nil
+        }
     }
     var transportMode: TransportMode = .car
     var journeyTimeMode: JourneyTimeMode = .now
@@ -25,6 +32,14 @@ final class NavigationState {
     var alternatives: [NavigationRoute] {
         routeOptions.filter { $0.id != route?.id }
     }
+    /// Podczas jazdy mapa pokazuje tylko warianty, na które można jeszcze skręcić.
+    var visibleAlternatives: [NavigationRoute] {
+        guard status == .navigating || status == .rerouting else { return alternatives }
+        let reachable = Set(alternativeMarkers.map(\.routeID))
+        return alternatives.filter { reachable.contains($0.id) }
+    }
+    var alternativeMarkers: [RouteAlternativeMarker] = []
+    var routeOffer: RouteOffer?
     var routeGeometryProgress: Double {
         guard let route, progress?.geometryRouteID == route.id else { return 0 }
         return progress?.geometryProgress ?? 0
@@ -64,6 +79,11 @@ final class NavigationState {
     var cameraCommandID = 0
     var routeRevealProgress = 1.0
     var weakGPS = false
+    var signalLossPrediction = SignalLossPrediction.none
+    /// Szacowane miejsce na trasie od ostatniego odczytu GPS, na przykład w tunelu.
+    var predictedRouteDistance: Double?
+    /// GPS milczy dłużej niż zwykle i nie ma na czym oprzeć szacowania pozycji.
+    var isPositionLost: Bool { weakGPS && predictedRouteDistance == nil }
     var gpsQuality: GPSQuality = .noSignal
     var estimatedArrival: Date?
     var lastTrip: TripRecord?

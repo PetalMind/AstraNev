@@ -24,7 +24,7 @@ Porównanie TomTom działa także w podglądzie wyjazdu „Teraz”. Nie nadpisu
 
 Karty i opisy wariantów pokazują to samo ETA z ruchu, które służy do porównania. Cały zestaw pomiarów podglądu wygasa wspólnie po 120 sekundach od najstarszego pomiaru i nie zmienia bazowego czasu trasy ani modelu aktywnej nawigacji. Ręcznie wybrana trasa również dostaje świeże ETA, ale wybór pozostaje bez zmian. Potwierdzone zamknięcie ręcznie wybranej trasy wywołuje osobny komunikat.
 
-Istotne pogorszenie czasu podczas jazdy (co najmniej 2 minuty i 15% bazowego ETA) pozwala ponownie szukać kandydatów z bieżącej pozycji, najwyżej co pięć minut. Zmiana aktywnej trasy nadal wymaga odpowiedniej oszczędności, możliwości kontynuacji zgodnie z kierunkiem oraz aktualności zapytania. Zmiana planu i ręczny wybór anulują stare porównania.
+Istotne pogorszenie czasu podczas jazdy (co najmniej 2 minuty i 15% bazowego ETA) pozwala ponownie szukać kandydatów z bieżącej pozycji, najwyżej co pięć minut. Propozycja zmiany aktywnej trasy wymaga odpowiedniej oszczędności, możliwości kontynuacji zgodnie z kierunkiem oraz aktualności zapytania. Zmiana planu i ręczny wybór anulują stare porównania.
 
 Wyszukiwanie online może dodatkowo poprosić o jeden wariant omijający konkretny świeżo zmierzony korek, z zachowaniem dostępu do początku, końca i wymaganych przystanków. Korek nie staje się zgłoszeniem zamknięcia drogi. Dodatkowy wariant podlega temu samemu porównaniu co pozostałe trasy; jest pomijany w trybie offline.
 

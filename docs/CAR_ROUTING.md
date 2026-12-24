@@ -100,11 +100,15 @@ Odświeżanie zależy od stanu nawigacji, pracy w tle i polityki energii. Dla ko
 
 Aplikacja porównuje już dostępne warianty Valhalli najwyżej raz na 180 s. Mechanizm jest wyłączony przy preferencji najkrótszej trasy. Dla pozostałych preferencji korzysta z tego samego rankingu co początkowy wybór, uzupełnionego aktualnymi danymi ruchu. Sprawdza możliwość kontynuowania wariantu z obecnej pozycji i kierunku. Wymaga udanego pobrania zdarzeń, co najmniej 75% odpowiedzi na żądane próbki oraz świeżego pokrycia co najmniej 50% każdego porównywanego korytarza. Pokrycie kandydata nie może być gorsze o ponad 10 punktów procentowych.
 
-Przełączenie wymaga oszczędności co najmniej:
+Od iOS 1.1.214 aplikacja nie zmienia trasy sama. Pokazuje kartę, na przykład „8 min szybciej”, z przyciskami „Zmień” i „Zostań”. Pytanie jest też czytane głosem. Bez odpowiedzi w ciągu 30 s (120 s, gdy aplikacja jest w tle) prowadzenie zostaje na obecnej trasie. Karta znika wcześniej, gdy miniesz rozjazd. Po odmowie lub braku odpowiedzi aplikacja nie pyta przez 10 minut, chyba że zysk urośnie o co najmniej 5 minut. Omijanie potwierdzonego zamknięcia drogi nadal działa samo.
+
+Propozycja wymaga oszczędności co najmniej:
 
 `max(120 sekund, 15% pozostałego czasu obecnej trasy)`
 
 Przykład: przy pozostałych 20 minutach oszczędność musi wynosić co najmniej 3 minuty. Przy 8 minutach — co najmniej 2 minuty. Mechanizm działa podczas nawigacji, nie sortuje automatycznie zwykłych wariantów w początkowym podglądzie według TomTom.
+
+Warianty, na które można jeszcze skręcić, widać na mapie także podczas jazdy. `RouteAlternativeForks` wyznacza miejsca, w których wariant odchodzi od prowadzonej trasy i na nią wraca. Wariant znika, gdy do rozjazdu zostaje mniej niż 60 m lub 4 s jazdy. Etykieta za rozjazdem podaje różnicę całego czasu, na przykład „+3 min” albo „−5 min”. Pojawia się tylko przy porównywalnych danych nie starszych niż 5 minut; bez nich na mapie jest sama linia. Dotknięcie linii lub etykiety otwiera tę samą kartę z pytaniem.
 
 TomTom nie zastępuje silnika trasowania i aplikacja nie zapisuje jego feedu do grafu Valhalli. Porównanie wariantów nie jest pełnym przeszukiwaniem wszystkich możliwych dróg z uwzględnieniem korków.
 
@@ -187,6 +191,8 @@ Po rozpoczęciu jazdy dopasowuje GPS do drogi i aktualizuje ETA. Dostępny ruch 
 | Filtr GPS i wykrywanie zjazdu | [LocationFilter.swift](../NaviAstra/Core/Location/LocationFilter.swift), [OffRouteDetector.swift](../NaviAstra/Navigation/Engine/OffRouteDetector.swift) |
 | Ruch, ranking i ETA | [NavigationSession+Traffic.swift](../NaviAstra/Navigation/NavigationSession+Traffic.swift), [RouteTrafficMonitor.swift](../NaviAstra/Traffic/RouteTrafficMonitor.swift) |
 | Tempo jazdy i postęp | [NavigationSession+Progress.swift](../NaviAstra/Navigation/NavigationSession+Progress.swift) |
+| Jazda bez GPS | [SignalLossPrediction.swift](../NaviAstra/Navigation/Engine/SignalLossPrediction.swift), [NavigationSession+SignalLoss.swift](../NaviAstra/Navigation/NavigationSession+SignalLoss.swift) |
+| Warianty i pytanie o zmianę podczas jazdy | [NavigationSession+RouteOffer.swift](../NaviAstra/Navigation/NavigationSession+RouteOffer.swift), [RouteAlternativeForks.swift](../NaviAstra/Navigation/Engine/RouteAlternativeForks.swift) |
 | Kategorie zdarzeń | [TrafficProvider.swift](../NaviAstra/Traffic/TrafficProvider.swift) |
 | Routing offline na iOS | [OfflineRoutingStore.swift](../NaviAstra/Navigation/OfflineRoutingStore.swift), [OfflineRoutingEngine.swift](../NaviAstra/Navigation/OfflineRoutingEngine.swift) |
 
@@ -196,7 +202,24 @@ Dokument powstał przez przegląd kodu i oficjalnych opisów Valhalli. Nie wykon
 
 Znaki na trasie wymagają powiązania z geometrią drogi OSM i zgodności podejścia kierowcy. Kod uwzględnia kierunki `forward` / `backward`, orientację znaku i jednokierunkowość drogi. Niepewne kierunki są pomijane w ostrzeżeniach. Znaki informacyjne bez znaczenia dla przejazdu nie trafiają do banera nawigacji. Znane polskie kody mają nazwy opisowe; kod pozostaje w szczegółach. Dane mapy nadal mogą pokazywać znaki jako kontekst otoczenia.
 
-Kamera samochodowa ustawia pozycję na 86% wysokości odsłoniętej mapy, z zachowaniem minimalnego odstępu od panelu. Etykiety ulic nie wyświetlają stałego dymka obecnej drogi. Pokazują nazwę drogi po manewrze i do dwóch ulic pobocznych przed kierowcą, także przy jeździe prosto, o ile pozwala na to zbliżenie, prędkość i miejsce na ekranie. Jest to własna implementacja inspirowana prezentacją Apple Maps; wewnętrzny algorytm Apple nie jest udostępniony.
+Kamera samochodowa ustawia pozycję na 86% wysokości odsłoniętej mapy, z zachowaniem minimalnego odstępu od panelu. Od iOS 1.1.213 `CurrentStreetLabel` pokazuje pod strzałką nazwę bieżącej ulicy, także pieszo i rowerem. Nazwa pochodzi z odcinka trasy, na którym jest użytkownik, a na odcinku bez nazwy lub poza trasą z pobranych dróg OSM, jeśli jedna z nich jednoznacznie pasuje do pozycji i kierunku jazdy. Numer drogi pojawia się tylko wtedy, gdy nie ma ona nazwy. Etykieta znika, gdy ulicy nie da się ustalić dłużej niż 3 s, od ponad 10 s nie ma nowego odczytu GPS albo rozwinięty panel nie zostawia na nią miejsca. W transporcie publicznym się nie pojawia. Pozostałe etykiety pokazują nazwę drogi po manewrze i do dwóch ulic pobocznych przed kierowcą, także przy jeździe prosto, o ile pozwala na to zbliżenie, prędkość i miejsce na ekranie. Jest to własna implementacja inspirowana prezentacją Apple Maps; wewnętrzny algorytm Apple nie jest udostępniony.
+
+### Jazda bez GPS, na przykład w tunelu
+
+Od iOS 1.1.214 strzałka jedzie dalej po trasie z ostatnią zmierzoną prędkością. Razem z nią zmieniają się manewry, odległości, czas przyjazdu, nazwa ulicy i komunikaty głosowe. Panel pokazuje wtedy „Brak GPS. Pozycja szacowana”.
+
+- Działa samochodem, gdy ostatni odczyt pewnie leżał na trasie, a prędkość wynosiła co najmniej 5 m/s (18 km/h).
+- Bez znanego tunelu trwa do 60 s. Gdy pobrane drogi OSM mają na trasie tunel, do 5 minut, lecz najdalej 60 m za wylotem.
+- Aplikacja nie zna zmian prędkości w tunelu, więc w korku strzałka wyprzedzi samochód. Pierwszy odczyt GPS poprawia pozycję.
+- Szacowana pozycja nie wykrywa zjazdu z trasy ani przyjazdu i nie trafia do historii przejazdu.
+
+### Tablica przed zjazdem
+
+`ExitSignView` pokazuje numer zjazdu, drogi i kierunki z danych Valhalli, także wtedy, gdy zjazd nie ma numeru. Tablica jest niebieska, gdy prowadzi na autostradę, a w innych przypadkach zielona. Numery dróg mają barwy polskich tarcz. W zwiniętej karcie manewru tablica zastępuje nazwę ulicy. Gdy trasa nie zawiera takich danych, tablicy nie ma.
+
+### Wysyłanie czasu przyjazdu
+
+„Wyślij czas przyjazdu” w panelu jazdy otwiera systemowe udostępnianie z tekstem, na przykład „Będę około 17:42. Cel: Dom.”. Wiadomość nie zawiera położenia i nie aktualizuje się sama.
 
 
 ## 14. Planowanie na godzinę wyjazdu lub przyjazdu

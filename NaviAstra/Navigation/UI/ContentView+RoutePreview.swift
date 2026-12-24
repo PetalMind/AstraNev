@@ -10,6 +10,7 @@ extension ContentView {
             ? maneuverDistance
             : (navigationStore.state.progress?.remainingDistance ?? .infinity)
         let isImmediate = currentStepGuidanceIsImmediate
+        let exitSign = ExitSign(maneuver)
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 15) {
                 ManeuverLens(maneuver: maneuver, size: 68)
@@ -30,7 +31,7 @@ extension ContentView {
                         .foregroundStyle(Color.naviTextPrimary)
                         .lineLimit(2)
 
-                    if let streetLine = maneuver?.streetLine {
+                    if exitSign == nil, let streetLine = maneuver?.streetLine {
                         Text(streetLine)
                             .font(.subheadline)
                             .foregroundStyle(Color.naviTextSecondary)
@@ -54,19 +55,12 @@ extension ContentView {
                 }
             }
 
+            if let exitSign, navigationStore.state.status != .rerouting { ExitSignView(sign: exitSign) }
+
             if let notices = maneuver?.information?.notices, !notices.isEmpty {
                 Label(notices.joined(separator: " · "), systemImage: "exclamationmark.triangle.fill")
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(Color.astraWarning)
-            }
-
-            if let maneuver = navigationStore.state.progress?.nextManeuver,
-               let exitNumber = maneuver.exitNumber {
-                AstraBadge(title: ["Zjazd \(exitNumber)", maneuver.exitRoad,
-                                   maneuver.exitToward.map { "kierunek \($0)" }]
-                               .compactMap { $0 }.joined(separator: " · "),
-                           symbol: "arrow.up.right.square", tint: .astraRoute)
-                    .lineLimit(1)
             }
         }
         .padding(14)

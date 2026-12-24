@@ -66,13 +66,17 @@ final class NavigationPuckEngine {
     }
 
     /// Próbki GPS przychodzą co sekundę. Do 1,5 s ruch trwa z pełną prędkością,
-    /// a potem płynnie wygasa, dając łącznie najwyżej 2 s drogi.
-    private static let fullPredictionDuration: TimeInterval = 1.5
+    /// a potem płynnie wygasa, dając łącznie najwyżej 2 s drogi. Po pewnym odczycie na trasie
+    /// samochodowej ruch trwa dłużej, według `SignalLossPrediction`.
+    nonisolated private static let fullPredictionDuration: TimeInterval = 1.5
     private static let predictionFadeDuration: TimeInterval = 1
     /// Częstość sprężyny z tłumieniem krytycznym, która wygasza błąd próbki.
     private static let correctionRate = 3.0
     /// Mniejsze cofnięcie wynika z szumu i hamowania, więc strzałka na nie czeka.
     private static let maximumHeldReversal = 8.0
+    /// Po dłuższej ciszy błąd szacowania bywa duży i pierwszy odczyt poprawia go w całości.
+    private static let signalGap: TimeInterval = 5
+    private var signalLoss = SignalLossPrediction.none
     private let bearingSmoothingDuration: TimeInterval = 0.16
     private var geometry: RouteGeometry?
     private var lastInputTimestamp: Date?
@@ -93,8 +97,10 @@ final class NavigationPuckEngine {
     private var smoothedBearing: CLLocationDirection?
 
     func update(location: NavigationLocation?, route: NavigationRoute?, isNavigating: Bool,
-                matchedRoute: NavigationRouteMatch? = nil, at now: Date = Date()) {
+                matchedRoute: NavigationRouteMatch? = nil,
+                signalLoss: SignalLossPrediction = .none, at now: Date = Date()) {
         guard let location else { return }
+        defer { self.signalLoss = signalLoss }
         // Transit progress already follows the active leg and does not publish a
         // road-style route match for the puck. Avoid building an unused full-route
         // geometry when transit navigation starts.
@@ -132,13 +138,16 @@ final class NavigationPuckEngine {
 
         if let oldFrame {
             let elapsed = max(0, now.timeIntervalSince(anchorTime))
+            let afterGap = elapsed > Self.signalGap
             if let routeProjection {
                 let continuesRoute = !routeChanged && oldFrame.routeProgress != nil
                 let currentProgress = continuesRoute
                     ? oldFrame.routeProgress ?? routeProjection.alongRoute
                     : routeProjection.alongRoute
-                let measuredError = min(120, max(-120, routeProjection.alongRoute - currentProgress))
-                let error = measuredError * correctionWeight * Self.correctionShare(for: abs(measuredError))
+                let fullError = routeProjection.alongRoute - currentProgress
+                let measuredError = min(120, max(-120, fullError))
+                let error = afterGap ? fullError
+                    : measuredError * correctionWeight * Self.correctionShare(for: abs(measuredError))
                 // Kotwica to punkt docelowy, a sprężyna zaczyna w pokazanym miejscu
                 // i z pokazaną prędkością. Próbka nie wywołuje impulsu ruchu.
                 let shownSpeed = continuesRoute ? displayedRouteSpeed(at: elapsed) : usableSpeed
@@ -151,9 +160,9 @@ final class NavigationPuckEngine {
             } else {
                 let shown = displayedVelocity(at: elapsed)
                 let delta = Self.localDelta(from: oldFrame.coordinate, to: location.coordinate)
-                let maxCorrection = max(12, min(80, location.accuracy * 2))
+                let maxCorrection = afterGap ? Double.infinity : max(12, min(80, location.accuracy * 2))
                 let length = hypot(delta.east, delta.north)
-                let share = correctionWeight * Self.correctionShare(for: length)
+                let share = afterGap ? 1 : correctionWeight * Self.correctionShare(for: length)
                 let scale = (length > maxCorrection ? maxCorrection / length : 1) * share
                 let course = usableCourse ?? oldFrame.bearing ?? smoothedBearing
                 let heading = (course ?? 0) * .pi / 180
@@ -194,21 +203,21 @@ final class NavigationPuckEngine {
     func frame(at now: Date = Date()) -> NavigationPuckFrame? {
         guard anchorTime != .distantPast else { return nil }
         let elapsed = max(0, now.timeIntervalSince(anchorTime))
-        let prediction = Self.predictedDuration(elapsed)
         let routeProgress: Double?
         let coordinate: Coordinate
         let targetBearing: CLLocationDirection?
 
         if let geometry, let anchorProgress {
+            let predicted = anchorProgress + anchorSpeed * Self.predictedDuration(elapsed, full: routePredictionDuration)
             let progress = min(geometry.length, max(0, progressFloor ?? 0,
-                anchorProgress + anchorSpeed * prediction + routeCorrection.offset(at: elapsed)))
+                min(predicted, routePredictionLimit) + routeCorrection.offset(at: elapsed)))
             if let progressFloor { self.progressFloor = max(progressFloor, progress) }
             routeProgress = progress
             coordinate = geometry.coordinate(at: progress)
             targetBearing = geometry.bearing(at: progress) ?? anchorCourse
         } else if let anchorCoordinate {
             routeProgress = nil
-            let movement = anchorCourse == nil ? 0 : anchorSpeed * prediction
+            let movement = anchorCourse == nil ? 0 : anchorSpeed * Self.predictedDuration(elapsed)
             let moved = Self.destination(from: anchorCoordinate, distance: movement,
                                          bearing: anchorCourse ?? smoothedBearing ?? 0)
             coordinate = Self.destination(from: moved,
@@ -257,17 +266,29 @@ final class NavigationPuckEngine {
         0.6 + 0.4 * min(1, max(0, (error - 10) / 20))
     }
 
-    private static func predictedDuration(_ elapsed: TimeInterval) -> TimeInterval {
-        let fade = min(1, max(0, (elapsed - fullPredictionDuration) / predictionFadeDuration))
-        return min(elapsed, fullPredictionDuration) + predictionFadeDuration * (fade - fade * fade / 2)
+    private var routePredictionDuration: TimeInterval { max(Self.fullPredictionDuration, signalLoss.duration) }
+
+    private var routePredictionLimit: Double {
+        max(anchorProgress ?? 0, signalLoss.limit ?? .infinity)
     }
 
-    private static func predictionRate(_ elapsed: TimeInterval) -> Double {
-        1 - min(1, max(0, (elapsed - fullPredictionDuration) / predictionFadeDuration))
+    private static func predictedDuration(_ elapsed: TimeInterval,
+                                          full: TimeInterval = fullPredictionDuration) -> TimeInterval {
+        let fade = min(1, max(0, (elapsed - full) / predictionFadeDuration))
+        return min(elapsed, full) + predictionFadeDuration * (fade - fade * fade / 2)
+    }
+
+    private static func predictionRate(_ elapsed: TimeInterval,
+                                       full: TimeInterval = fullPredictionDuration) -> Double {
+        1 - min(1, max(0, (elapsed - full) / predictionFadeDuration))
     }
 
     private func displayedRouteSpeed(at elapsed: TimeInterval) -> Double {
-        let speed = anchorSpeed * Self.predictionRate(elapsed) + routeCorrection.velocity(at: elapsed)
+        let predicted = (anchorProgress ?? 0)
+            + anchorSpeed * Self.predictedDuration(elapsed, full: routePredictionDuration)
+        let predictedSpeed = predicted < routePredictionLimit
+            ? anchorSpeed * Self.predictionRate(elapsed, full: routePredictionDuration) : 0
+        let speed = predictedSpeed + routeCorrection.velocity(at: elapsed)
         // Strzałka przytrzymana na granicy cofania stoi, a nie jedzie wstecz.
         return progressFloor == nil ? speed : max(0, speed)
     }

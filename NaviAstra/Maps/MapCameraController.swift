@@ -307,14 +307,16 @@ final class MapCameraController {
 
         let geometry = routeGeometryProvider(route)
         navigationCameraEngine.setRouteGeometry(geometry)
-        let projection = routeProjection ?? matchedRouteProjection(for: route)
+        // Bez GPS prowadzi szacowane miejsce, a nie ostatnie zmierzone.
+        let predictedDistance = state.predictedRouteDistance
+        let projection = predictedDistance == nil ? routeProjection ?? matchedRouteProjection(for: route) : nil
         let progressIsForRoute = state.progress?.geometryRouteID == route.id
-        let baseDistance = projection?.alongRoute ??
+        let baseDistance = predictedDistance ?? projection?.alongRoute ??
             (progressIsForRoute ? state.progress?.traveledDistance : nil) ?? 0
         let speed = CameraPlanner.usableSpeed(from: location)
         let fixTimestamp = state.location?.timestamp ?? location.timestamp
         let age = max(0, Date().timeIntervalSince(fixTimestamp))
-        let prediction = state.weakGPS ? 0 : min(2, age) * speed
+        let prediction = state.weakGPS || predictedDistance != nil ? 0 : min(2, age) * speed
         let routeDistance = min(geometry.length, max(0, baseDistance + prediction))
         let maneuver = progressIsForRoute ? state.progress?.nextManeuver : nil
         let maneuverDistance = maneuver.flatMap { maneuver -> Double? in
@@ -438,10 +440,10 @@ final class MapCameraController {
         cameraManeuverID = nextManeuver?.id
 
         if state.status == .rerouting { state.cameraState = .rerouting }
-        else if state.weakGPS && (previousState == .maneuverNow || previousState == .leavingManeuver) {
+        else if state.isPositionLost && (previousState == .maneuverNow || previousState == .leavingManeuver) {
             state.cameraState = previousState
         }
-        else if state.weakGPS { state.cameraState = .weakGPS }
+        else if state.isPositionLost { state.cameraState = .weakGPS }
         else if (state.progress?.remainingDistance ?? .infinity) < 500 &&
                     (state.progress?.distanceToNextManeuver ?? .infinity) > 300 {
             state.cameraState = .approachingDestination
@@ -525,7 +527,7 @@ final class MapCameraController {
             let delay: Duration = self?.state.transportMode == .walking ? .seconds(3) : .milliseconds(650)
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let self, self.state.cameraState == .leavingManeuver else { return }
-            self.state.cameraState = self.state.weakGPS ? .weakGPS : .followNavigation
+            self.state.cameraState = self.state.isPositionLost ? .weakGPS : .followNavigation
             self.updateCameraIntent()
         }
     }

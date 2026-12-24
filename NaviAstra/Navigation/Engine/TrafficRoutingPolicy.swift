@@ -180,7 +180,7 @@ struct RoadETAPaceTracker {
         return multiplier
     }
 
-    private var multiplier: Double {
+    var multiplier: Double {
         guard actualSeconds >= 45, plannedSeconds >= 20 else { return 1 }
         let ratio = min(1.8, max(0.65, actualSeconds / plannedSeconds))
         return 1 + (ratio - 1) * 0.55

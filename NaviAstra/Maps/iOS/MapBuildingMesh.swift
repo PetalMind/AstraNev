@@ -22,6 +22,8 @@ struct BuildingFacadeMesh {
     var wallColors: [SIMD4<Float>] = []
     var roofs: [SIMD4<Float>] = []
     var roofFinishes: [BuildingRoofFinish] = []
+    /// Kolejne odcinki `roofs` i budynek, do którego należą (ten sam znacznik co `normal.z` ściany).
+    var roofOwners: [(building: Float, vertices: Int)] = []
     /// Miękkie przejście bryły w grunt: x/y, prawdopodobieństwo światła, siła.
     var ground: [SIMD4<Float>] = []
     var signature = 0
@@ -111,8 +113,12 @@ enum BuildingMeshGenerator {
                 let radius = hypot(screen.x - map.bounds.midX, screen.y - map.bounds.midY)
                     / max(1, hypot(map.bounds.width, map.bounds.height) / 2)
                 let projected = MapDetailPolicy.projectedSpan(at: polygon.coordinate, meters: 3, on: map)
-                let detail = Float(max(0, min(1, (1.05 - radius) / 0.45))
-                    * MapDetailPolicy.smooth(projected, from: 1, to: 4.5))
+                // Ostatnie budynki budżetu dostają wykończenie stopniowo, gdy ich kolejność rośnie.
+                let left = Double(detailBudget - detailedBuildings)
+                let room: Double = max(0, min(1, left / (Double(detailBudget) * 0.35)))
+                let closeness: Double = max(0, min(1, (1.05 - Double(radius)) / 0.45))
+                let size: Double = MapDetailPolicy.smooth(projected, from: 1, to: 4.5)
+                let detail = Float(closeness * size * room)
                 let eligible = detailed && isBuilding && height - base >= 2.4
                     && detailedBuildings < detailBudget && radius < 1.15 && detail > 0.02
                 decorated = decorated || eligible
@@ -161,6 +167,7 @@ enum BuildingMeshGenerator {
                 guard mesh.roofs.count + roof.vertices.count <= maximumRoofVertices else { continue }
                 mesh.roofs += roof.vertices
                 mesh.roofFinishes += roof.finishes
+                mesh.roofOwners.append((Float(seed % 16_777_213), roof.vertices.count))
                 if whole, base < 0.5 { appendGround(outer, glow: hasWindows ? style.litProbability : 0, to: &mesh.ground, strength: detail) }
             }
             if decorated { detailedBuildings += 1 }

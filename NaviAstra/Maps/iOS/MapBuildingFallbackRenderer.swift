@@ -13,6 +13,11 @@ final class MapBuildingFallbackRenderer {
     private weak var currentOutput: MLNShapeSource?
     private var work: Task<Void, Never>?
     private var replaced = Set<String>()
+    /// Podczas jazdy nowy budynek zastępczy czeka chwilę na swój dokładny odpowiednik.
+    /// Bez tego bryła pojawiała się raz, a zaraz potem zmieniała kształt i wysokość.
+    private var firstSeen: [String: Date] = [:]
+    private var waitsForDetail = false
+    private static let detailWait: TimeInterval = 1.5
 
     func suspend() {
         work?.cancel()
@@ -27,6 +32,7 @@ final class MapBuildingFallbackRenderer {
         detailed.reset()
         publishedHeights = nil
         replaced.removeAll()
+        firstSeen.removeAll()
         currentOutput = nil
     }
 
@@ -72,6 +78,9 @@ final class MapBuildingFallbackRenderer {
 
         replaced.formIntersection(fallback.keys)
         currentFallback = fallback
+        waitsForDetail = settings.context.isNavigating && buildings != nil
+        let now = Date()
+        firstSeen = fallback.keys.reduce(into: [:]) { $0[$1] = firstSeen[$1] ?? now }
         // Klucz opisuje cały obrys, więc te same klucze oznaczają tę samą geometrię.
         if let requested, requested.planet.count == fallback.count, requested.detailed.count == known.count,
            fallback.keys.allSatisfy({ requested.planet[$0] != nil }), known.keys.allSatisfy({ requested.detailed[$0] != nil }) {
@@ -98,7 +107,12 @@ final class MapBuildingFallbackRenderer {
     }
 
     private func publish(to output: MLNShapeSource) {
-        let selected = currentFallback.filter { !replaced.contains($0.key) }
+        let now = Date()
+        let selected = currentFallback.filter { key, _ in
+            guard !replaced.contains(key) else { return false }
+            guard waitsForDetail, publishedHeights?[key] == nil else { return true }
+            return firstSeen[key].map { now.timeIntervalSince($0) >= Self.detailWait } ?? true
+        }
         let heights = selected.mapValues { "\($0.attributes["height"] ?? 0)" }
         guard publishedHeights != heights else { return }
         publishedHeights = heights

@@ -227,6 +227,7 @@ struct MapLibreView: UIViewRepresentable {
         private let weatherRenderer = WeatherMapRenderer()
         private let routeLayerRenderer = RouteLayerRenderer()
         private let detailedRoadRenderer = DetailedRoadRenderer()
+        private let tilePrefetcher = MapTilePrefetcher()
         private let transitStopRenderer = TransitStopLayerRenderer()
         private var transitLine: MLNPolyline?
         private let cyclingPathLayer = MapCyclingPathLayer()
@@ -280,6 +281,7 @@ struct MapLibreView: UIViewRepresentable {
         private var lastBuildingFacadesUpdate = Date.distantPast
         private var buildingFacadesRefreshWorkItem: DispatchWorkItem?
         private let streetLabels = NavigationStreetLabels()
+        private let currentStreetLabel = CurrentStreetLabel()
         private weak var vehicleMarker: NavigationMarkerNativeView?
         private var cameraAnimationInFlight = false
         private var cameraAnimationIsTransition = false
@@ -544,7 +546,12 @@ struct MapLibreView: UIViewRepresentable {
             }
             vehicleAnnotationView?.centerOffset = .zero
             vehicleAnnotationView?.isAccessibilityElement = true
+            if let view = vehicleAnnotationView {
+                currentStreetLabel.update(in: view, markerSize: marker.frame.size, on: map, state: parent.state,
+                                          padding: parent.viewportPadding, dark: usesDarkMapAppearance)
+            }
             vehicleAnnotationView?.accessibilityLabel = presentation.accessibilityLabel
+                + (currentStreetLabel.visibleName.map { " · Bieżąca ulica: \($0)" } ?? "")
         }
 
         private func updatePuck(on map: MLNMapView) {
@@ -557,7 +564,8 @@ struct MapLibreView: UIViewRepresentable {
                 return match
             }
             puckEngine.update(location: parent.state.location, route: activeRoute,
-                              isNavigating: isNavigating, matchedRoute: matchedRoute)
+                              isNavigating: isNavigating, matchedRoute: matchedRoute,
+                              signalLoss: parent.state.signalLossPrediction)
             puckDisplayLink?.isPaused = !parent.scene.energyPolicy.mapRenderingEnabled ||
                 !isNavigating || parent.state.location == nil
             renderPuckFrame()
@@ -704,6 +712,8 @@ struct MapLibreView: UIViewRepresentable {
 
         private func updateStreetLabels(on map: MLNMapView) {
             streetLabels.update(on: map, state: parent.state, padding: parent.viewportPadding,
+                                currentStreet: currentStreetLabel.visibleName,
+                                currentStreetFrame: currentStreetLabel.frame(in: map),
                                 dark: usesDarkMapAppearance,
                                 enabled: parent.scene.energyPolicy.mapRenderingEnabled
                                     && parent.state.transportMode == .car
@@ -822,7 +832,10 @@ struct MapLibreView: UIViewRepresentable {
             Task { @MainActor [weak self] in
                 guard let self, let currentMap = self.map, ObjectIdentifier(currentMap) == mapID else { return }
                 guard satellite else {
-                    if MapTilerEnvironmentStyle.suppliesDetails(sourceID) { MapDetailPolicy.contentChanged() }
+                    if MapTilerEnvironmentStyle.suppliesDetails(sourceID) {
+                        MapDetailPolicy.contentChanged()
+                        self.tilePrefetcher.didLoad(source: sourceID, z: z, x: x, y: y)
+                    }
                     return
                 }
                 self.navigationStyle.satelliteTileOperation(operation, sourceID: sourceID,
@@ -900,8 +913,11 @@ struct MapLibreView: UIViewRepresentable {
             }
             // The navigation camera is tilted. Do not replace satellite tiles
             // farther ahead with lower zoom levels; restore the normal LOD policy
-            // when returning to a vector map.
-            let lodPitchThreshold = satellite ? Double.pi / 2 : standardTileLodPitchThreshold!
+            // when returning to a vector map. The driving pitch settles exactly at the
+            // standard 60° threshold; rounding there made distant vector tiles switch
+            // between two zoom levels, so the vector limit sits slightly above it.
+            let lodPitchThreshold = satellite ? Double.pi / 2
+                : max(standardTileLodPitchThreshold!, 66 * .pi / 180)
             if map.tileLodPitchThreshold != lodPitchThreshold {
                 map.tileLodPitchThreshold = lodPitchThreshold
             }
@@ -920,6 +936,7 @@ struct MapLibreView: UIViewRepresentable {
                 dark: usesDarkMapAppearance, renderingEnabled: energyPolicy.mapRenderingEnabled)
             guard energyPolicy.mapRenderingEnabled else {
                 detailedRoadRenderer.update(on: map, dark: usesDarkMapAppearance, enabled: false)
+                tilePrefetcher.stop()
                 navigationStyle.suspendDetails()
                 return
             }
@@ -967,6 +984,7 @@ struct MapLibreView: UIViewRepresentable {
                 navigationStyle.reset()
                 map.styleURL = requestedStyleURL
             }
+            prepareRoadAhead(on: map)
             if motion.isMoving {
                 // Zwijanie paneli na początku gestu odświeża ten widok wielokrotnie. Mapa nie czeka na te prace.
                 scheduleSettledUpdate(on: map, [.details, .data])
@@ -1175,6 +1193,50 @@ struct MapLibreView: UIViewRepresentable {
                 return " · punktualnie"
             } ?? ""
             return "\(mode) · aktualizacja \(PolishRegionalFormat.time(vehicle.updatedAt))\(delay)"
+        }
+
+        /// Mapa sama prosi o dane dopiero w chwili rysowania. W czasie jazdy pobieramy je
+        /// wcześniej, żeby budynki, drzewa i jezdnie były gotowe, zanim wjadą na ekran.
+        private func prepareRoadAhead(on map: MLNMapView) {
+            let policy = parent.scene.energyPolicy
+            guard styleIsReady, policy.mapRenderingEnabled, parent.settings.baseMap != .satellite,
+                  let travel = travelAhead() else {
+                detailedRoadRenderer.lead = .init()
+                tilePrefetcher.stop()
+                return
+            }
+            let near = max(250, travel.speed * 12), far = near + max(500, travel.speed * 25)
+            detailedRoadRenderer.lead = .init(near: travel.points(near), far: travel.points(far))
+            // Około 75 s jazdy. Nagrzany telefon i oszczędzanie energii skracają zapas, ale go nie
+            // wyłączają: te same kafle i tak trzeba pobrać, tylko później, na oczach kierowcy.
+            let limit = policy.enablesMapPrefetch ? 4_000.0 : 1_500
+            tilePrefetcher.update(on: map, path: travel.points(min(limit, max(1_200, travel.speed * 75))), enabled: true)
+        }
+
+        /// Trasa przed pojazdem, a bez niej (lub po zjechaniu z niej) prosta w kierunku jazdy.
+        private func travelAhead() -> (speed: Double, points: (Double) -> [CLLocationCoordinate2D])? {
+            let state = parent.state
+            guard let location = state.location, abs(location.timestamp.timeIntervalSinceNow) < 15 else { return nil }
+            let speed = min(60, max(0, location.speed.isFinite ? location.speed : 0))
+            let step = 120.0
+            if state.status == .navigating, let route = state.route, state.routeMatch?.routeID == route.id {
+                let geometry = RouteProgressGeometry(route), start = state.roadAlertRouteDistance
+                return (speed, { reach in
+                    stride(from: start, through: min(geometry.length, start + reach), by: step).compactMap {
+                        geometry.coordinate(at: $0)?.cl
+                    }
+                })
+            }
+            guard speed >= 4, location.course.isFinite, location.course >= 0 else { return nil }
+            let heading = location.course * .pi / 180, origin = location.coordinate.cl
+            let longitudeScale = 111_320 * max(0.1, cos(origin.latitude * .pi / 180))
+            return (speed, { reach in
+                // Bez trasy nie wiadomo, gdzie kierowca skręci.
+                stride(from: 0, through: min(1_500, reach), by: step).map {
+                    CLLocationCoordinate2D(latitude: origin.latitude + cos(heading) * $0 / 111_320,
+                                           longitude: origin.longitude + sin(heading) * $0 / longitudeScale)
+                }
+            })
         }
 
         private func updatePOIDensity(on map: MLNMapView) {
@@ -2127,6 +2189,7 @@ struct MapLibreView: UIViewRepresentable {
         }
 
         func stopDetailedRoadUpdates() {
+            tilePrefetcher.stop()
             detailedRoadRenderer.stop()
         }
 

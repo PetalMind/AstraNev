@@ -10,7 +10,7 @@ TomTom dostarcza **bieżące dane o ruchu drogowym**. Korzystamy z niego do ryso
 |---|---|
 | Mapa | Rastrowe kafle przepływu ruchu i zdarzeń, własne znaczniki oraz kolory zmierzonych odcinków trasy |
 | Bieżące warunki | Prędkość ruchu przy pozycji, prędkość w warunkach swobodnych, zamknięcie odcinka i pobliskie utrudnienia |
-| Nawigacja samochodem | Korekta pozostałego czasu, ostrzeżenia i wybór szybszego z dostępnych wariantów |
+| Nawigacja samochodem | Korekta pozostałego czasu, ostrzeżenia, propozycja szybszego wariantu i różnice czasu na mapie |
 | Zamknięcie drogi | Dane zdarzenia są podstawą żądania objazdu do Valhalli |
 | Zapisane plany samochodowe | Uzupełnienie szacowanego czasu bieżącym ruchem, gdy proponowany wyjazd jest za mniej niż godzinę |
 | Ocena jakości ETA | Obliczenie pokrycia drogi świeżymi pomiarami; brak danych pozostaje widoczny |
@@ -139,7 +139,7 @@ Oprócz TomTom na ETA wpływają istniejące mechanizmy aplikacji, m.in. obserwo
 
 Podczas nawigacji samochodem porównujemy warianty już otrzymane od Valhalli. Mechanizm jest wyłączony przy preferencji najkrótszej trasy. Wymaga możliwości kontynuowania wariantu z bieżącej pozycji i kierunku, udanych zapytań o zdarzenia, co najmniej 75% odpowiedzi na próbki oraz świeżego pokrycia minimum 50% każdego porównywanego korytarza. Pokrycie kandydata nie może być gorsze o więcej niż 10 punktów procentowych.
 
-Wariant wskazany przez wspólny ranking musi oszczędzać co najmniej `max(120 s, 15% pozostałego czasu obecnej trasy)`. Zmiana może być ogłoszona głosowo. Zwykły początkowy podgląd nie jest automatycznie sortowany według TomTom. Nie jest to pełne przeszukiwanie wszystkich dróg pod kątem korków.
+Wariant wskazany przez wspólny ranking musi oszczędzać co najmniej `max(120 s, 15% pozostałego czasu obecnej trasy)`. Kierowca dostaje wtedy pytanie, a trasa zmienia się dopiero po zgodzie. Zwykły początkowy podgląd nie jest automatycznie sortowany według TomTom. Nie jest to pełne przeszukiwanie wszystkich dróg pod kątem korków.
 
 ### Objazd zamknięcia
 
