@@ -2,6 +2,8 @@
 
 Natywna aplikacja nawigacyjna dla iOS w SwiftUI. Mapa używa MapLibre Native i kafli OpenFreeMap.
 
+W iOS 1.1.213 (215) podczas prowadzenia pod strzałką widać nazwę ulicy, po której jedziesz. [Szczegóły](docs/CAR_ROUTING.md#13-znaki-i-widok-podczas-jazdy).
+
 W iOS 1.1.212 (214) mapa przesuwana palcem rysuje się do 60 razy na sekundę zamiast 30, a przygotowanie szczegółów ustępuje miejsca ruchowi. Budynki, pasy, boiska, punkty i pinezki powstają z zapasem za krawędzią ekranu, nowe pinezki pojawiają się łagodnie, a ścieżki rowerowe i przystanki nie znikają podczas doczytywania. [Szczegóły](docs/OTOCZENIE_MAPY.md#sterowanie-gotowością-i-szczegółowością).
 
 W iOS 1.1.211 (213) historia przejazdów zapisuje ślady GPS w osobnych plikach, więc duża historia nie spowalnia startu ani końca jazdy. Błąd pobierania jednego odcinka nie usuwa już utrudnień, miejsc po drodze ani prognozy z całej trasy. Wyszukiwanie po trasie i ładowarki działają odcinkami, a prognoza ma punkt co około 15 km. Trasy i dane o ruchu są przetwarzane poza wątkiem ekranu. [Historia](docs/ROUTE_HISTORY.md#zapis), [ruch](docs/TOMTOM.md), [miejsca](docs/PLACES.md), [pogoda](docs/WEATHER.md).

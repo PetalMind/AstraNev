@@ -280,6 +280,7 @@ struct MapLibreView: UIViewRepresentable {
         private var lastBuildingFacadesUpdate = Date.distantPast
         private var buildingFacadesRefreshWorkItem: DispatchWorkItem?
         private let streetLabels = NavigationStreetLabels()
+        private let currentStreetLabel = CurrentStreetLabel()
         private weak var vehicleMarker: NavigationMarkerNativeView?
         private var cameraAnimationInFlight = false
         private var cameraAnimationIsTransition = false
@@ -544,7 +545,12 @@ struct MapLibreView: UIViewRepresentable {
             }
             vehicleAnnotationView?.centerOffset = .zero
             vehicleAnnotationView?.isAccessibilityElement = true
+            if let view = vehicleAnnotationView {
+                currentStreetLabel.update(in: view, markerSize: marker.frame.size, on: map, state: parent.state,
+                                          padding: parent.viewportPadding, dark: usesDarkMapAppearance)
+            }
             vehicleAnnotationView?.accessibilityLabel = presentation.accessibilityLabel
+                + (currentStreetLabel.visibleName.map { " · Bieżąca ulica: \($0)" } ?? "")
         }
 
         private func updatePuck(on map: MLNMapView) {
@@ -704,6 +710,8 @@ struct MapLibreView: UIViewRepresentable {
 
         private func updateStreetLabels(on map: MLNMapView) {
             streetLabels.update(on: map, state: parent.state, padding: parent.viewportPadding,
+                                currentStreet: currentStreetLabel.visibleName,
+                                currentStreetFrame: currentStreetLabel.frame(in: map),
                                 dark: usesDarkMapAppearance,
                                 enabled: parent.scene.energyPolicy.mapRenderingEnabled
                                     && parent.state.transportMode == .car

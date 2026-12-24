@@ -39,7 +39,7 @@ final class NavigationStreetLabels {
     }
 
     func update(on map: MLNMapView, state: NavigationState, padding: CameraPadding,
-                dark: Bool, enabled: Bool) {
+                currentStreet: String?, currentStreetFrame: CGRect?, dark: Bool, enabled: Bool) {
         // These callouts explain an active driving decision. Ordinary map labels
         // remain available when browsing, rerouting, or showing the route overview.
         guard enabled, state.status == .navigating, state.cameraState.usesNavigationPerspective,
@@ -106,7 +106,7 @@ final class NavigationStreetLabels {
         // Tile queries are bounded in frequency; only screen projection runs as the camera moves.
         let now = CACurrentMediaTime()
         // Name nearby side streets ahead even when the route continues straight.
-        // Never pin a persistent badge to the road underneath the navigation arrow.
+        // The road underneath the arrow is named by CurrentStreetLabel.
         let showsContext = speed < 22 && map.zoomLevel >= 15.5 && safe.contains(focus)
         if !showsContext { streetAnchors = [] }
         if showsContext && (lastQueryTime == 0 || now - lastQueryTime >= 0.8) {
@@ -167,6 +167,7 @@ final class NavigationStreetLabels {
             let puck = map.convert(location.coordinate.cl, toPointTo: map)
             occupied.append(CGRect(x: puck.x - 28, y: puck.y - 32, width: 56, height: 64))
         }
+        if let currentStreetFrame { occupied.append(currentStreetFrame.insetBy(dx: -6, dy: -6)) }
         // Reserve room for the road after the turn before placing contextual labels.
         if let upcoming, let rawName = upcoming.streetName {
             let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -183,7 +184,7 @@ final class NavigationStreetLabels {
                 occupied.append(placement.frame.insetBy(dx: -12, dy: -12))
             }
         }
-        if let name = currentName { usedNames.insert(name.lowercased()) }
+        for name in [currentName, currentStreet].compactMap({ $0 }) { usedNames.insert(name.lowercased()) }
         let candidates = streetAnchors.compactMap { street -> (StreetAnchor, CGPoint, CGFloat)? in
             let anchor = map.convert(street.coordinate, toPointTo: map)
             let coordinate = Coordinate(latitude: street.coordinate.latitude, longitude: street.coordinate.longitude)
@@ -260,8 +261,7 @@ final class NavigationStreetLabels {
     private func place(_ name: String, at anchor: CGPoint, current: Bool,
                        safe: CGRect, occupied: [CGRect]) -> Placement? {
         guard safe.contains(anchor) else { return nil }
-        let font = UIFont.systemFont(ofSize: current ? 16 : 14, weight: .semibold)
-        let width = min(190, ceil((name as NSString).size(withAttributes: [.font: font]).width) + 24)
+        let width = min(190, StreetBadge.width(of: name, current: current))
         let height: CGFloat = current ? 36 : 34
         let centers = [CGPoint(x: anchor.x - width / 2 - 20, y: anchor.y - 12),
                        CGPoint(x: anchor.x + width / 2 + 20, y: anchor.y - 12)]
@@ -275,7 +275,7 @@ final class NavigationStreetLabels {
 }
 
 @MainActor
-private final class StreetBadge: UIView {
+final class StreetBadge: UIView {
     private let bubble = CAShapeLayer()
     private let label = UILabel()
 
@@ -291,10 +291,19 @@ private final class StreetBadge: UIView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    static func width(of name: String, current: Bool) -> CGFloat {
+        ceil((name as NSString).size(withAttributes: [.font: font(current: current)]).width) + 24
+    }
+
+    private static func font(current: Bool) -> UIFont {
+        .systemFont(ofSize: current ? 16 : 14, weight: .semibold)
+    }
+
     func render(name: String, current: Bool, dark: Bool, anchor: CGPoint) {
         label.text = name
-        label.font = .systemFont(ofSize: current ? 16 : 14, weight: .semibold)
-        label.textColor = current ? UIColor(red: 0.12, green: 0.32, blue: 0.92, alpha: 1) : .white
+        label.font = Self.font(current: current)
+        // White on a night map would glare right next to the arrow.
+        label.textColor = current && !dark ? UIColor(red: 0.12, green: 0.32, blue: 0.92, alpha: 1) : .white
         label.frame = bounds.insetBy(dx: 10, dy: 4)
         let path = UIBezierPath(roundedRect: bounds, cornerRadius: current ? bounds.height / 2 : 10)
         if !current {
@@ -310,7 +319,8 @@ private final class StreetBadge: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         bubble.path = path.cgPath
-        bubble.fillColor = (current ? UIColor.white : UIColor(white: dark ? 0.24 : 0.40, alpha: 0.96)).cgColor
+        bubble.fillColor = (current ? (dark ? UIColor(red: 0.10, green: 0.27, blue: 0.62, alpha: 1) : .white)
+            : UIColor(white: dark ? 0.24 : 0.40, alpha: 0.96)).cgColor
         bubble.strokeColor = UIColor.white.cgColor
         bubble.lineWidth = current ? 0 : 2
         bubble.shadowColor = UIColor.black.cgColor
