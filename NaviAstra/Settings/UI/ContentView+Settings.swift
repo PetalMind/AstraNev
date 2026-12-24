@@ -189,6 +189,10 @@ extension ContentView {
     private var settingsRoutePage: some View {
         settingsPage("Trasy i pojazd") {
             settingsDefaultRouteSection
+            AstraFormSection("Zaparkowany samochód", symbol: "parkingsign",
+                             footer: "Podczas prowadzenia samochodem zapisuje miejsce po dojeździe albo po rozłączeniu telefonu z autem (CarPlay, Bluetooth, USB). Po odjeździe usuwa stare miejsce; przywrócisz je przez 48 godzin.") {
+                Toggle("Zapisuj miejsce auta automatycznie", isOn: $parkedCarAutoSave)
+            }
             settingsRoutingSection
             settingsElectricVehicleSection
             if routePlanningStore.draftPreferences.evPlanningEnabled {

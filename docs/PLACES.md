@@ -192,12 +192,37 @@ Najważniejsze miejsca w kodzie:
 
 ## Zaparkowany samochód
 
-Na mapie iOS przycisk z literą P w pasku narzędzi zapisuje bieżącą pozycję auta. Po zapisie w tym samym miejscu pojawia się ikona samochodu otwierająca jego kartę. Kartę można też otworzyć z pinezki. Po dojeździe samochodem aplikacja proponuje zapis w panelu przyjazdu.
+### Zapis automatyczny
 
-Miejsce samochodu i jego szczegóły są zapisywane lokalnie. Zapis z GPS zachowuje dokładność pozycji. Zapis wskazanego punktu mapy pomija tę wartość. Starsze zapisy pozostają obsługiwane. Znacznik ma grot wskazujący zapisane współrzędne i pokazuje godzinę dla dzisiejszego parkowania albo datę dla wcześniejszego.
+Podczas prowadzenia samochodem aplikacja zapisuje miejsce auta bez pytania w dwóch sytuacjach:
 
-Karta najpierw pokazuje czas i dystans dojścia oraz szacowaną godzinę dotarcia. Pod opisem widać przyciski „Prowadź pieszo do auta” i „Usuń miejsce parkowania”. Usunięcie wymaga potwierdzenia. Niżej można pokazać auto na mapie i odczytać zapisane wskazówki, takie jak poziom, sektor, numer miejsca, notatka czy koniec parkowania. Starsze dane, w tym załączone wcześniej zdjęcia, pozostają zapisane. Karta iOS nie wczytuje ani nie dodaje zdjęć.
+- po dojeździe do celu;
+- po rozłączeniu telefonu z CarPlay, Bluetooth lub USB, gdy auto stoi albo ostatni odczyt GPS ma więcej niż 10 sekund, na przykład w garażu. Odczyt starszy niż 15 minut jest pomijany.
 
-Dojście jest wyznaczane przez skonfigurowanego dostawcę routingu z aktualnej pozycji GPS. Karta odświeża oszacowanie trasy co 30 sekund i pozycję co 10 sekund. Przy braku GPS, błędzie lub braku trasy pokazuje stan dostępności. Prowadzenie do auta jest niedostępne w trakcie innej nawigacji. Edycja otwiera pełną kartę. Przy dużym tekście dostępności karta od razu korzysta z pełnej wysokości, a treść można przewijać.
+Miejsce zapisane w tej samej podróży nie jest zastępowane późniejszym dojazdem, bo kierowca może już iść do celu pieszo. Jeśli telefon rozłączy się z autem w ciągu 15 minut po dojeździe, a aplikacja nadal działa, pinezka przesuwa się na dokładniejszą pozycję. System nie odróżnia radia w aucie od słuchawek Bluetooth, dlatego sygnał rozłączenia nie działa poza prowadzeniem i ekranem dojazdu. Zamknięta aplikacja niczego nie zapisuje.
 
-Koniec parkowania jest informacją w karcie, bez powiadomienia systemowego. Po upływie terminu karta pokazuje „Czas parkowania minął” wraz z pełną datą i godziną. Błąd zapisu szczegółów pozostawia formularz otwarty.
+Gdy podczas prowadzenia samochodem auto odjedzie z zapisanego miejsca na ponad 150 m, pinezka znika. Spacer ani pojedynczy błędny odczyt GPS jej nie usuwają.
+
+Panel przyjazdu pokazuje „Miejsce auta zapisane” z przyciskami „To nie tu” i „Szczegóły”. Automat wyłącza się w **Ustawienia → Trasy i pojazd → Zapisuj miejsce auta automatycznie**. Wtedy panel pyta „Zaparkowałeś tutaj?”.
+
+### Zapis ręczny i poprzednie miejsce
+
+Przycisk z literą P na mapie zapisuje bieżącą pozycję. Gdy ostatni odczyt jest starszy niż 15 sekund, aplikacja pobiera nowy, a po dojeździe może użyć miejsca dojazdu z ostatnich 5 minut. Punkt można też wskazać przytrzymaniem mapy. Jeśli auto jest już zapisane, do wyboru jest nowe parkowanie albo poprawa samego położenia z zachowaniem notatki i czasu końca.
+
+Ostatnie zastąpione lub opuszczone miejsce jest przechowywane przez 48 godzin. Przywraca je karta auta oraz menu po przytrzymaniu przycisku auta. „Usuń miejsce parkowania” kasuje także poprzednie miejsce.
+
+Dane są zapisywane lokalnie w `parked-car.json` i `parked-car-previous.json`. Starsze zapisy pozostają obsługiwane. Adres pochodzi z usługi GUGiK.
+
+### Karta auta i pinezka
+
+Karta pokazuje czas i dystans dojścia, a bez trasy odległość w linii prostej. Poniżej są prowadzenie pieszo, wskazówki (poziom, sektor, numer, notatka), czas parkowania, udostępnianie miejsca i „Stoję przy aucie, popraw miejsce”. Udostępnienie wysyła link do Google Maps, adres i zapisane wskazówki, dopiero po wybraniu odbiorcy. Usunięcie wymaga potwierdzenia. Karta iOS nie wczytuje ani nie dodaje zdjęć, a starsze zdjęcia pozostają zapisane razem z miejscem.
+
+Pinezka pokazuje „do 14:30”, gdy koniec parkowania przypada dzisiaj, a w pozostałych przypadkach godzinę lub datę zapisu.
+
+Dojście wyznacza skonfigurowany dostawca routingu. Karta odświeża trasę co 30 sekund i pozycję co 10 sekund. Prowadzenie do auta jest niedostępne w trakcie innej nawigacji.
+
+### Koniec parkowania
+
+Przyciski „30 min”, „1 godz.” i „2 godz.” ustawiają koniec, a potem go przedłużają. Domyślnie powiadomienie przychodzi 10 minut wcześniej. W edycji można wybrać inne wyprzedzenie, chwilę końca albo brak przypomnienia. Gdy na wcześniejsze przypomnienie jest za późno, przychodzi ono w chwili końca. Dotknięcie otwiera kartę auta. Zmiana, usunięcie lub zastąpienie miejsca aktualizuje albo odwołuje przypomnienie. Pierwsze ustawienie czasu prosi o zgodę na powiadomienia, a jej brak widać w karcie.
+
+Pliki: `NaviAstra/Places/ParkedCarMonitor.swift` (zapis i odjazd), `CarAudioDisconnectObserver.swift` (rozłączenie), `ParkedCarReminder.swift` (powiadomienie), `UI/ParkedCarDetailsSheet.swift` (karta).

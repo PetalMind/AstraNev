@@ -281,6 +281,26 @@ struct ParkedCar: Identifiable, Codable, Equatable, Sendable {
     var photoPath: String?
     var parkingExpiresAt: Date?
     var gpsAccuracy: Double?
+    var parkingReminderMinutes: Int?
+    var savedAutomatically: Bool?
+    /// Tylko w poprzednim miejscu: kiedy auto stamtąd zniknęło i co je zastąpiło.
+    var leftAt: Date?
+    var replacedByID: UUID?
+
+    /// Napis na pinezce: do kiedy opłacone, a bez terminu godzina lub data parkowania.
+    func mapLabel(now: Date = Date()) -> String {
+        if let parkingExpiresAt, parkingExpiresAt > now, Calendar.current.isDate(parkingExpiresAt, inSameDayAs: now) {
+            return "do \(PolishRegionalFormat.time(parkingExpiresAt))"
+        }
+        return Calendar.current.isDate(parkedAt, inSameDayAs: now)
+            ? PolishRegionalFormat.time(parkedAt)
+            : parkedAt.formatted(.dateTime.locale(PolishRegionalFormat.locale).day().month(.abbreviated).hour().minute())
+    }
+
+    var shareURL: URL? {
+        URL(string: String(format: "https://www.google.com/maps/search/?api=1&query=%.6f,%.6f",
+                           coordinate.latitude, coordinate.longitude))
+    }
 
     var destination: Destination {
         Destination(id: id, name: "Zaparkowany samochód", coordinate: coordinate, address: address)
@@ -305,6 +325,9 @@ final class LocalDataStore {
     private(set) var historyRevision: UInt64 = 0
     private(set) var searches: [SearchHistoryEntry] = []
     private(set) var parkedCar: ParkedCar?
+    /// Ostatnie zastąpione lub opuszczone miejsce, do przywrócenia po pomyłce.
+    private(set) var previousParkedCar: ParkedCar?
+    private static let previousParkedCarLifetime: TimeInterval = 48 * 3_600
     var errorMessage: String?
     private let directory: URL
     @ObservationIgnored private var canWriteHistory = true
@@ -336,21 +359,91 @@ final class LocalDataStore {
         catch { report(error, message: "Nie udało się wczytać historii wyszukiwania na urządzeniu.") }
         do { parkedCar = try Self.read(ParkedCar.self, from: self.directory.appendingPathComponent("parked-car.json")) }
         catch { report(error, message: "Nie udało się wczytać miejsca samochodu na urządzeniu.") }
+        previousParkedCar = try? Self.read(ParkedCar.self, from: previousParkedCarURL)
+        if let previous = previousParkedCar,
+           previous.id == parkedCar?.id || Date().timeIntervalSince(previous.leftAt ?? .distantPast) > Self.previousParkedCarLifetime {
+            forgetPreviousParkedCar(keepingPhoto: parkedCar?.photoPath)
+        }
         recoverTripJournal()
         loadTraces()
     }
 
     @discardableResult
-    func saveParkedCar(at coordinate: Coordinate, parkedAt: Date = Date(), gpsAccuracy: Double? = nil) -> Bool {
+    func saveParkedCar(at coordinate: Coordinate, parkedAt: Date = Date(), gpsAccuracy: Double? = nil,
+                       automatic: Bool = false) -> Bool {
         guard coordinate.isValidParkedCarCoordinate else {
             errorMessage = "Nie można zapisać nieprawidłowej pozycji samochodu."
             return false
         }
         let accuracy = gpsAccuracy.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
-        let car = ParkedCar(coordinate: coordinate, parkedAt: parkedAt, gpsAccuracy: accuracy)
+        let car = ParkedCar(coordinate: coordinate, parkedAt: parkedAt, gpsAccuracy: accuracy,
+                            savedAutomatically: automatic ? true : nil)
+        let replaced = parkedCar
+        guard persist(car, file: "parked-car.json") else { return false }
+        parkedCar = car
+        if let replaced { rememberPreviousParkedCar(replaced, replacedBy: car.id) }
+        return true
+    }
+
+    /// Poprawia położenie, zachowując notatkę, miejsce i czas parkowania.
+    @discardableResult
+    func moveParkedCar(to coordinate: Coordinate, gpsAccuracy: Double? = nil) -> Bool {
+        guard var car = parkedCar, coordinate.isValidParkedCarCoordinate else { return false }
+        car.coordinate = coordinate
+        car.gpsAccuracy = gpsAccuracy.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+        car.address = nil
         guard persist(car, file: "parked-car.json") else { return false }
         parkedCar = car
         return true
+    }
+
+    @discardableResult
+    func archiveParkedCarAfterDeparture() -> Bool {
+        guard let car = parkedCar, deleteParkedCarFile() else { return false }
+        parkedCar = nil
+        rememberPreviousParkedCar(car, replacedBy: nil)
+        return true
+    }
+
+    /// Cofa ostatni zapis. Zastąpione przez niego miejsce wraca, a wcześniejsze pozostaje do przywrócenia.
+    @discardableResult
+    func undoParkedCarSave() -> Bool {
+        guard let car = parkedCar else { return false }
+        if previousParkedCar?.replacedByID == car.id { return restorePreviousParkedCar(keepingCurrent: false) }
+        guard deleteParkedCarFile() else { return false }
+        parkedCar = nil
+        return true
+    }
+
+    @discardableResult
+    func restorePreviousParkedCar(keepingCurrent: Bool = true) -> Bool {
+        guard var car = previousParkedCar else { return false }
+        let current = parkedCar
+        car.leftAt = nil
+        car.replacedByID = nil
+        guard persist(car, file: "parked-car.json") else { return false }
+        parkedCar = car
+        forgetPreviousParkedCar(keepingPhoto: car.photoPath)
+        if keepingCurrent, let current { rememberPreviousParkedCar(current, replacedBy: car.id) }
+        return true
+    }
+
+    private var previousParkedCarURL: URL { directory.appendingPathComponent("parked-car-previous.json") }
+
+    private func rememberPreviousParkedCar(_ car: ParkedCar, replacedBy id: UUID?) {
+        var previous = car
+        previous.leftAt = Date()
+        previous.replacedByID = id
+        forgetPreviousParkedCar(keepingPhoto: previous.photoPath)
+        if persist(previous, file: "parked-car-previous.json") { previousParkedCar = previous }
+    }
+
+    private func forgetPreviousParkedCar(keepingPhoto photo: String?) {
+        if let path = previousParkedCar?.photoPath, path != photo {
+            try? FileManager.default.removeItem(at: parkedCarPhotoURL(for: path))
+        }
+        try? FileManager.default.removeItem(at: previousParkedCarURL)
+        previousParkedCar = nil
     }
 
     @discardableResult
@@ -371,15 +464,21 @@ final class LocalDataStore {
 
     @discardableResult
     func removeParkedCar() -> Bool {
+        guard deleteParkedCarFile() else { return false }
+        if let photoPath = parkedCar?.photoPath {
+            try? FileManager.default.removeItem(at: parkedCarPhotoURL(for: photoPath))
+        }
+        parkedCar = nil
+        forgetPreviousParkedCar(keepingPhoto: nil)
+        return true
+    }
+
+    private func deleteParkedCarFile() -> Bool {
         let file = directory.appendingPathComponent("parked-car.json")
         do {
             if FileManager.default.fileExists(atPath: file.path) {
                 try FileManager.default.removeItem(at: file)
             }
-            if let photoPath = parkedCar?.photoPath {
-                try? FileManager.default.removeItem(at: parkedCarPhotoURL(for: photoPath))
-            }
-            parkedCar = nil
             errorMessage = durabilityNotice
             return true
         } catch {

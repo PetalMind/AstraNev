@@ -348,6 +348,9 @@ extension NavigationSession {
         if state.voiceEnabled {
             voice.announceArrival(destination: state.destination)
         }
+        if state.transportMode == .car, let location = state.arrivalLocation {
+            onCarArrival?(location, tripSession?.startedAt)
+        }
         finishTrip(arrived: true)
     }
 

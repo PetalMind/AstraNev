@@ -4,7 +4,6 @@ import UIKit
 struct ParkedCarToast: Identifiable {
     let id = UUID()
     let gpsAccuracy: Double?
-    let previousCar: ParkedCar?
 }
 
 private struct ParkedCarRouteRequest: Equatable {
@@ -23,6 +22,8 @@ struct ParkedCarDetailsSheet: View {
     @State private var note: String
     @State private var hasParkingExpiry: Bool
     @State private var parkingExpiry: Date
+    @State private var reminderMinutes: Int?
+    @State private var isCorrectingLocation = false
     @State private var showingRemovalConfirmation = false
     @State private var displayedCar: ParkedCar
     @State private var errorMessage: String?
@@ -34,6 +35,10 @@ struct ParkedCarDetailsSheet: View {
     let onEstimateRoute: () async throws -> SearchRouteEstimate?
     let canGuide: Bool
     let guideUnavailableReason: String
+    let straightDistance: Double?
+    let canRestorePrevious: Bool
+    let onRestorePrevious: () -> Void
+    let onCorrectLocation: () async -> Bool
     let onShowMap: () -> Void
     let onGuide: () -> Void
     let onUpdate: (ParkedCar) -> Bool
@@ -41,6 +46,8 @@ struct ParkedCarDetailsSheet: View {
 
     init(car: ParkedCar, onEstimateRoute: @escaping () async throws -> SearchRouteEstimate?,
          startsEditing: Bool = false, canGuide: Bool, guideUnavailableReason: String,
+         straightDistance: Double? = nil, canRestorePrevious: Bool = false,
+         onRestorePrevious: @escaping () -> Void = {}, onCorrectLocation: @escaping () async -> Bool = { false },
          onShowMap: @escaping () -> Void, onGuide: @escaping () -> Void,
          onUpdate: @escaping (ParkedCar) -> Bool,
          onRemove: @escaping () -> Bool) {
@@ -48,6 +55,10 @@ struct ParkedCarDetailsSheet: View {
         self.onEstimateRoute = onEstimateRoute
         self.canGuide = canGuide
         self.guideUnavailableReason = guideUnavailableReason
+        self.straightDistance = straightDistance
+        self.canRestorePrevious = canRestorePrevious
+        self.onRestorePrevious = onRestorePrevious
+        self.onCorrectLocation = onCorrectLocation
         self.onShowMap = onShowMap
         self.onGuide = onGuide
         self.onUpdate = onUpdate
@@ -60,6 +71,7 @@ struct ParkedCarDetailsSheet: View {
         _note = State(initialValue: car.note ?? "")
         _hasParkingExpiry = State(initialValue: car.parkingExpiresAt != nil)
         _parkingExpiry = State(initialValue: car.parkingExpiresAt ?? Date().addingTimeInterval(7_200))
+        _reminderMinutes = State(initialValue: car.parkingExpiresAt == nil ? 10 : car.parkingReminderMinutes)
         _displayedCar = State(initialValue: car)
     }
 
@@ -105,6 +117,10 @@ struct ParkedCarDetailsSheet: View {
                 displayedCar = updated
                 if !isEditing { resetFields() }
             }
+            .task { await ParkedCarReminder.shared.refresh(displayedCar) }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                Task { await ParkedCarReminder.shared.refresh(displayedCar) }
+            }
             .task(id: ParkedCarRouteRequest(destination: car.coordinate, canGuide: canGuide)) {
                 walkingEstimate = nil
                 estimateUpdatedAt = nil
@@ -148,7 +164,7 @@ struct ParkedCarDetailsSheet: View {
                 VStack(spacing: 10) {
                     Button(action: onShowMap) {
                         AstraRow(displayedCar.address ?? "Pokaż auto na mapie",
-                                 subtitle: "Zapisano \(PolishRegionalFormat.dateTime(displayedCar.parkedAt))",
+                                 subtitle: "\(displayedCar.savedAutomatically == true ? "Zapisano automatycznie" : "Zapisano") \(PolishRegionalFormat.dateTime(displayedCar.parkedAt))",
                                  symbol: "mappin.and.ellipse") {
                             AstraChevron(symbol: "map")
                         }
@@ -172,25 +188,101 @@ struct ParkedCarDetailsSheet: View {
                                 .frame(maxWidth: .infinity, minHeight: AstraGlass.target, alignment: .leading)
                         }
                     }
-                    if let expiry = displayedCar.parkingExpiresAt {
-                        AstraRowDivider()
-                        TimelineView(.periodic(from: .now, by: 30)) { context in
-                            let expired = expiry <= context.date
-                            AstraRow(PolishRegionalFormat.dateTime(expiry),
-                                     subtitle: expired ? "Czas parkowania minął" : "Koniec parkowania",
-                                     symbol: expired ? "exclamationmark" : "clock",
-                                     tint: expired ? .astraDanger : .astraWarning, filledIcon: expired) { EmptyView() }
-                        }
-                    }
+                    AstraRowDivider()
+                    parkingTime
                 }
                 .astraCard(padding: 14)
 
+                secondaryActions
                 removalButton
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(18)
         }
         .scrollBounceBehavior(.basedOnSize)
+    }
+
+    @ViewBuilder
+    private var parkingTime: some View {
+        if let expiry = displayedCar.parkingExpiresAt {
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                let expired = expiry <= context.date
+                let minutes = Int(ceil(expiry.timeIntervalSince(context.date) / 60))
+                AstraRow(expired ? "Czas parkowania minął" : "Zostało \(TravelDurationFormatter.string(minutes: minutes))",
+                         subtitle: "Koniec: \(PolishRegionalFormat.dateTime(expiry))",
+                         symbol: expired ? "exclamationmark" : "clock",
+                         tint: expired ? .astraDanger : .astraWarning, filledIcon: expired) { EmptyView() }
+            }
+            if displayedCar.parkingReminderMinutes != nil, ParkedCarReminder.shared.isDenied {
+                Text("Przypomnienie nie zadziała: powiadomienia aplikacji są wyłączone w ustawieniach systemu.")
+                    .font(.footnote)
+                    .foregroundStyle(Color.naviTextSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            parkingTimeChips([(30, "+30 min"), (60, "+1 godz."), (120, "+2 godz.")])
+        } else {
+            AstraRow("Do kiedy parkujesz?", subtitle: "Przypomnę 10 minut przed końcem",
+                     symbol: "clock", tint: .astraWarning) { EmptyView() }
+            parkingTimeChips([(30, "30 min"), (60, "1 godz."), (120, "2 godz.")])
+        }
+    }
+
+    private func parkingTimeChips(_ options: [(minutes: Int, title: String)]) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(options, id: \.minutes) { option in
+                    Button { extendParking(by: option.minutes) } label: { AstraChip(title: option.title) }
+                        .buttonStyle(.astraPress)
+                        .accessibilityLabel(displayedCar.parkingExpiresAt == nil
+                            ? "Ustaw parkowanie na \(option.title)" : "Przedłuż parkowanie o \(option.title)")
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+    }
+
+    private func extendParking(by minutes: Int) {
+        var updated = displayedCar
+        if updated.parkingExpiresAt == nil { updated.parkingReminderMinutes = 10 }
+        updated.parkingExpiresAt = max(updated.parkingExpiresAt ?? .now, .now).addingTimeInterval(Double(minutes) * 60)
+        guard onUpdate(updated) else {
+            errorMessage = "Nie udało się zapisać czasu parkowania. Spróbuj ponownie."
+            return
+        }
+        displayedCar = updated
+        resetFields()
+    }
+
+    private var secondaryActions: some View {
+        VStack(spacing: 10) {
+            if let url = displayedCar.shareURL {
+                ShareLink(item: url, subject: Text("Zaparkowany samochód"), message: Text(shareMessage)) {
+                    AstraActionLabel(title: "Udostępnij miejsce auta", symbol: "square.and.arrow.up", kind: .secondary)
+                }
+                .buttonStyle(.astraPress)
+            }
+            AstraActionButton("Stoję przy aucie, popraw miejsce", symbol: "location.fill",
+                              kind: .secondary, busy: isCorrectingLocation) {
+                isCorrectingLocation = true
+                Task {
+                    let corrected = await onCorrectLocation()
+                    isCorrectingLocation = false
+                    if !corrected {
+                        errorMessage = "GPS nie podał teraz dokładnej pozycji. Spróbuj na otwartej przestrzeni albo przytrzymaj właściwe miejsce na mapie."
+                    }
+                }
+            }
+            if canRestorePrevious {
+                AstraActionButton("Przywróć poprzednie miejsce", symbol: "arrow.uturn.backward",
+                                  kind: .secondary, action: onRestorePrevious)
+            }
+        }
+    }
+
+    private var shareMessage: String {
+        (["Tu stoi samochód.", displayedCar.address, displayedCar.parkingDetails, displayedCar.note] as [String?])
+            .compactMap { $0 }.joined(separator: "\n")
     }
 
     private var editForm: some View {
@@ -205,10 +297,17 @@ struct ParkedCarDetailsSheet: View {
                     .lineLimit(2...5)
             }
             AstraFormSection("Koniec parkowania", symbol: "clock",
-                             footer: "Zapisana godzina jest widoczna w karcie auta. Nie wysyła powiadomienia.") {
+                             footer: "Godzina jest widoczna w karcie auta i na pinezce. Przypomnienie wymaga zgody na powiadomienia.") {
                 Toggle("Ustaw koniec parkowania", isOn: $hasParkingExpiry)
                 if hasParkingExpiry {
                     DatePicker("Do", selection: $parkingExpiry)
+                    Picker("Przypomnienie", selection: $reminderMinutes) {
+                        Text("Bez przypomnienia").tag(Int?.none)
+                        Text("W chwili końca").tag(Int?.some(0))
+                        ForEach([5, 10, 15, 30], id: \.self) { minutes in
+                            Text("\(minutes) min wcześniej").tag(Int?.some(minutes))
+                        }
+                    }
                 }
             }
         }
@@ -222,6 +321,7 @@ struct ParkedCarDetailsSheet: View {
         updated.spot = spot.parkedCarNilIfBlank
         updated.note = note.parkedCarNilIfBlank
         updated.parkingExpiresAt = hasParkingExpiry ? parkingExpiry : nil
+        updated.parkingReminderMinutes = hasParkingExpiry ? reminderMinutes : nil
         guard onUpdate(updated) else {
             errorMessage = "Nie udało się zapisać szczegółów parkowania. Twoje zmiany pozostają w formularzu."
             return
@@ -237,6 +337,7 @@ struct ParkedCarDetailsSheet: View {
         note = displayedCar.note ?? ""
         hasParkingExpiry = displayedCar.parkingExpiresAt != nil
         parkingExpiry = displayedCar.parkingExpiresAt ?? Date().addingTimeInterval(7_200)
+        reminderMinutes = displayedCar.parkingExpiresAt == nil ? 10 : displayedCar.parkingReminderMinutes
     }
 
     private var walkingRouteSummary: some View {
@@ -255,7 +356,7 @@ struct ParkedCarDetailsSheet: View {
                     title: "Powrót do samochodu", symbol: "figure.walk", showsPOIIcon: true,
                     categoryTitle: !canGuide ? guideUnavailableReason
                         : isEstimatingRoute ? "Wyznaczam trasę pieszą…" : "Czas i odległość dojścia są niedostępne.",
-                    travelSummary: nil)
+                    travelSummary: straightDistance.map { "\(PolishRegionalFormat.distance($0)) w linii prostej" })
             }
         }
     }
@@ -278,7 +379,7 @@ struct ParkedCarDetailsSheet: View {
             }
             Button("Anuluj", role: .cancel) { }
         } message: {
-            Text("Usuniesz lokalizację samochodu i zapisane szczegóły postoju.")
+            Text("Usuniesz lokalizację samochodu, zapisane szczegóły postoju i poprzednie miejsce.")
         }
     }
 

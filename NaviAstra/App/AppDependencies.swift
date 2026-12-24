@@ -12,6 +12,7 @@ struct AppDependencies {
     let routePlanningStore: RoutePlanningStore
     let transitStore: TransitStore
     let mapStore: MapStore
+    let carAudioObserver: CarAudioDisconnectObserver
 
     static func live() -> AppDependencies {
         let configuredAddress = UserDefaults.standard.string(forKey: "routingServer") ?? ""
@@ -37,7 +38,22 @@ struct AppDependencies {
             else { _ = placeStore?.saveActiveTrip(trip) }
         }
         session.onHistoryMaintenance = { [weak placeStore] in placeStore?.retryPendingHistoryWrites() }
+        placeStore.onParkedCarChanged = { ParkedCarReminder.shared.sync($0) }
+        let parkedCarMonitor = ParkedCarMonitor(store: placeStore)
+        parkedCarMonitor.currentDrive = { [weak session] in
+            guard let session, session.state.transportMode == .car,
+                  session.state.status == .navigating || session.state.status == .rerouting else { return nil }
+            return .init(location: session.state.location, startedAt: session.tripSession?.startedAt)
+        }
+        parkedCarMonitor.isAtDestination = { [weak session] in
+            session?.state.status == .arrived && session?.state.transportMode == .car
+        }
+        session.onCarFix = { parkedCarMonitor.vehicleMoved($0) }
+        session.onCarArrival = { parkedCarMonitor.vehicleArrived(at: $0, tripStartedAt: $1) }
+        let carAudioObserver = CarAudioDisconnectObserver()
+        carAudioObserver.start { Task { await parkedCarMonitor.carDisconnected() } }
         let navigationStore = NavigationStore(session: session)
+        parkedCarMonitor.freshLocation = { [weak navigationStore] in await navigationStore?.freshDepartureLocation() }
         let dependencies = AppDependencies(
             tripPlanning: .shared,
             energyStore: energyStore,
@@ -47,7 +63,8 @@ struct AppDependencies {
             searchStore: SearchStore(transitRepository: transitDataProvider),
             routePlanningStore: RoutePlanningStore(),
             transitStore: TransitStore(repository: transitDataProvider),
-            mapStore: MapStore())
+            mapStore: MapStore(),
+            carAudioObserver: carAudioObserver)
         #if DEBUG
         if IOSDebugDrivingScenario.isEnabled {
             IOSDebugDrivingScenario.prepare(dependencies.navigationStore)

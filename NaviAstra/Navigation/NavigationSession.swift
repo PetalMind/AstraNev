@@ -130,6 +130,9 @@ final class NavigationSession {
     var onTripFinished: ((TripRecord) -> Void)?
     var onTripCheckpoint: ((TripRecord) -> Void)?
     var onHistoryMaintenance: (() -> Void)?
+    /// Odczyty GPS i dojazd podczas prowadzenia samochodem, także przy zablokowanym ekranie.
+    var onCarFix: ((NavigationLocation) -> Void)?
+    var onCarArrival: ((NavigationLocation, Date?) -> Void)?
     private var lastTripCheckpointAt = Date.distantPast
     var learningOriginalRoute: NavigationRoute?
     var learningContext: DrivingPreferenceContext?
@@ -630,6 +633,9 @@ final class NavigationSession {
             }) {
                 learningAllowsDeviations = false
             }
+        }
+        if state.transportMode == .car, state.status == .navigating || state.status == .rerouting {
+            onCarFix?(navigationLocation)
         }
         updateProgress()
         recordRouteQuality()

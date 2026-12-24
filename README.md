@@ -2,6 +2,8 @@
 
 Natywna aplikacja nawigacyjna dla iOS w SwiftUI. Mapa używa MapLibre Native i kafli OpenFreeMap.
 
+W iOS 1.1.219 (221) aplikacja sama zapisuje miejsce auta po dojeździe do celu albo po rozłączeniu telefonu z autem podczas prowadzenia, a po odjeździe usuwa stare miejsce. Zastąpione lub opuszczone miejsce można przywrócić przez 48 godzin. Karta auta przypomina o końcu parkowania, pozwala je przedłużyć jednym dotknięciem, poprawić położenie i udostępnić miejsce. [Szczegóły](docs/PLACES.md#zaparkowany-samochód).
+
 W iOS 1.1.218 (220) po powrocie z tła strzałka i mapa są od razu w obecnym miejscu i jadą dalej równo, zamiast doganiać drogę przejechaną w międzyczasie. Szczegóły: [Nawigacja w tle](docs/BACKGROUND_NAVIGATION.md).
 
 W iOS 1.1.217 (219) nawigacja nie ostrzega już o znakach, które kierowca i tak widzi: „ustąp pierwszeństwa”, zakazie wyprzedzania, rondzie czy wyższym limicie. Zostają pomiary prędkości, zagrożenia i niższe limity. Karta ostrzeżenia pokazuje od razu znak, odległość i pasek zbliżania, a STOP przy skręcie widać na karcie manewru. [Co ostrzega podczas jazdy](docs/ROAD_GUIDANCE_AND_POI.md#co-ostrzega-podczas-jazdy).

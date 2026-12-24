@@ -971,9 +971,7 @@ struct MapLibreView: UIViewRepresentable {
             }
 
             if let car = parent.scene.parkedCar {
-                let timestamp = Calendar.current.isDateInToday(car.parkedAt)
-                    ? PolishRegionalFormat.time(car.parkedAt)
-                    : car.parkedAt.formatted(.dateTime.locale(PolishRegionalFormat.locale).day().month(.abbreviated).hour().minute())
+                let timestamp = car.mapLabel()
                 if parkedCarPin == nil || shownParkedCarID != car.id || parkedCarPin?.subtitle != timestamp {
                     if let parkedCarPin { map.removeAnnotation(parkedCarPin) }
                     let pin = MLNPointAnnotation()
@@ -1693,7 +1691,7 @@ struct MapLibreView: UIViewRepresentable {
                 let identifier = "parked-car"
                 let marker = mapView.dequeueReusableAnnotationView(withIdentifier: identifier) as? ParkedCarAnnotationView
                     ?? ParkedCarAnnotationView(reuseIdentifier: identifier)
-                marker.configure(timestamp: pin.subtitle ?? "", parkedAt: car.parkedAt, dark: usesDarkMapAppearance)
+                marker.configure(timestamp: pin.subtitle ?? "", car: car, dark: usesDarkMapAppearance)
                 return marker
             }
             if let index = trafficEventPins.firstIndex(where: { $0 === annotation }),

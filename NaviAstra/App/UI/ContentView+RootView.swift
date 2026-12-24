@@ -650,6 +650,11 @@ extension ContentView {
             .sheet(item: $selectedParkedCar) { car in
                 parkedCarDetailsSheet(for: car)
             }
+            .onChange(of: ParkedCarReminder.shared.opensCard, initial: true) { _, opens in
+                guard opens else { return }
+                ParkedCarReminder.shared.opensCard = false
+                openParkedCarDetails()
+            }
             .sheet(isPresented: selectedMapPlacesSheetBinding,
                    onDismiss: handleSelectedMapPlacesSheetDismissal) {
                 selectedMapPlacesSheetPresentation
@@ -736,6 +741,13 @@ extension ContentView {
                 pendingParkedCarAccuracy = nil
                 pendingParkedCarDate = nil
             },
+            onCorrectParkedCar: {
+                guard let coordinate = pendingParkedCarCoordinate else { return }
+                placeStore.moveParkedCar(to: coordinate, gpsAccuracy: pendingParkedCarAccuracy)
+                pendingParkedCarCoordinate = nil
+                pendingParkedCarAccuracy = nil
+                pendingParkedCarDate = nil
+            },
             onCancelParkedCarReplacement: {
                 pendingParkedCarCoordinate = nil
                 pendingParkedCarAccuracy = nil
@@ -765,6 +777,10 @@ extension ContentView {
             startsEditing: parkedCarStartsInEditMode,
             canGuide: freshParkedCarLocation != nil && !isNavigating,
             guideUnavailableReason: isNavigating ? "Zakończ bieżącą nawigację, aby wrócić do auta." : "Czekam na aktualną pozycję GPS.",
+            straightDistance: freshParkedCarLocation.map { $0.coordinate.distance(to: car.coordinate) },
+            canRestorePrevious: placeStore.previousParkedCar != nil,
+            onRestorePrevious: restorePreviousParkedCar,
+            onCorrectLocation: { await correctParkedCarLocation(car) },
             onShowMap: {
                 selectedParkedCar = nil
                 navigationStore.focusMap(on: car.coordinate, zoom: 17)
@@ -802,6 +818,7 @@ private struct ContentViewRootDialogs: ViewModifier {
     let favoriteRemovalMessage: String
     let onRemoveFavorite: () -> Void
     let onReplaceParkedCar: () -> Void
+    let onCorrectParkedCar: () -> Void
     let onCancelParkedCarReplacement: () -> Void
     let onSaveParkedCarHere: () -> Void
     let onSelectMapPointAsDestination: () -> Void
@@ -819,10 +836,11 @@ private struct ContentViewRootDialogs: ViewModifier {
             .confirmationDialog("Masz zapisane miejsce samochodu",
                                 isPresented: $showParkedCarReplacementConfirmation,
                                 titleVisibility: .visible) {
-                Button("Zastąp lokalizację", role: .destructive, action: onReplaceParkedCar)
+                Button("Zapisz nowe parkowanie", action: onReplaceParkedCar)
+                Button("Popraw tylko położenie", action: onCorrectParkedCar)
                 Button("Anuluj", role: .cancel, action: onCancelParkedCarReplacement)
             } message: {
-                Text("Poprzednie miejsce zostanie zastąpione.")
+                Text("Nowe parkowanie zaczyna się bez notatki i czasu końca, a poprzednie miejsce możesz przywrócić przez 48 godzin. Poprawienie położenia zachowuje szczegóły.")
             }
             .confirmationDialog("Punkt na mapie", isPresented: $showMapLocationActions,
                                 titleVisibility: .visible) {

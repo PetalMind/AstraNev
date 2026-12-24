@@ -17,6 +17,11 @@ final class PlaceStore {
     var historyRevision: UInt64 { repository.historyRevision }
     var searches: [SearchHistoryEntry] { repository.searches }
     var parkedCar: ParkedCar? { repository.parkedCar }
+    var previousParkedCar: ParkedCar? { repository.previousParkedCar }
+    @ObservationIgnored var onParkedCarChanged: ((ParkedCar?) -> Void)?
+    @ObservationIgnored var parkedCarAddress: (Coordinate) async -> String? = {
+        await GUGiKAddressProvider().reverseGeocode($0)
+    }
 
     var errorMessage: String? {
         get { repository.errorMessage }
@@ -35,18 +40,49 @@ final class PlaceStore {
     }
 
     @discardableResult
-    func saveParkedCar(at coordinate: Coordinate, parkedAt: Date = Date(), gpsAccuracy: Double? = nil) -> Bool {
-        repository.saveParkedCar(at: coordinate, parkedAt: parkedAt, gpsAccuracy: gpsAccuracy)
+    func saveParkedCar(at coordinate: Coordinate, parkedAt: Date = Date(), gpsAccuracy: Double? = nil,
+                       automatic: Bool = false) -> Bool {
+        let saved = parkedCarChanged(repository.saveParkedCar(
+            at: coordinate, parkedAt: parkedAt, gpsAccuracy: gpsAccuracy, automatic: automatic))
+        if saved { resolveParkedCarAddress() }
+        return saved
     }
 
     @discardableResult
-    func updateParkedCar(_ car: ParkedCar) -> Bool {
-        repository.updateParkedCar(car)
+    func moveParkedCar(to coordinate: Coordinate, gpsAccuracy: Double? = nil) -> Bool {
+        let moved = parkedCarChanged(repository.moveParkedCar(to: coordinate, gpsAccuracy: gpsAccuracy))
+        if moved { resolveParkedCarAddress() }
+        return moved
     }
 
     @discardableResult
-    func removeParkedCar() -> Bool {
-        repository.removeParkedCar()
+    func updateParkedCar(_ car: ParkedCar) -> Bool { parkedCarChanged(repository.updateParkedCar(car)) }
+
+    @discardableResult
+    func removeParkedCar() -> Bool { parkedCarChanged(repository.removeParkedCar()) }
+
+    @discardableResult
+    func archiveParkedCarAfterDeparture() -> Bool { parkedCarChanged(repository.archiveParkedCarAfterDeparture()) }
+
+    @discardableResult
+    func undoParkedCarSave() -> Bool { parkedCarChanged(repository.undoParkedCarSave()) }
+
+    @discardableResult
+    func restorePreviousParkedCar() -> Bool { parkedCarChanged(repository.restorePreviousParkedCar()) }
+
+    private func parkedCarChanged(_ succeeded: Bool) -> Bool {
+        if succeeded { onParkedCarChanged?(parkedCar) }
+        return succeeded
+    }
+
+    private func resolveParkedCarAddress() {
+        guard let car = parkedCar else { return }
+        Task {
+            guard let address = await parkedCarAddress(car.coordinate), var updated = parkedCar,
+                  updated.id == car.id, updated.coordinate == car.coordinate else { return }
+            updated.address = address
+            updateParkedCar(updated)
+        }
     }
 
     func saveParkedCarPhoto(_ data: Data, for carID: UUID) -> String? {

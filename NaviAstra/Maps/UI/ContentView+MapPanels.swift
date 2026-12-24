@@ -212,7 +212,7 @@ extension ContentView {
             navigationPanelExpanded = false
             if status == .arrived, navigationStore.state.transportMode == .car {
                 arrivalCarPromptDismissed = false
-                parkedCarPromptExpiresAt = Date().addingTimeInterval(5 * 60)
+                parkedCarPromptExpiresAt = automaticallyParkedCar == nil ? Date().addingTimeInterval(5 * 60) : nil
             } else if status == .idle, previous != .arrived {
                 parkedCarPromptExpiresAt = nil
             }

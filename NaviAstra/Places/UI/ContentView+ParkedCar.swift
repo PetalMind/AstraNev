@@ -11,16 +11,22 @@ extension ContentView {
         return location
     }
 
-    var currentParkedCarLocation: NavigationLocation? {
-        if let location = freshParkedCarLocation { return location }
-        if navigationStore.state.status == .arrived,
-           navigationStore.state.transportMode == .car,
-           let arrival = navigationStore.state.arrivalLocation,
-           Date().timeIntervalSince(arrival.timestamp) >= 0,
-           Date().timeIntervalSince(arrival.timestamp) <= 15,
-           arrival.accuracy >= 0, arrival.accuracy.isFinite,
-           arrival.coordinate.isValidParkedCarCoordinate { return arrival }
-        return nil
+    /// Miejsce dojazdu zastępuje bieżący odczyt przez 5 minut, bo po dojeździe GPS już nie pracuje.
+    private var arrivedCarLocation: NavigationLocation? {
+        guard navigationStore.state.status == .arrived,
+              navigationStore.state.transportMode == .car,
+              let arrival = navigationStore.state.arrivalLocation,
+              (0...300).contains(Date().timeIntervalSince(arrival.timestamp)),
+              arrival.accuracy >= 0, arrival.accuracy.isFinite,
+              arrival.coordinate.isValidParkedCarCoordinate else { return nil }
+        return arrival
+    }
+
+    /// Auto zapisane bez udziału kierowcy w podróży, która właśnie się skończyła.
+    var automaticallyParkedCar: ParkedCar? {
+        guard let car = placeStore.parkedCar, car.savedAutomatically == true,
+              let trip = navigationStore.state.lastTrip, car.parkedAt >= trip.startedAt else { return nil }
+        return car
     }
 
     @ViewBuilder
@@ -28,19 +34,35 @@ extension ContentView {
         if navigationStore.state.status == .arrived,
            navigationStore.state.transportMode == .car,
            !arrivalCarPromptDismissed {
-            AstraNotice("Zaparkowałeś tutaj?",
-                        message: currentParkedCarLocation == nil
-                            ? "Czekam na aktualną pozycję GPS."
-                            : "Zapisz pozycję auta, żeby łatwo do niego wrócić.",
-                        symbol: "car.side.fill", tint: .accentColor) {
-                HStack(spacing: 10) {
-                    Button { arrivalCarPromptDismissed = true } label: {
-                        AstraActionLabel(title: "Nie teraz", kind: .secondary, tint: .naviTextSecondary)
+            if let car = automaticallyParkedCar {
+                AstraNotice("Miejsce auta zapisane",
+                            message: car.address ?? "Znajdziesz je na mapie i pod ikoną samochodu.",
+                            symbol: "car.side.fill", tint: .astraSuccess) {
+                    HStack(spacing: 10) {
+                        Button(action: rejectAutomaticParkedCar) {
+                            AstraActionLabel(title: "To nie tu", kind: .secondary, tint: .naviTextSecondary)
+                        }
+                        .buttonStyle(.astraPress)
+                        .accessibilityHint("Cofa zapis miejsca samochodu")
+                        AstraActionButton("Szczegóły", symbol: "square.and.pencil") {
+                            openParkedCarDetails(startEditing: true)
+                        }
+                        .accessibilityHint("Dodaj poziom, numer miejsca, notatkę lub koniec parkowania")
                     }
-                    .buttonStyle(.astraPress)
-                    AstraActionButton("Zapisz", symbol: "parkingsign", action: saveCurrentParkedCar)
-                        .disabled(currentParkedCarLocation == nil)
-                        .accessibilityLabel("Zapisz miejsce samochodu")
+                }
+            } else {
+                AstraNotice("Zaparkowałeś tutaj?",
+                            message: "Zapisz pozycję auta, żeby łatwo do niego wrócić.",
+                            symbol: "car.side.fill", tint: .accentColor) {
+                    HStack(spacing: 10) {
+                        Button { arrivalCarPromptDismissed = true } label: {
+                            AstraActionLabel(title: "Nie teraz", kind: .secondary, tint: .naviTextSecondary)
+                        }
+                        .buttonStyle(.astraPress)
+                        AstraActionButton("Zapisz", symbol: "parkingsign", busy: isLocatingParkedCar,
+                                          action: saveCurrentParkedCar)
+                            .accessibilityLabel("Zapisz miejsce samochodu")
+                    }
                 }
             }
         }
@@ -60,8 +82,8 @@ extension ContentView {
                                 .astraPlate(in: Capsule(), tint: .accentColor)
                         }
                         .buttonStyle(.plain)
-                        .disabled(currentParkedCarLocation == nil)
-                        .opacity(currentParkedCarLocation == nil ? 0.58 : 1)
+                        .disabled(isLocatingParkedCar)
+                        .opacity(isLocatingParkedCar ? 0.58 : 1)
                     }
                 }
             }
@@ -92,12 +114,52 @@ extension ContentView {
         }
     }
 
+    /// Poza prowadzeniem GPS nie pracuje ciągle, więc pozycja jest pobierana dopiero po dotknięciu.
     func saveCurrentParkedCar() {
-        guard let location = currentParkedCarLocation else {
-            placeStore.errorMessage = "Czekam na aktualną pozycję GPS, aby zapisać miejsce samochodu."
+        guard !isLocatingParkedCar else { return }
+        if let location = freshParkedCarLocation {
+            requestParkedCarSave(at: location.coordinate, accuracy: location.accuracy)
             return
         }
-        requestParkedCarSave(at: location.coordinate, accuracy: location.accuracy)
+        isLocatingParkedCar = true
+        Task { @MainActor in
+            let measured = await navigationStore.freshDepartureLocation()
+            isLocatingParkedCar = false
+            let usable = measured.flatMap { $0.accuracy >= 0 && $0.accuracy <= 100 ? $0 : nil }
+            guard let location = usable ?? arrivedCarLocation else {
+                placeStore.errorMessage = "Nie udało się ustalić dokładnej pozycji. Przytrzymaj miejsce auta na mapie i wybierz „Tu zaparkowałem”."
+                return
+            }
+            requestParkedCarSave(at: location.coordinate, accuracy: location.accuracy)
+        }
+    }
+
+    func rejectAutomaticParkedCar() {
+        guard placeStore.undoParkedCarSave() else { return }
+        arrivalCarPromptDismissed = true
+        parkedCarPromptExpiresAt = Date().addingTimeInterval(5 * 60)
+    }
+
+    func restorePreviousParkedCar() {
+        guard placeStore.restorePreviousParkedCar(), let car = placeStore.parkedCar else { return }
+        selectedParkedCar = nil
+        if !isNavigating { navigationStore.focusMap(on: car.coordinate, zoom: 17) }
+    }
+
+    @ViewBuilder
+    var restoreParkedCarButton: some View {
+        if placeStore.previousParkedCar != nil {
+            Button("Przywróć poprzednie miejsce auta", systemImage: "arrow.uturn.backward",
+                   action: restorePreviousParkedCar)
+        }
+    }
+
+    /// Kierowca stoi przy aucie i poprawia pinezkę, bez utraty notatki i czasu parkowania.
+    func correctParkedCarLocation(_ car: ParkedCar) async -> Bool {
+        guard let location = await navigationStore.freshDepartureLocation(),
+              location.accuracy >= 0, location.accuracy <= 50,
+              placeStore.parkedCar?.id == car.id else { return false }
+        return placeStore.moveParkedCar(to: location.coordinate, gpsAccuracy: location.accuracy)
     }
 
     func requestParkedCarSave(at coordinate: Coordinate, accuracy: Double?) {
@@ -113,12 +175,10 @@ extension ContentView {
     }
 
     func persistParkedCar(at coordinate: Coordinate, accuracy: Double?, parkedAt: Date = Date()) {
-        let previousCar = placeStore.parkedCar
         guard placeStore.saveParkedCar(at: coordinate, parkedAt: parkedAt, gpsAccuracy: accuracy) else { return }
         arrivalCarPromptDismissed = true
         parkedCarPromptExpiresAt = nil
-        let savedCar = placeStore.parkedCar
-        let toast = ParkedCarToast(gpsAccuracy: accuracy, previousCar: previousCar)
+        let toast = ParkedCarToast(gpsAccuracy: accuracy)
         withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) { parkedCarToast = toast }
         parkedCarToastDismissTask?.cancel()
         parkedCarToastDismissTask = Task { @MainActor in
@@ -126,26 +186,10 @@ extension ContentView {
             guard !Task.isCancelled, parkedCarToast?.id == toast.id else { return }
             withAnimation(.easeOut(duration: 0.25)) { parkedCarToast = nil }
         }
-
-        guard let savedCar else { return }
-        Task { @MainActor in
-            guard let address = await GUGiKAddressProvider().reverseGeocode(savedCar.coordinate),
-                  var updated = placeStore.parkedCar,
-                  updated.id == savedCar.id else { return }
-            updated.address = address
-            _ = placeStore.updateParkedCar(updated)
-        }
     }
 
     func undoParkedCarSave() {
-        guard let parkedCarToast else { return }
-        let succeeded: Bool
-        if let previousCar = parkedCarToast.previousCar {
-            succeeded = placeStore.updateParkedCar(previousCar)
-        } else {
-            succeeded = placeStore.removeParkedCar()
-        }
-        guard succeeded else { return }
+        guard parkedCarToast != nil, placeStore.undoParkedCarSave() else { return }
         parkedCarToastDismissTask?.cancel()
         withAnimation(.easeOut(duration: 0.2)) { self.parkedCarToast = nil }
     }

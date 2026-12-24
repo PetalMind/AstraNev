@@ -287,11 +287,13 @@ final class TripNotificationDelegate: NSObject, UNUserNotificationCenterDelegate
     }
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
+        let info = response.notification.request.content.userInfo
+        let tripID = (info["tripID"] as? String).flatMap { UUID(uuidString: $0) }
         guard response.actionIdentifier != UNNotificationDismissActionIdentifier,
-              let value = response.notification.request.content.userInfo["tripID"] as? String,
-              let id = UUID(uuidString: value) else { completionHandler(); return }
+              tripID != nil || info[ParkedCarReminder.carIDKey] != nil else { completionHandler(); return }
         Task { @MainActor in
-            TripPlanningService.shared.requestedTripID = id
+            if let tripID { TripPlanningService.shared.requestedTripID = tripID }
+            else { ParkedCarReminder.shared.opensCard = true }
             completionHandler()
         }
     }

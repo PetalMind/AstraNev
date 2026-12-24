@@ -74,6 +74,7 @@ struct ContentView: View {
     @State var parkedCarToast: ParkedCarToast?
     @State var parkedCarToastDismissTask: Task<Void, Never>?
     @State var arrivalCarPromptDismissed = false
+    @State var isLocatingParkedCar = false
     @State var parkedCarPromptExpiresAt: Date?
     @State var discoveryDrawerCollapseRequest = 0
     @State var discoverySheetDetent: NavigationBottomSheetDetent = .medium
@@ -99,6 +100,7 @@ struct ContentView: View {
     @State var quickETAUpdatedAt = Date.distantPast
     @State var quickETAInFlight = false
     @AppStorage("speedWarningsEnabled") var speedWarningsEnabled = true
+    @AppStorage(ParkedCarMonitor.automaticSaveKey) var parkedCarAutoSave = true
     @AppStorage("defaultTransportMode") var defaultTransportMode = TransportMode.car.rawValue
 
     var routePreviewExpanded: Bool {

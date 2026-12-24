@@ -8,7 +8,7 @@ final class ParkedCarAnnotationView: MLNAnnotationView {
     private let title = UILabel()
     private let timestamp = UILabel()
 
-    func configure(timestamp text: String, parkedAt: Date, dark: Bool) {
+    func configure(timestamp text: String, car: ParkedCar, dark: Bool) {
         if surface.superlayer == nil {
             backgroundColor = .clear
             scalesWithViewingDistance = false
@@ -34,7 +34,8 @@ final class ParkedCarAnnotationView: MLNAnnotationView {
             }
         }
         timestamp.text = text
-        accessibilityValue = PolishRegionalFormat.dateTime(parkedAt)
+        accessibilityValue = "Zaparkowano \(PolishRegionalFormat.dateTime(car.parkedAt))"
+            + (car.parkingExpiresAt.map { ", koniec parkowania \(PolishRegionalFormat.dateTime($0))" } ?? "")
         applyMapAppearance(dark: dark)
         layoutBadge()
     }

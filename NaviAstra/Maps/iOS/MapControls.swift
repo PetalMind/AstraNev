@@ -178,12 +178,17 @@ extension ContentView {
             }
             .accessibilityLabel("Zaparkowany samochód")
             .accessibilityHint("Pokaż zapisane miejsce i trasę pieszą do auta")
-            .contextMenu { saveParkingButton }
+            .contextMenu {
+                saveParkingButton
+                restoreParkedCarButton
+            }
         } else {
             Button(action: saveCurrentParkedCar) {
-                mapToolLabel(symbol: "parkingsign.circle", secondary: currentParkedCarLocation == nil, size: size)
+                mapToolLabel(symbol: "parkingsign.circle", secondary: isLocatingParkedCar, size: size)
+                    .symbolEffect(.pulse, isActive: isLocatingParkedCar && !reduceMotion)
             }
-            .disabled(currentParkedCarLocation == nil)
+            .disabled(isLocatingParkedCar)
+            .contextMenu { restoreParkedCarButton }
             .accessibilityLabel("Tu zaparkowałem")
             .accessibilityHint("Zapisz bieżącą pozycję samochodu")
         }
@@ -191,7 +196,7 @@ extension ContentView {
 
     private var saveParkingButton: some View {
         Button("Tu zaparkowałem", systemImage: "parkingsign.circle", action: saveCurrentParkedCar)
-            .disabled(currentParkedCarLocation == nil)
+            .disabled(isLocatingParkedCar)
     }
 
     func mapToolLabel(symbol: String, secondary: Bool = false, size: CGFloat = 50) -> some View {
@@ -259,6 +264,7 @@ extension ContentView {
                 navigationStore.returnToFollow()
             }
             saveParkingButton
+            restoreParkedCarButton
             if placeStore.parkedCar != nil {
                 Button("Zaparkowany samochód", systemImage: "car.side.fill") {
                     openParkedCarDetails()
