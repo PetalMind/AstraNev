@@ -7,13 +7,20 @@ Znaki drogowe, zdarzenia drogowe i miejsca mają osobne źródła danych. Wspól
 - Znaki OSM zachowują geometrię drogi, identyfikator drogi i oznaczony kierunek. Znaki `traffic_sign:forward` i `traffic_sign:backward` na tym samym węźle są rozdzielane.
 - Fotoradary na węzłach OSM korzystają z kierunku i powiązania z drogą. Relacje pomiarów korzystają z punktów `from` i `to`; ostrzeżenie jest liczone względem miejsca pomiaru, nawet gdy urządzenie stoi obok jezdni.
 - Drogi bez oznaczonego limitu prędkości także uczestniczą w dopasowaniu. Dzięki temu droga serwisowa nie przejmuje ostrzeżenia z pobliskiej drogi ekspresowej.
-- Dane drogowe trasy są pobierane odcinkami po około 40 km (`RoadDataSections`): najpierw zapisane na urządzeniu, potem najbliższe przed kierowcą. Każdy pobrany odcinek od razu pojawia się w nawigacji. Podział liczony jest od celu, więc po objeździe dalsza część trasy trafia na te same, zapisane odcinki. Dwa błędy z rzędu przerywają pobieranie; po minucie aplikacja prosi tylko o brakujące odcinki.
+- Dane drogowe trasy są pobierane odcinkami po około 40 km (`RoadDataSections`): najpierw zapisane na urządzeniu, potem najbliższe przed kierowcą. Pobrany odcinek w zasięgu 60 km od kierowcy od razu pojawia się w nawigacji, a dalsze razem na końcu. Podział liczony jest od celu, więc po objeździe dalsza część trasy trafia na te same, zapisane odcinki. Dwa błędy z rzędu przerywają pobieranie; po minucie aplikacja prosi tylko o brakujące odcinki.
 - Zgodność geometrii sprawdzana jest również przed i za punktem. Trasa przecinająca drogę nie przejmuje jej znaków. Bliższa, inna droga wyklucza dopasowanie do sąsiedniej jezdni.
 - CANARD dostarcza lokalizacje oraz końce pomiarów, ale nie udokumentowany kierunek pomiaru. Sam punkt w pobliżu trasy nie wystarcza. Brak potwierdzonej drogi lub kierunku pozostawia punkt w trybie przeglądania bez ostrzeżenia podczas jazdy. Aplikacja nie zakłada pomiaru w obu kierunkach.
 - Odcinkowy pomiar otrzymuje początek i koniec według kierunku przejazdu. Podróż rozpoczęta wewnątrz pomiaru zachowuje jego koniec, jeśli wspólna geometria i kierunek drogi potwierdzają odcinek.
 - Starszy bufor danych trasy jest odświeżany: klucz pamięci podręcznej ma wersję `road-safety-v7`.
 
-Panel, oznaczenia mapy i głos podczas prowadzenia wymagają świeżego GPS, pewnego dopasowania do bieżącej trasy i zgodnego kierunku ruchu. Jeśli dostępne są geometrie dróg, sprawdzana jest także droga pod rzeczywistą pozycją GPS. Niepewne dopasowanie, jazda inną drogą lub przeciwny kierunek wstrzymują te ostrzeżenia.
+Głos, limit prędkości i wykrywanie dojazdu podczas prowadzenia wymagają świeżego GPS, pewnego dopasowania do bieżącej trasy i zgodnego kierunku ruchu. Jeśli dostępne są geometrie dróg, sprawdzana jest także droga pod rzeczywistą pozycją GPS. Niepewne dopasowanie, jazda inną drogą lub przeciwny kierunek wstrzymują te ostrzeżenia. Panel i oznaczenia mapy korzystają z tego samego sprawdzenia, ale znoszą krótkie przerwy opisane niżej.
+
+## Ciągłość znaków podczas jazdy
+
+- OSM dzieli jedną ulicę na wiele odcinków, a każda przecznica ma z nią wspólny punkt. `RoadAlertRoadResolver.driverRoad` pomija drogi poprzeczne i uznaje odcinki stykające się w pobliżu za tę samą drogę. Równoległa jezdnia lub droga serwisowa nadal oznacza wątpliwość.
+- `RouteAlertVisibility` utrzymuje znaki, ostrzeżenia w panelu i miejsca na mapie jeszcze przez 12 sekund lub 60 metrów od ostatniej potwierdzonej pozycji. Jeden słabszy odczyt GPS nie usuwa więc wszystkich znaków, a postój bez nowych odczytów ich nie gasi.
+- Po zmianie trasy znaki do 6 km od auta są od razu dopasowywane do nowej trasy i pozostają do czasu pobrania nowych danych. Nieudane pobieranie ich nie usuwa. To samo dotyczy limitów prędkości w okolicy oraz utrudnień i zmierzonych prędkości na wspólnych odcinkach; ich czas pomiaru się nie zmienia.
+- Znak widoczny na mapie znika dopiero 15 m za autem, a widoczna pinezka ustępuje innej dopiero przy odstępie poniżej 30 punktów (nowa potrzebuje 44).
 
 ## Priorytety podczas jazdy
 

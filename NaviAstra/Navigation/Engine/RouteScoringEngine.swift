@@ -213,6 +213,12 @@ nonisolated enum RouteSimilarity {
         return min(1, shared / source.length)
     }
 
+    /// Comparing long routes takes noticeable time, so the screen must not wait for it.
+    @concurrent static func diverseInBackground(_ ranked: [NavigationRoute],
+                                                preserving preferredIDs: Set<UUID> = []) async -> [NavigationRoute] {
+        diverse(ranked, preserving: preferredIDs)
+    }
+
     static func diverse(_ ranked: [NavigationRoute], maximumOverlap: Double = 0.8,
                         preserving preferredIDs: Set<UUID> = []) -> [NavigationRoute] {
         var result: [NavigationRoute] = []

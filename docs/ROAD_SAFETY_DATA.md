@@ -32,7 +32,8 @@ Pobieranie CANARD dotyczy jedynie obszaru Polski i punktów kontroli.
 
 Gdy jedno źródło zawiedzie, aplikacja zachowuje wyniki drugiego i pokazuje stan
 częściowej dostępności z nazwą brakującego źródła. Mapa i aktywna trasa ponawiają próbę
-po 60 sekundach. Zmiana trasy lub widoku unieważnia poprzednie zadanie.
+po 60 sekundach. Zmiana trasy lub widoku unieważnia poprzednie zadanie,
+ale znaki z okolicy auta pozostają do czasu pobrania danych nowej trasy.
 Wygasły zbiór CANARD nie jest przedstawiany jako aktualnie dostępny.
 
 Urządzenia obu źródeł są łączone przestrzennie. Dla wspólnego urządzenia zachowywane

@@ -68,12 +68,6 @@ actor GDDKiARoadIncidents {
     }
 }
 
-extension TrafficBoundingBox {
-    nonisolated func contains(_ point: Coordinate) -> Bool {
-        (minLatitude...maxLatitude).contains(point.latitude) && (minLongitude...maxLongitude).contains(point.longitude)
-    }
-}
-
 /// The published XML schema provides a point near the affected section's centre.
 /// Never invent road geometry from its length or turn an approximate point into a reroute.
 nonisolated final class GDDKiAIncidentParser: NSObject, XMLParserDelegate {

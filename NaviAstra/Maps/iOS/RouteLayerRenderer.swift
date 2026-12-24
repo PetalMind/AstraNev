@@ -74,9 +74,15 @@ final class RouteLayerRenderer {
     private var completedRouteTailSource: MLNShapeSource?
     private var routeGeometry: RouteProgressGeometry?
     private var activeLegGeometry: RouteProgressGeometry?
+    /// The part of the route after the next stop.
+    private var futureCoordinates: [Coordinate] = []
+    private var futureRouteSource: MLNShapeSource?
+    private var futureShapeShown = false
     private var completedShapeRouteID: UUID?
     private var shownCompletedChunkEnd: Double?
     private static let completedChunkSegmentCount = 128
+    /// Named like the other layers of the active route, which the map keeps above the roads.
+    private static let futureLayerID = "naviastra-active-route-future"
     private var activeRouteStyleKey = ""
     private var alternativeRenderItems: [AlternativeRouteRenderItem] = []
     private var alternativeStyleKey = ""
@@ -114,6 +120,8 @@ final class RouteLayerRenderer {
             activeRouteSource?.shape = nil
             completedRouteSource?.shape = nil
             completedRouteTailSource?.shape = nil
+            futureRouteSource?.shape = nil
+            futureShapeShown = false
             activeLegGeometry = nil
             completedShapeRouteID = nil
             shownCompletedChunkEnd = nil
@@ -340,6 +348,8 @@ final class RouteLayerRenderer {
         activeRouteSource = nil
         completedRouteSource = nil
         completedRouteTailSource = nil
+        futureRouteSource = nil
+        futureShapeShown = false
         completedShapeRouteID = nil
         shownCompletedChunkEnd = nil
         activeRouteStyleKey = ""
@@ -421,10 +431,6 @@ final class RouteLayerRenderer {
            addJourneyLegs(journey.legs, routeID: route.id, transitionStyle: transitionStyle, to: map) {
             return
         }
-        let legs = activeRouteLegs(for: route)
-        for path in RouteMapGeometry.dashedSegments(legs.continuation, dashLength: 75, gapLength: 36) {
-            addLine(path, kind: .future, routeID: route.id, to: map)
-        }
         updateActiveRouteShape(route, on: map)
     }
 
@@ -449,6 +455,7 @@ final class RouteLayerRenderer {
             (style.source(withIdentifier: "naviastra-active-route-source") as? MLNShapeSource)?.shape = nil
             (style.source(withIdentifier: "naviastra-completed-route-source") as? MLNShapeSource)?.shape = nil
             (style.source(withIdentifier: "naviastra-completed-route-tail-source") as? MLNShapeSource)?.shape = nil
+            (style.source(withIdentifier: "naviastra-future-route-source") as? MLNShapeSource)?.shape = nil
             activeGeometryProgressRouteID = route.id
             activeGeometryProgressStep = nil
             return
@@ -488,6 +495,8 @@ final class RouteLayerRenderer {
         if activeLegGeometry == nil {
             let legs = activeRouteLegs(for: route)
             activeLegGeometry = legs.targetID == nil ? geometry : RouteProgressGeometry(coordinates: legs.active)
+            futureCoordinates = legs.continuation
+            futureShapeShown = false
         }
 
         let casing: MLNLineStyleLayer
@@ -558,6 +567,7 @@ final class RouteLayerRenderer {
                 activeRouteStyleKey = ""
             }
         }
+        updateFutureRoute(on: style, below: casing)
         updateActiveRouteStyle(on: map)
 
         let progress = parent.state.status == .routePreview ? parent.state.routeRevealProgress : 1
@@ -585,6 +595,33 @@ final class RouteLayerRenderer {
         } else {
             activeGeometryProgressStep = nil
         }
+    }
+
+    /// One dashed layer draws the route after the next stop. A separate map object for each dash
+    /// meant thousands of objects on a long route, all removed and added again on every change.
+    private func updateFutureRoute(on style: MLNStyle, below casing: MLNStyleLayer) {
+        let sourceID = "naviastra-future-route-source"
+        let source: MLNShapeSource
+        if let existing = style.source(withIdentifier: sourceID) as? MLNShapeSource {
+            source = existing
+        } else {
+            source = MLNShapeSource(identifier: sourceID, shape: nil, options: nil)
+            style.addSource(source)
+            futureShapeShown = false
+        }
+        futureRouteSource = source
+        if style.layer(withIdentifier: Self.futureLayerID) == nil {
+            let layer = MLNLineStyleLayer(identifier: Self.futureLayerID, source: source)
+            layer.lineCap = NSExpression(forConstantValue: "butt")
+            layer.lineJoin = NSExpression(forConstantValue: "round")
+            // Dash lengths are multiples of the line width.
+            layer.lineDashPattern = NSExpression(forConstantValue: [NSNumber(value: 2.4), NSNumber(value: 1.2)])
+            style.insertLayer(layer, below: casing)
+            activeRouteStyleKey = ""
+        }
+        guard !futureShapeShown else { return }
+        source.shape = shape(for: futureCoordinates)
+        futureShapeShown = true
     }
 
     private func shape(for coordinates: [Coordinate]) -> MLNPolyline? {
@@ -649,11 +686,17 @@ final class RouteLayerRenderer {
         let casingStyle = lineStyle(for: .activeCasing)
         let activeStyle = lineStyle(for: .active)
         let highlightStyle = lineStyle(for: .activeHighlight)
+        let futureStyle = lineStyle(for: .future)
         let completedCasingStyle = lineStyle(for: .traveledCasing)
         let completedStyle = lineStyle(for: .traveled)
         let key = "\(parent.colorScheme)-\(parent.state.status)-\(parent.state.transportMode)-\(casingStyle.hex)-\(casingStyle.opacity)-\(casingStyle.width)-\(activeStyle.hex)-\(activeStyle.opacity)-\(activeStyle.width)-\(highlightStyle.hex)-\(highlightStyle.opacity)-\(highlightStyle.width)-\(completedCasingStyle.opacity)-\(completedCasingStyle.width)-\(completedStyle.opacity)-\(completedStyle.width)"
         guard key != activeRouteStyleKey else { return }
         activeRouteStyleKey = key
+        if let future = style.layer(withIdentifier: Self.futureLayerID) as? MLNLineStyleLayer {
+            future.lineColor = NSExpression(forConstantValue: color(hex: futureStyle.hex, opacity: 1))
+            future.lineOpacity = NSExpression(forConstantValue: futureStyle.opacity)
+            future.lineWidth = routeWidth(futureStyle.width)
+        }
         casing.lineColor = NSExpression(forConstantValue: color(hex: casingStyle.hex, opacity: 1))
         casing.lineOpacity = NSExpression(forConstantValue: casingStyle.opacity)
         casing.lineWidth = routeWidth(casingStyle.width)

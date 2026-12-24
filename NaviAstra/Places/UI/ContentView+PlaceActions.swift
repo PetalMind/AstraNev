@@ -237,7 +237,7 @@ extension ContentView {
     @ViewBuilder
     var navigationRoadSafetyBanner: some View {
         if let zone = navigationStore.state.roadZoneNotice,
-           MapDisplayPriorityEngine.canPresentRouteAlerts(navigationStore.state) {
+           navigationStore.state.routeAlertsVisible {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 if context.date < (navigationStore.state.roadZoneNoticeExpiresAt ?? .distantPast) {
                     AstraNotice(zone.title, symbol: "signpost.right.fill", tint: .astraInfo)
@@ -264,7 +264,7 @@ extension ContentView {
                 tint: .astraWarning,
                 cornerRadius: AstraGlass.Radius.tile,
                 symbol: roadAlertSymbol(alert))
-                .id("\(navigationStore.state.route?.id.uuidString ?? "no-route")-\(alert.id)")
+                .id(alert.id)
         } else if let message = navigationStore.state.speedLimitMessage,
                   showsSpeedLimitStatusMessage {
             Label(message, systemImage: "exclamationmark.triangle")
@@ -279,7 +279,8 @@ extension ContentView {
     }
 
     var nextNavigationRoadSafetyAlert: RoadSafetyAlert? {
-        MapDisplayPriorityEngine.upcomingAlerts(in: navigationStore.state).first { !$0.type.isTrafficIncident }
+        guard navigationStore.state.routeAlertsVisible else { return nil }
+        return MapDisplayPriorityEngine.alertsAhead(in: navigationStore.state).first { !$0.type.isTrafficIncident }
     }
 
     @ViewBuilder

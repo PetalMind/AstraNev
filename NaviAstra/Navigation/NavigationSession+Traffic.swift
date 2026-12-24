@@ -196,6 +196,29 @@ extension NavigationSession {
         return max(state.status == .routePreview ? 90 : 60, policyInterval)
     }
 
+    /// A new route usually shares most of its roads with the previous one. Incidents and measured
+    /// speeds that lie on it stay visible until the refresh, which follows immediately.
+    func carryTraffic(to route: NavigationRoute) {
+        let nearby = latestNearbyTrafficSnapshot
+        let incidents = routeTrafficIncidents, incidentsAvailable = routeTrafficDataAvailable
+        let incidentsUpdatedAt = routeTrafficUpdatedAt, flowUpdatedAt = routeTrafficFlowUpdatedAt
+        let flow = routeTrafficFlowSegments, colors = routeTrafficColorSegments
+        invalidateTraffic()
+        let geometry = RouteProgressGeometry(route)
+        latestNearbyTrafficSnapshot = nearby
+        routeTrafficIncidents = RouteTrafficMonitor.matching(incidents, to: route, from: 0,
+                                                             through: geometry.length, routeGeometry: geometry)
+        routeTrafficDataAvailable = incidentsAvailable
+        routeTrafficUpdatedAt = incidentsUpdatedAt
+        routeTrafficFlowSegments = RouteTrafficMonitor.carried(flow, to: route, geometry: geometry)
+        routeTrafficColorSegments = RouteTrafficMonitor.carried(colors, to: route, geometry: geometry)
+        routeTrafficFlowUpdatedAt = routeTrafficFlowSegments.isEmpty && routeTrafficColorSegments.isEmpty ? nil : flowUpdatedAt
+        // Another comparison of routes right after a change would compete with loading
+        // the signs and could replace the route once more.
+        lastTrafficComparison = Date().addingTimeInterval(-120)
+        publishTrafficSnapshot()
+    }
+
     private func publishTrafficSnapshot() {
         let now = Date()
         let nearby = latestNearbyTrafficSnapshot.flatMap {
@@ -327,8 +350,9 @@ extension NavigationSession {
                             guard isCurrent() else { return }
                         }
                     }
-                    candidates = Array(RouteSimilarity.diverse([currentRoute] + candidates.filter { $0.id != currentRouteID },
-                                                               preserving: [currentRouteID]).prefix(4))
+                    candidates = Array(await RouteSimilarity.diverseInBackground(
+                        [currentRoute] + candidates.filter { $0.id != currentRouteID },
+                        preserving: [currentRouteID]).prefix(4))
                     var starts: [UUID: Double] = [:]
                     candidates = candidates.filter { route in
                         if isPreview {
@@ -423,11 +447,7 @@ extension NavigationSession {
                     self.state.route = publishedRoutes.first { $0.id == selected.id } ?? selected
                     self.state.routeOptions = publishedRoutes
                     self.commitEVChargingStops(for: selected)
-                    if selected.id != currentRouteID {
-                        self.loadRoadData(for: selected)
-                        self.invalidateSpeedLimit()
-                        if let currentLocation = self.state.location { self.refreshSpeedLimit(for: currentLocation) }
-                    }
+                    if selected.id != currentRouteID { self.loadRoadData(for: selected) }
                     self.routeTrafficIncidents = selectedTraffic.incidents
                     self.routeTrafficDataAvailable = true
                     self.routeTrafficUpdatedAt = selectedTraffic.updatedAt
@@ -439,6 +459,9 @@ extension NavigationSession {
                     self.lastRouteTrafficFetch = selectedTraffic.updatedAt
                     self.publishTrafficSnapshot()
                     self.updateProgress()
+                    if selected.id != currentRouteID, let current = self.state.location {
+                        self.refreshSpeedLimit(for: current)
+                    }
                     if isPreview { self.updateCameraIntent() }
                 }
             } catch {
