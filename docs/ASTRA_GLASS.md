@@ -46,7 +46,9 @@ W poziomym układzie telefonu miejsca nad mapą jest mało, więc trzy wysokośc
 
 Układ opisuje `DrivingControlsLayout` w `NaviAstra/Maps/iOS/MapControls.swift`.
 
-- W pionie telefonu przyciski stoją w kolumnie przy prawej krawędzi, a prędkość i limit po lewej. W poziomie zostaje jeden rząd, bo kolumna nie mieści się między kartą manewru i panelem.
+- W pionie telefonu przyciski stoją w kolumnie przy prawej krawędzi. W poziomie zostaje jeden rząd z prędkością po lewej, bo kolumna nie mieści się między kartą manewru i panelem.
+- Od iOS 1.1.216 prędkość i limit stoją w pionie przy lewej krawędzi, tuż pod kartą manewru: znak nad liczbą. Środek nad dolnym panelem należy do strzałki i nazwy ulicy. Gdy między kartą a panelem jest mało miejsca, znak staje obok liczby. Rozwinięty panel chowa licznik.
+- Dolny margines kamery obejmuje dolną krawędź systemową. Wcześniej jej brakowało, więc strzałka stała za nisko, a nazwa ulicy wchodziła na licznik.
 - Od góry: komunikaty głosowe, a niżej osobny przycisk mapy. Wygląd i warstwy są w panelu podróży.
 - Przycisk mapy pokazuje całą trasę, gdy kamera śledzi auto. Po przesunięciu mapy zmienia się w wypełniony kolorem powrót do prowadzenia.
 - Cel dotyku ma 56 pt, a na niskich telefonach 48 pt. W dawnym rzędzie obok licznika mieściły się przyciski 44 pt.

@@ -53,16 +53,34 @@ nonisolated struct MapTileAddress: Hashable, Sendable {
     let x: Int
     let y: Int
 
-    /// Kafle pasa wokół drogi przed pojazdem, od najbliższych.
-    static func corridor(along path: [CLLocationCoordinate2D], margin: Double, zoom: Int, limit: Int) -> [MapTileAddress] {
+    /// Kafle pasa wokół drogi przed pojazdem, od najbliższych. Pas poszerza się z odległością,
+    /// tak jak teren widoczny w pochylonym widoku.
+    static func corridor(along path: [CLLocationCoordinate2D], margin near: Double, zoom: Int, limit: Int) -> [MapTileAddress] {
         let count = Double(1 << zoom)
         var seen = Set<MapTileAddress>(), result: [MapTileAddress] = []
-        for point in path where CLLocationCoordinate2DIsValid(point) && abs(point.latitude) < 84 {
+        for (index, point) in path.enumerated() where CLLocationCoordinate2DIsValid(point) && abs(point.latitude) < 84 {
+            let margin = near + min(340, Double(index) * 30)
             let latitude = margin / 111_320, longitude = latitude / max(0.1, cos(point.latitude * .pi / 180))
-            for (dy, dx) in [(0.0, 0.0), (latitude, longitude), (latitude, -longitude), (-latitude, longitude), (-latitude, -longitude)] {
-                let y = (point.latitude + dy) * .pi / 180
-                let column = Int((((point.longitude + dx + 180) / 360) * count).rounded(.down))
-                let row = Int((((1 - log(tan(.pi / 4 + y / 2)) / .pi) / 2) * count).rounded(.down))
+            func column(_ offset: Double) -> Int {
+                let share = (point.longitude + offset + 180) / 360
+                return Int((share * count).rounded(.down))
+            }
+            func row(_ offset: Double) -> Int {
+                let angle: Double = (point.latitude + offset) * .pi / 360
+                let mercator = log(tan(.pi / 4 + angle)) / .pi
+                return Int(((1 - mercator) / 2 * count).rounded(.down))
+            }
+            // Przy dużym zbliżeniu kafel jest węższy niż pas, więc liczą się też kafle między jego brzegami.
+            let middleColumn = column(0), middleRow = row(0)
+            var around: [(column: Int, row: Int, distance: Int)] = []
+            for y in row(latitude)...row(-latitude) {
+                for x in column(-longitude)...column(longitude) {
+                    let dx = x - middleColumn, dy = y - middleRow
+                    around.append((x, y, dx * dx + dy * dy))
+                }
+            }
+            around.sort { $0.distance < $1.distance }
+            for (column, row, _) in around {
                 let wrapped = ((column % (1 << zoom)) + (1 << zoom)) % (1 << zoom)
                 guard (0..<(1 << zoom)).contains(row) else { continue }
                 let tile = MapTileAddress(z: zoom, x: wrapped, y: row)
@@ -202,10 +220,10 @@ nonisolated final class PreparedTileURLProtocol: URLProtocol, @unchecked Sendabl
 /// MapLibre sam prosi o kafel dopiero wtedy, gdy ma go narysować.
 @MainActor
 final class MapTilePrefetcher {
-    /// Pół szerokości pasa: tyle terenu obok drogi mieści pochylony widok jazdy.
+    /// Pół szerokości pasa przy pojeździe; w oddali dochodzi do 600 m.
     static let margin = 260.0
     private static let concurrency = 4
-    private static let tilesPerSource = 28
+    private static let tilesPerSource = 40
 
     /// Osobna sesja nie korzysta z `PreparedTileURLProtocol`, więc nie pyta samej siebie.
     /// Dysk sprawia, że codzienna trasa nie pobiera tych samych kafli od nowa.

@@ -913,8 +913,11 @@ struct MapLibreView: UIViewRepresentable {
             }
             // The navigation camera is tilted. Do not replace satellite tiles
             // farther ahead with lower zoom levels; restore the normal LOD policy
-            // when returning to a vector map.
-            let lodPitchThreshold = satellite ? Double.pi / 2 : standardTileLodPitchThreshold!
+            // when returning to a vector map. The driving pitch settles exactly at the
+            // standard 60° threshold; rounding there made distant vector tiles switch
+            // between two zoom levels, so the vector limit sits slightly above it.
+            let lodPitchThreshold = satellite ? Double.pi / 2
+                : max(standardTileLodPitchThreshold!, 66 * .pi / 180)
             if map.tileLodPitchThreshold != lodPitchThreshold {
                 map.tileLodPitchThreshold = lodPitchThreshold
             }
@@ -1203,9 +1206,10 @@ struct MapLibreView: UIViewRepresentable {
             }
             let near = max(250, travel.speed * 12), far = near + max(500, travel.speed * 25)
             detailedRoadRenderer.lead = .init(near: travel.points(near), far: travel.points(far))
-            // Około 75 s jazdy, czyli zwykle kilkanaście kafli na źródło.
-            tilePrefetcher.update(on: map, path: travel.points(min(4_000, max(1_200, travel.speed * 75))),
-                                  enabled: policy.enablesMapPrefetch)
+            // Około 75 s jazdy. Nagrzany telefon i oszczędzanie energii skracają zapas, ale go nie
+            // wyłączają: te same kafle i tak trzeba pobrać, tylko później, na oczach kierowcy.
+            let limit = policy.enablesMapPrefetch ? 4_000.0 : 1_500
+            tilePrefetcher.update(on: map, path: travel.points(min(limit, max(1_200, travel.speed * 75))), enabled: true)
         }
 
         /// Trasa przed pojazdem, a bez niej (lub po zjechaniu z niej) prosta w kierunku jazdy.

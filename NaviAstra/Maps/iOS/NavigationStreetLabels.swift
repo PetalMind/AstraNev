@@ -167,6 +167,10 @@ final class NavigationStreetLabels {
             let puck = map.convert(location.coordinate.cl, toPointTo: map)
             occupied.append(CGRect(x: puck.x - 28, y: puck.y - 32, width: 56, height: 64))
         }
+        if state.transportMode == .car, map.bounds.height >= 500 {
+            // Prędkość i limit pod kartą manewru; na szerokim ekranie kontrolki mają najwyżej 560 pt.
+            occupied.append(CGRect(x: max(0, (map.bounds.width - 560) / 2), y: padding.top - 20, width: 108, height: 170))
+        }
         if let currentStreetFrame { occupied.append(currentStreetFrame.insetBy(dx: -6, dy: -6)) }
         // Reserve room for the road after the turn before placing contextual labels.
         if let upcoming, let rawName = upcoming.streetName {

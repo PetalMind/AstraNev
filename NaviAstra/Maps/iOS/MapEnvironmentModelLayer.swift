@@ -37,7 +37,8 @@ final class MapEnvironmentModelLayer: MLNCustomStyleLayer {
     private var lighting = SIMD4<Float>(0, 0, 0, 0)
     private var ready = false
     private var key = ""
-    private var appearance = MapAppearanceClock<String>()
+    private var presence = MapPresence<String>()
+    private var drawn: [String: MapEnvironmentModelInstance] = [:]
     private var lastDrawLog = 0.0
     var isReady: Bool { lock.lock(); defer { lock.unlock() }; return ready }
 
@@ -54,28 +55,32 @@ final class MapEnvironmentModelLayer: MLNCustomStyleLayer {
                            forest: [MapEnvironmentModelInstance] = [], forestRevision: Int = 0,
                            occluders: [MLNFeature], dark: Bool) -> Bool {
         guard let device, isReady else { return false }
-        guard !instances.isEmpty || !forest.isEmpty else { clear(); return true }
+        let current = Dictionary((instances + forest).map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        lock.lock()
+        // Klucz nie zależy od wariantu siatki, więc zmiana szczegółowości nie zaczyna wyłaniania od nowa.
+        let ramped = presence.update(current.mapValues(\.presence))
+        let presence = self.presence
+        lock.unlock()
+        // Model wycofany z doboru zostaje na mapie, dopóki nie zgaśnie.
+        drawn = current.merging(drawn.filter { presence.contains($0.key) }, uniquingKeysWith: { new, _ in new })
+        guard !drawn.isEmpty else { clear(); return true }
         let geometry = BuildingMeshGenerator.make(features: occluders, map: map)
         let next = "\(geometry.origin):\(geometry.signature):\(dark):\(forestRevision):\(forest.count):" + instances.map {
             "\($0.key):\($0.mesh.id):\($0.pose.key):\($0.base):\(String(describing: $0.crown))"
         }.joined(separator: "|")
-        lock.lock()
-        // Klucz nie zależy od wariantu siatki, więc zmiana szczegółowości nie zaczyna wyłaniania od nowa.
-        appearance.observe((instances + forest).map(\.key))
-        let appearance = self.appearance
-        lock.unlock()
-        guard key != next else { return true }
+        guard ramped || key != next else { return true }
         var groups: [String: [(MapEnvironmentMesh, Instance)]] = [:]
-        for model in instances + forest {
+        for model in drawn.values {
             let p = BuildingMeshGenerator.mercator(model.pose.coordinate)
             var delta = p - geometry.origin; delta.x -= delta.x.rounded()
             let origin = delta * geometry.metersPerWorld
             let angle = model.pose.bearing * .pi / 180
             let scale = model.pose.scale
-            let instance = Instance(origin: SIMD4(Float(origin.x), Float(origin.y), Float(model.base), 1),
-                scale: SIMD4(Float(scale.x), Float(scale.y), Float(scale.z), appearance.birth(of: model.key)),
+            let ramp = presence.ramp(of: model.key)
+            let instance = Instance(origin: SIMD4(Float(origin.x), Float(origin.y), Float(model.base), ramp.y),
+                scale: SIMD4(Float(scale.x), Float(scale.y), Float(scale.z), ramp.x),
                 rotation: SIMD4(Float(cos(angle)), Float(sin(angle)), model.crown == nil ? 0 : 1, 0),
-                crown: SIMD4(model.crown ?? .zero, 1))
+                crown: SIMD4(model.crown ?? .zero, ramp.z))
             groups[model.mesh.id, default: []].append((model.mesh, instance))
         }
         func buffer<T>(_ values: [T]) -> MTLBuffer? {
@@ -112,7 +117,9 @@ final class MapEnvironmentModelLayer: MLNCustomStyleLayer {
         lock.lock()
         let changed = !batches.isEmpty || !key.isEmpty
         batches = []; walls = nil; roofs = nil; key = ""
+        presence.removeAll()
         lock.unlock()
+        drawn = [:]
         if changed { setNeedsDisplay() }
     }
 
@@ -154,8 +161,8 @@ final class MapEnvironmentModelLayer: MLNCustomStyleLayer {
         let batches = self.batches, geometry = self.geometry, walls = self.walls, roofs = self.roofs
         var lighting = self.lighting
         let now = CACurrentMediaTime()
-        lighting.z = appearance.time(now); lighting.w = Float(1 / MapAppearanceClock<String>.duration)
-        let appearing = appearance.isAnimating(now)
+        lighting.z = presence.time(now); lighting.w = Float(1 / MapPresence<String>.duration)
+        let appearing = presence.isAnimating(now)
         lock.unlock()
         guard !batches.isEmpty else { return }
         if appearing { DispatchQueue.main.async { [weak self] in self?.setNeedsDisplay() } }
@@ -199,7 +206,8 @@ final class MapEnvironmentModelLayer: MLNCustomStyleLayer {
     }
 
     override func willMove(from mapView: MLNMapView) {
-        lock.lock(); ready = false; batches = []; walls = nil; roofs = nil; key = ""; lock.unlock()
+        lock.lock(); ready = false; batches = []; walls = nil; roofs = nil; key = ""; presence.removeAll(); lock.unlock()
+        drawn = [:]
         meshBuffers = [:]; pipeline = nil; wallPipeline = nil; roofPipeline = nil; depth = nil; device = nil
         super.willMove(from: mapView)
     }
@@ -223,12 +231,12 @@ final class MapEnvironmentModelLayer: MLNCustomStyleLayer {
         out.normal = normalize(float3(c*n.x + s*n.y, s*n.x - c*n.y, n.z));
         out.color = point.color.rgb; out.height = point.position.z; out.tree = instance.rotation.z;
         out.crown = instance.crown.rgb;
-        out.appearance = saturate((lighting.z - instance.scale.w) * lighting.w);
+        out.appearance = mix(instance.scale.w, instance.origin.w, saturate((lighting.z - instance.crown.w) * lighting.w));
         return out;
     }
     fragment float4 environmentFragment(ModelOut in [[stage_in]], constant float4 &lighting [[buffer(0)]]) {
         if (in.tree < 0.5 && lighting.y < 0.5) discard_fragment();
-        // Nowy obiekt wyłania się punkt po punkcie. Zwykła przezroczystość zapisałaby głębię
+        // Obiekt wyłania się i gaśnie punkt po punkcie. Zwykła przezroczystość zapisałaby głębię
         // jeszcze niewidocznej bryły i wycięła to, co stoi za nią.
         if (in.appearance < 1) {
             float grain = fract(52.9829189 * fract(dot(floor(in.position.xy), float2(0.06711056, 0.00583715))));

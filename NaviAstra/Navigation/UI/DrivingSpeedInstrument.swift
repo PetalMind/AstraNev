@@ -10,6 +10,8 @@ struct DrivingSpeedInstrument: View {
     let limit: Int?
     let exceedsLimit: Bool
     var condensed = false
+    /// Znak nad prędkością: wąska kolumna przy krawędzi mapy.
+    var vertical = false
     var remainingDistanceText: String?
 
     static func remainingDistanceLabel(_ meters: Double?) -> String? {
@@ -18,55 +20,25 @@ struct DrivingSpeedInstrument: View {
     }
 
     var body: some View {
-        HStack(spacing: condensed ? 8 : 12) {
-            VStack(spacing: -2) {
-                ZStack {
-                    // Rezerwujemy trzy cyfry, żeby zmiana prędkości nie przesuwała narzędzi mapy.
-                    Text("888")
-                        .hidden()
-                        .accessibilityHidden(true)
-                    Text(speed.map { $0.formatted(.number.locale(PolishRegionalFormat.locale)) } ?? "—")
-                        .contentTransition(.numericText())
+        Group {
+            if vertical {
+                VStack(spacing: 6) {
+                    limitSign
+                    currentSpeed
                 }
-                .font(.system(size: speedFontSize, weight: .bold, design: .rounded).monospacedDigit())
-                .foregroundStyle(exceedsLimit ? Color.astraDanger : Color.naviTextPrimary)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                Text("km/h")
-                    .font(.system(size: unitFontSize, weight: .semibold))
-                    .foregroundStyle(Color.naviTextSecondary)
-            }
-
-            if let limit {
-                VStack(spacing: 3) {
-                    DrivingSpeedLimitLayout(minimumDiameter: (condensed ? 46 : 52) * detailScale,
-                                            inset: 7 * detailScale) {
-                        ZStack {
-                            Text("888")
-                                .hidden()
-                                .accessibilityHidden(true)
-                            Text(limit.formatted(.number.locale(PolishRegionalFormat.locale)))
-                        }
-                        .font(.system(size: (condensed ? 17 : 19) * detailScale,
-                                      weight: .bold).monospacedDigit())
-                        .foregroundStyle(.black)
-                        .lineLimit(1)
-                        .fixedSize()
-                    }
-                    .background(.white, in: Circle())
-                    .overlay(Circle().strokeBorder(Color(naviHex: NaviAstraColorPalette.roadSignRed), lineWidth: 4))
-                    if let remainingDistanceText {
-                        Text(remainingDistanceText)
-                            .font(.caption2.weight(.bold).monospacedDigit())
-                            .foregroundStyle(Color.naviTextPrimary)
-                            .fixedSize()
-                    }
+                .padding(.horizontal, 8)
+                .padding(.top, limit == nil ? 10 : 8)
+                .padding(.bottom, 10)
+            } else {
+                HStack(spacing: condensed ? 8 : 12) {
+                    currentSpeed
+                    limitSign
                 }
+                .padding(.leading, condensed ? 12 : 16)
+                .padding(.trailing, limit == nil ? (condensed ? 12 : 16) : 8)
+                .padding(.vertical, 8)
             }
         }
-        .padding(.leading, condensed ? 12 : 16)
-        .padding(.trailing, limit == nil ? (condensed ? 12 : 16) : 8)
-        .padding(.vertical, 8)
         .astraPanel(radius: 30, density: 0.6)
         .overlay {
             if exceedsLimit {
@@ -75,6 +47,56 @@ struct DrivingSpeedInstrument: View {
             }
         }
         .fixedSize()
+    }
+
+    private var currentSpeed: some View {
+        VStack(spacing: -2) {
+            ZStack {
+                // Rezerwujemy trzy cyfry, żeby zmiana prędkości nie zmieniała rozmiaru panelu.
+                Text("888")
+                    .hidden()
+                    .accessibilityHidden(true)
+                Text(speed.map { $0.formatted(.number.locale(PolishRegionalFormat.locale)) } ?? "—")
+                    .contentTransition(.numericText())
+            }
+            .font(.system(size: speedFontSize, weight: .bold, design: .rounded).monospacedDigit())
+            .foregroundStyle(exceedsLimit ? Color.astraDanger : Color.naviTextPrimary)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            Text("km/h")
+                .font(.system(size: unitFontSize, weight: .semibold))
+                .foregroundStyle(Color.naviTextSecondary)
+        }
+    }
+
+    @ViewBuilder
+    private var limitSign: some View {
+        if let limit {
+            VStack(spacing: 3) {
+                DrivingSpeedLimitLayout(minimumDiameter: (condensed ? 46 : 52) * detailScale,
+                                        inset: 7 * detailScale) {
+                    ZStack {
+                        Text("888")
+                            .hidden()
+                            .accessibilityHidden(true)
+                        Text(limit.formatted(.number.locale(PolishRegionalFormat.locale)))
+                    }
+                    .font(.system(size: (condensed ? 17 : 19) * detailScale,
+                                  weight: .bold).monospacedDigit())
+                    .foregroundStyle(.black)
+                    .lineLimit(1)
+                    .fixedSize()
+                }
+                .background(.white, in: Circle())
+                .overlay(Circle().strokeBorder(Color(naviHex: NaviAstraColorPalette.roadSignRed), lineWidth: 4))
+                if let remainingDistanceText {
+                    Text(remainingDistanceText)
+                        .font(.caption2.weight(.bold).monospacedDigit())
+                        .foregroundStyle(Color.naviTextPrimary)
+                        .fixedSize()
+                }
+            }
+        }
     }
 }
 

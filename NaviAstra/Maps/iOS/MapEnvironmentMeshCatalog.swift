@@ -123,5 +123,7 @@ struct MapEnvironmentModelInstance {
     var base = 0.0
     /// Zieleń korony; `nil` oznacza wyposażenie ulicy w kolorach modelu.
     var crown: SIMD3<Float>? = nil
+    /// Docelowa widoczność. Na skraju zasięgu i budżetu maleje do zera, więc obiekt nie wskakuje na mapę.
+    var presence: Float = 1
     var isTree: Bool { crown != nil }
 }

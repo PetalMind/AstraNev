@@ -67,7 +67,10 @@ final class MapSurfaceNetworkRenderer {
         }
         latestAppearance = (settings, dark)
         applyAppearance(in: style, settings: settings, dark: dark)
+        // Kamera samochodowa przekracza z18 przy każdym zatrzymaniu. Podmiana chodników w obie strony
+        // wyglądała jak doładowywanie, więc w czasie jazdy zostaje jedna, stała postać.
         guard settings.baseMap != .satellite, map.zoomLevel >= 18,
+              settings.context != .driving, settings.context != .approachingDestination,
               abs(map.centerCoordinate.latitude) < 80,
               let planet = style.source(withIdentifier: MapTilerEnvironmentStyle.sourceID) as? MLNVectorTileSource else {
             clear(output, in: style)

@@ -515,6 +515,8 @@ final class MapStreetFurnitureRenderer {
         eligible.sort { $0.score == $1.score ? $0.candidate.key < $1.candidate.key : $0.score < $1.score }
         // Counts remain bounded; ring vertices additionally bound walls/roof complexity.
         var streetBudget = constrained ? 8_000 : 20_000, treeBudget = constrained ? 6_000 : 20_000
+        // Pierwszy obiekt poza budżetem wyznacza skraj zasięgu. Modele tuż przed nim są ledwie widoczne.
+        var treeEdge = Double.infinity, streetEdge = Double.infinity
         var streetCount = 0, treeCount = 0, budgetRejected = 0, spent = 0, budgetSimplified = 0
         var selected: [(Candidate, Detail)] = []
         let desired = Dictionary(uniqueKeysWithValues: eligible.map { ($0.candidate.key, $0.detail) })
@@ -523,13 +525,27 @@ final class MapStreetFurnitureRenderer {
         for item in eligible {
             let tree = item.candidate.kind == .tree
             guard tree ? treeCount < (constrained ? 64 : Self.maximumTrees)
-                       : streetCount < (constrained ? 96 : Self.maximumModels) else { budgetRejected += 1; continue }
+                       : streetCount < (constrained ? 96 : Self.maximumModels) else {
+                if tree { treeEdge = min(treeEdge, item.score) } else { streetEdge = min(streetEdge, item.score) }
+                budgetRejected += 1; continue
+            }
             let cost = MapStreetFurnitureGeometry.cost(for: item.candidate.kind, detail: .simple)
-            guard cost <= (tree ? treeBudget : streetBudget) else { budgetRejected += 1; continue }
+            guard cost <= (tree ? treeBudget : streetBudget) else {
+                if tree { treeEdge = min(treeEdge, item.score) } else { streetEdge = min(streetEdge, item.score) }
+                budgetRejected += 1; continue
+            }
             if tree { treeCount += 1; treeBudget -= cost } else { streetCount += 1; streetBudget -= cost }
             spent += cost
             selected.append((item.candidate, .simple))
         }
+        let presence = Dictionary(uniqueKeysWithValues: eligible.map { item -> (String, Float) in
+            let edge = item.candidate.kind == .tree ? treeEdge : streetEdge
+            let rank = edge.isFinite ? MapDetailPolicy.smooth((edge - item.score) / max(1, edge), from: 0, to: 0.35) : 1
+            // Najmniejsze modele na dalekim planie wchodzą razem ze wzrostem na ekranie.
+            let size = settings.context.isNavigating
+                ? MapDetailPolicy.smooth(item.span, from: policy.retainedSpan, to: policy.entrySpan * 2.2) : 1
+            return (item.candidate.key, Float(rank * size))
+        })
         func allocateDetail(at index: Int, requested: Detail) {
             let candidate = selected[index].0
             let tree = candidate.kind == .tree
@@ -606,7 +622,8 @@ final class MapStreetFurnitureRenderer {
                 externalModels.append(MapEnvironmentModelInstance(key: candidate.key, mesh: mesh,
                     pose: meshPose, crown: candidate.kind == .tree ? MapEnvironmentMeshCatalog.crownColor(
                         tone: MapEnvironmentMeshCatalog.variation(key: candidate.key, salt: 3),
-                        conifer: pose.conifer) : nil))
+                        conifer: pose.conifer) : nil,
+                    presence: presence[candidate.key] ?? 1))
                 externalKeys.insert(candidate.key); triangleBudget -= mesh.triangleCount
             }
             forest.refresh(on: map, policy: policy, focus: focus)

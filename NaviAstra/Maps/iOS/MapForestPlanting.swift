@@ -29,6 +29,8 @@ struct MapForestPlanting {
         let tone: Double
         let turn: Double
         let variant: Int
+        /// Drzewo gęstnieje razem z lasem przed pojazdem: od 0 na progu zasięgu do 1.
+        var presence = 1.0
         var key: String { "las:\(column):\(row)" }
     }
 
@@ -160,15 +162,22 @@ struct MapForestPlanting {
                       let area = forest.area(at: point), occupied.area(at: point) == nil, isClear(point) else { continue }
                 let leaf = woods[area].leaf
                 let mixed = random.next()
+                let depth = max(0.03, min(0.25, 0.92 - priority))
                 ranked.append((priority / density, Tree(column: column, row: row,
                     point: Point(longitude: point.x / longitudeScale, latitude: point.y / metersPerDegree),
                     conifer: leaf == .needleleaved || (leaf == .mixed && mixed < 0.5),
                     size: random.next(), tone: random.next(), turn: random.next(),
-                    variant: Int(random.next() * 1_000))))
+                    variant: Int(random.next() * 1_000), presence: min(1, (density - priority) / depth))))
             }
         }
         ranked.sort { $0.rank == $1.rank ? ($0.tree.row, $0.tree.column) < ($1.tree.row, $1.tree.column) : $0.rank < $1.rank }
-        return ranked.prefix(limit).map(\.tree)
+        // Limit odcina drzewa o najsłabszej kolejności. Tuż przed nim też maleją do zera.
+        let cutoff = ranked.count > limit ? ranked[limit].rank : .infinity
+        return ranked.prefix(limit).map { item in
+            var tree = item.tree
+            if cutoff.isFinite { tree.presence *= min(1, max(0, (cutoff - item.rank) / (cutoff * 0.3))) }
+            return tree
+        }
     }
 
     /// Powtarzalne liczby 0–1 wyłącznie z położenia komórki.

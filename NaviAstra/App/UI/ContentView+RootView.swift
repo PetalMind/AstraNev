@@ -155,6 +155,12 @@ extension ContentView {
                     .padding(.horizontal, usesFullBleedNavigationPanel ? 16 : 0)
             }
 
+            if isNavigating, isOnRoadDrivingLeg, !isMapBottomSheetExpanded,
+               DrivingControlsLayout.isVertical(screenHeight: geometry.size.height) {
+                drivingSpeedOverlay(availableHeight: drivingFreeHeight(in: geometry))
+                    .padding(.horizontal, 16)
+            }
+
             Spacer(minLength: 16)
 
             mapBottomControls(in: geometry)
@@ -193,6 +199,13 @@ extension ContentView {
         }
     }
 
+    /// Odsłonięta część mapy między kartą manewru a dolnym panelem i ostrzeżeniami.
+    private func drivingFreeHeight(in geometry: GeometryProxy) -> CGFloat {
+        let top = mapHeaderInset - geometry.safeAreaInsets.top - 8
+        let bottom = mapPanelInset - geometry.safeAreaInsets.bottom
+        return geometry.size.height - max(0, top) - max(0, bottom)
+    }
+
     @ViewBuilder
     private func mapBottomControls(in geometry: GeometryProxy) -> some View {
         AnyView(mapBottomControlsBody(in: geometry))
@@ -210,7 +223,7 @@ extension ContentView {
             navigationMapPanel(in: geometry)
                 .onGeometryChange(for: CGFloat.self) {
                     max(0, geometry.frame(in: .global).maxY - $0.frame(in: .global).minY) +
-                        (isNavigating ? 8 : geometry.safeAreaInsets.bottom + 12)
+                        geometry.safeAreaInsets.bottom + (isNavigating ? 8 : 12)
                 } action: {
                     if !(usesFullBleedNavigationPanel && isNavigating && isOnRoadDrivingLeg) {
                         mapPanelInset = $0
@@ -218,7 +231,10 @@ extension ContentView {
                 }
         }
         .onGeometryChange(for: CGFloat.self) {
-            max(0, geometry.frame(in: .global).maxY - $0.frame(in: .global).minY) + 8
+            // Mapa sięga pod dolną krawędź systemową, a `geometry` kończy się nad nią. Bez tej poprawki
+            // strzałka stała za nisko i nazwa ulicy wchodziła na dolne kontrolki.
+            max(0, geometry.frame(in: .global).maxY - $0.frame(in: .global).minY) +
+                geometry.safeAreaInsets.bottom + 8
         } action: {
             if usesFullBleedNavigationPanel && isNavigating && isOnRoadDrivingLeg {
                 mapPanelInset = $0
@@ -234,7 +250,8 @@ extension ContentView {
     }
 
     private func drivingMapDock(maximumAlertsHeight: CGFloat, screenHeight: CGFloat) -> some View {
-        VStack(spacing: drivingRoadAlertsHeight > 0 ? 10 : 0) {
+        VStack(spacing: drivingRoadAlertsHeight > 0
+                && !DrivingControlsLayout.isVertical(screenHeight: screenHeight) ? 10 : 0) {
             ScrollView(.vertical) {
                 VStack(alignment: .leading) { navigationRoadSafetyBanner }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -253,9 +270,7 @@ extension ContentView {
             .padding(.trailing, isMapBottomSheetExpanded
                 ? 0 : DrivingControlsLayout.reservedWidth(screenHeight: screenHeight))
             if !isMapBottomSheetExpanded {
-                TimelineView(.periodic(from: .now, by: 5)) { context in
-                    drivingMapControls(at: context.date, screenHeight: screenHeight)
-                }
+                drivingMapControls(screenHeight: screenHeight)
             }
         }
         .padding(.horizontal, 16)
@@ -300,9 +315,13 @@ extension ContentView {
                 // Inaczej jego górna granica zmieniałaby się w trakcie rozwijania.
                 // Niskie ekrany i telefony bez dolnej krawędzi systemowej nie mają na to zapasu.
                 let hidesDockControls = geometry.size.height >= 500 && geometry.safeAreaInsets.bottom > 0
+                // Kolumna przycisków nie ma własnej wysokości, a nad panelem zostaje z niej jeden przycisk.
+                let dockHeight = DrivingControlsLayout.isVertical(screenHeight: geometry.size.height)
+                    ? max(drivingMapDockHeight, DrivingControlsLayout.target(screenHeight: geometry.size.height))
+                    : drivingMapDockHeight
                 let drivingDockInset = hidesDockControls
                     ? (drivingRoadAlertsHeight > 0 ? min(drivingRoadAlertsHeight, 128) + 28 : 0)
-                    : (drivingMapDockHeight > 0 ? drivingMapDockHeight + 12 : 0)
+                    : (dockHeight > 0 ? dockHeight + 12 : 0)
                 journeyNavigationPanel(
                     maxHeight: isOnRoadDrivingLeg
                         ? min(geometry.size.height * 0.88, max(180, standardPanelHeight - drivingDockInset))
@@ -363,6 +382,7 @@ extension ContentView {
                                active: scenePhase == .active,
                                perspective: mapStore.mapDimension == MapDimension.threeD.rawValue)
                 .ignoresSafeArea()
+            mapDistanceHaze
             mapTopGradient
             mapInteractionLayer
             parkedCarToastOverlay
@@ -375,6 +395,29 @@ extension ContentView {
         MapLibreView(scene: navigationMapScene)
             .ignoresSafeArea()
             .task(id: weatherRequestKey) { await updateWeather() }
+    }
+
+    /// Mgiełka na dalekim skraju pochylonej mapy, w kolorze jej tła. Tam MapLibre dokłada kolejne kafle
+    /// i bryły budynków, więc wyłaniają się z oddali, zamiast wyskakiwać przy karcie manewru.
+    private var mapDistanceHaze: some View {
+        let settings = navigationMapSettings
+        let dark = settings.appearance == .night || (settings.appearance == .auto && colorScheme == .dark)
+        let color = Color(naviHex: dark ? NaviAstraColorPalette.mapBackgroundNight : NaviAstraColorPalette.mapBackgroundDay)
+        let visible = isNavigating && settings.baseMap != .satellite && settings.cameraMode == .threeD
+            && navigationStore.state.cameraState.usesNavigationPerspective
+        return LinearGradient(stops: [.init(color: color.opacity(0.97), location: 0),
+                                      .init(color: color.opacity(0.92), location: 0.55),
+                                      .init(color: color.opacity(0.45), location: 0.82),
+                                      .init(color: color.opacity(0), location: 1)],
+                              startPoint: .top, endPoint: .bottom)
+            .frame(height: mapHeaderInset + 28)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .opacity(visible ? 1 : 0)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: visible)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: mapHeaderInset)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     private var mapTopGradient: some View {

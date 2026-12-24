@@ -124,7 +124,8 @@ final class MapForestRenderer {
     }
 
     private func setInstances(_ next: [MapEnvironmentModelInstance]) {
-        guard next.count != instances.count || !zip(next, instances).allSatisfy({ $0.key == $1.key }) else { return }
+        guard next.count != instances.count
+                || !zip(next, instances).allSatisfy({ $0.key == $1.key && $0.presence == $1.presence }) else { return }
         instances = next
         revision += 1
     }
@@ -136,7 +137,8 @@ final class MapForestRenderer {
         return MapEnvironmentModelInstance(key: tree.key, mesh: mesh,
             pose: MapObjectPose(coordinate: .init(latitude: tree.point.latitude, longitude: tree.point.longitude),
                                 bearing: (tree.turn * 360).rounded(), scale: SIMD3(width, width, height)),
-            crown: MapEnvironmentMeshCatalog.crownColor(tone: tree.tone, conifer: tree.conifer))
+            crown: MapEnvironmentMeshCatalog.crownColor(tone: tree.tone, conifer: tree.conifer),
+            presence: Float(tree.presence))
     }
 
     // MARK: - Dane kafli
@@ -234,11 +236,11 @@ final class MapForestRenderer {
         if layer?.isVisible != visible { layer?.isVisible = visible }
         guard visible else { return }
         // Drzewa z danych mają własne klucze; posadzone opisuje numer rewizji.
-        let key = "\(revision):" + trees.map { "\($0.key):\(Int($0.pose.scale.x * 10))" }.joined(separator: "|")
+        let key = "\(revision):" + trees.map { "\($0.key):\(Int($0.pose.scale.x * 10)):\(Int($0.presence * 5))" }.joined(separator: "|")
         guard key != shadowKey else { return }
         shadowKey = key
         source.shape = MLNShapeCollectionFeature(shapes: (trees + instances).map { tree in
-            let radius = max(tree.pose.scale.x, tree.pose.scale.y) * 0.5
+            let radius = max(tree.pose.scale.x, tree.pose.scale.y) * 0.5 * Double(tree.presence.squareRoot())
             let latitude = tree.pose.coordinate.latitude, cosine = max(0.1, cos(latitude * .pi / 180))
             let point = MLNPointFeature()
             // Światło modeli pada z północnego zachodu.

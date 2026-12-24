@@ -96,7 +96,15 @@ final class MapDetailObservations<Value> {
                 && MapDetailPolicy.contains($0.value.coordinate, on: map, margin: 256)
         }
         if entries.count > limit {
-            let keep = Set(entries.sorted { $0.value.seen > $1.value.seen }.prefix(limit).map(\.key))
+            // Bliższe mają pierwszeństwo. Kolejność według czasu odczytu była przypadkowa, więc przy
+            // gęstej zabudowie te same obiekty na przemian znikały i wracały.
+            let center = map.centerCoordinate, scale = cos(center.latitude * .pi / 180)
+            let ranked = entries.map { key, entry -> (String, Double) in
+                let dy = entry.coordinate.latitude - center.latitude
+                let dx = (entry.coordinate.longitude - center.longitude) * scale
+                return (key, dx * dx + dy * dy)
+            }
+            let keep = Set(ranked.sorted { $0.1 < $1.1 }.prefix(limit).map(\.0))
             entries = entries.filter { keep.contains($0.key) }
         }
         return entries.mapValues(\.value)
