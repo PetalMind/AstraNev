@@ -12,6 +12,8 @@ nonisolated enum NaviAstraColorPalette {
     /// Linia propozycji w podglądzie: ta sama rodzina co wybrana trasa, lecz spokojniejsza.
     static let routeOptionDay: UInt32 = 0x6C8CD9
     static let routeOptionNight: UInt32 = 0x4F74B8
+    /// Etykieta wariantu szybszego od prowadzonej trasy; biały tekst zachowuje na niej kontrast.
+    static let routeFaster: UInt32 = 0x1B7F4D
     static let routeEdgeDay: UInt32 = 0x123E9C
     static let walkingRouteDay: UInt32 = 0x3F4E5C
     static let walkingRouteNight: UInt32 = 0xB5C2CD
@@ -29,6 +31,11 @@ nonisolated enum NaviAstraColorPalette {
     static let closure: UInt32 = 0x7A1F2B
     static let info: UInt32 = 0x3B82F6
     static let roadSignRed: UInt32 = 0xD10A14
+    /// Barwy polskich tablic kierunkowych i tarcz z numerem drogi.
+    static let exitSign: UInt32 = 0x00703C
+    static let motorwaySign: UInt32 = 0x0A4DA3
+    static let nationalRoadShield: UInt32 = 0xC8102E
+    static let regionalRoadShield: UInt32 = 0xFFD100
 
     static let mapBackgroundDay: UInt32 = 0xF3F2EF
     static let mapBackgroundNight: UInt32 = 0x171C24

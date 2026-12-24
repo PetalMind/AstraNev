@@ -97,7 +97,9 @@ extension NavigationSession {
         let freshGPS = location.map {
             (-1...15).contains(Date().timeIntervalSince($0.timestamp)) && $0.accuracy.isFinite && (0...50).contains($0.accuracy)
         } ?? false
-        let signalLost = !freshGPS || state.gpsQuality == .noSignal || state.weakGPS
+        // W tunelu manewry liczą się dalej z szacowanej pozycji, więc zostają na ekranie blokady.
+        let isPredicting = state.predictedRouteDistance != nil && state.gpsQuality != .noSignal
+        let signalLost = !isPredicting && (!freshGPS || state.gpsQuality == .noSignal || state.weakGPS)
         let total = progress.traveledDistance + progress.remainingDistance
         let routeProgress = total.isFinite && total > 0 && progress.traveledDistance.isFinite
             ? min(1, max(0, progress.traveledDistance / total)) : 0
@@ -115,7 +117,7 @@ extension NavigationSession {
             isRerouting: state.status == .rerouting,
             roundabout: maneuver?.roundabout,
             gpsSignalLost: signalLost,
-            routeSketch: signalLost ? nil : state.route.flatMap {
+            routeSketch: signalLost || isPredicting ? nil : state.route.flatMap {
                 NavigationActivitySketchBuilder.make(route: $0, progress: progress,
                     location: location?.coordinate, course: location?.course)
             },

@@ -8,6 +8,7 @@ import UIKit
 enum CurrentStreetResolver {
     static func name(in state: NavigationState) -> String? {
         guard let location = state.location, (0...50).contains(location.accuracy) else { return nil }
+        if let predicted = state.predictedRouteDistance { return predictedStreet(in: state, at: predicted) }
         return routeStreet(in: state, at: location) ?? mappedRoad(in: state, at: location)
     }
 
@@ -20,6 +21,15 @@ enum CurrentStreetResolver {
         let segment = match.match.projection.segment
         // Koniec odcinka przy postoju i początek następnego mają ten sam punkt; liczy się ten drugi.
         return route.maneuvers.last { $0.shapeIndex <= segment }.flatMap { preferredName($0.streetNames) }
+    }
+
+    /// Bez GPS ulica wynika z szacowanego miejsca na trasie.
+    private static func predictedStreet(in state: NavigationState, at distance: Double) -> String? {
+        guard let route = state.route else { return nil }
+        let positions = RouteProgressGeometry(route).cumulativeDistances
+        return route.maneuvers.last {
+            positions.indices.contains($0.shapeIndex) && positions[$0.shapeIndex] <= distance
+        }.flatMap { preferredName($0.streetNames) }
     }
 
     private static func mappedRoad(in state: NavigationState, at location: NavigationLocation) -> String? {
@@ -59,6 +69,7 @@ final class CurrentStreetLabel {
         let routeID: UUID?
         let deviation: RouteDeviationState
         let hasRoads: Bool
+        let predictedDistance: Double?
     }
     private struct Appearance: Equatable {
         let name: String
@@ -126,13 +137,16 @@ final class CurrentStreetLabel {
     private func stableName(in state: NavigationState, location: NavigationLocation) -> String? {
         let current = Fix(location: location.timestamp, match: state.routeMatch?.locationTimestamp,
                           routeID: state.route?.id, deviation: state.deviationState,
-                          hasRoads: state.roadAlertRoadSegments?.isEmpty == false)
+                          hasRoads: state.roadAlertRoadSegments?.isEmpty == false,
+                          predictedDistance: state.predictedRouteDistance)
         if fix != current {
             fix = current
             resolvedName = CurrentStreetResolver.name(in: state)
         }
         let now = CACurrentMediaTime()
-        if let resolvedName, abs(Date().timeIntervalSince(location.timestamp)) <= 10 {
+        let isCurrent = state.predictedRouteDistance != nil && state.gpsQuality != .noSignal
+            || abs(Date().timeIntervalSince(location.timestamp)) <= 10
+        if let resolvedName, isCurrent {
             lastName = resolvedName
             lastNameTime = now
             return resolvedName

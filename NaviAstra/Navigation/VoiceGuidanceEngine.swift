@@ -333,7 +333,7 @@ final class VoiceGuidanceEngine {
     func announceFasterRoute(savedSeconds: TimeInterval, routeID: UUID) {
         guard savedSeconds >= 120 else { return }
         scheduler.enqueue(key: "faster-route|\(routeID)",
-            text: "Wybrano szybszą trasę. Oszczędzisz około \(VoiceGuidancePhrases.minutes(savedSeconds)).",
+            text: "Jest szybsza trasa. Oszczędzisz około \(VoiceGuidancePhrases.minutes(savedSeconds)). Potwierdź na ekranie, aby zmienić.",
             priority: .navigation)
     }
 

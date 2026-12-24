@@ -563,7 +563,8 @@ struct MapLibreView: UIViewRepresentable {
                 return match
             }
             puckEngine.update(location: parent.state.location, route: activeRoute,
-                              isNavigating: isNavigating, matchedRoute: matchedRoute)
+                              isNavigating: isNavigating, matchedRoute: matchedRoute,
+                              signalLoss: parent.state.signalLossPrediction)
             puckDisplayLink?.isPaused = !parent.scene.energyPolicy.mapRenderingEnabled ||
                 !isNavigating || parent.state.location == nil
             renderPuckFrame()

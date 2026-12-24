@@ -20,7 +20,7 @@ Ten dokument opisuje bieżącą implementację routingu. Głównym koordynatorem
 
 - Początek trasy to ręcznie wybrany punkt albo ostatnia zaakceptowana pozycja GPS. Cel pochodzi z wyszukiwania, mapy albo wybranego miejsca.
 - Wybrany tryb transportu decyduje o silniku: Valhalla dla samochodu, marszu i roweru; Transitous dla komunikacji publicznej.
-- Dla tras drogowych warianty zwraca serwer Valhalla. Podczas nawigacji TomTom może zmienić wybór na szybszy z już zwróconych wariantów; serwer Valhalla nadal dostarcza geometrię i podstawowe czasy.
+- Dla tras drogowych warianty zwraca serwer Valhalla. Podczas nawigacji porównanie z danymi TomTom może zaproponować szybszy wariant, a zmianę potwierdza kierowca; serwer Valhalla nadal dostarcza geometrię i podstawowe czasy.
 - Transitous wyznacza połączenia w regionach objętych jego feedami. Pokrycie zależy od dostępnych danych, a rzeczywiste pozycje pojazdów są obecnie dostępne wyłącznie z feedu MPK Łódź.
 - Dane TomTom wpływają na pozostały czas i wybór wśród wariantów Valhalli. Zdarzenie zamknięcia jest rozpoznawane po polu kategorii, a nie po tekście opisu.
 

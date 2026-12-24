@@ -59,7 +59,8 @@ deklaruje orientacji ciała ani obszaru widoczności. Przerywany obrys i wykrzyk
 przewidywaną lub nieaktualną pozycję. Po 5 sekundach bez świeżego pomiaru
 poświata kierunku jest ukrywana; model zachowuje ostatnią orientację. Po ponad
 30 sekundach jest dodatkowo przygaszany. Predykcja pozycji nadal podlega
-istniejącemu limitowi silnika. Brak internetu nie jest stanem braku GPS.
+istniejącemu limitowi silnika. Gdy samochód jedzie dalej po trasie bez GPS, na
+przykład w tunelu, poświata pozostaje, bo kierunek wynika z trasy. Brak internetu nie jest stanem braku GPS.
 
 Przy małym zoomie model jest zmniejszany z histerezą 13.2/13.8. Podgląd trasy
 pokazuje neutralny znacznik faktycznej pozycji, niezależnie od początku planu.

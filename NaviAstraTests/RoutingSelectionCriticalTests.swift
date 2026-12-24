@@ -146,6 +146,23 @@ struct RoutingSelectionCriticalTests {
         #expect((requests[2] as NSDictionary).isEqual(to: expected))
     }
 
+    @Test func alternativeIsOfferedOnlyBeforeItsFork() throws {
+        func route(_ points: [(Double, Double)]) -> NavigationRoute {
+            let coordinates = points.map { Coordinate(latitude: 52 + $0.1 / 111_195, longitude: 21 + $0.0 / 68_457) }
+            return NavigationRoute(coordinates: coordinates, distance: 10_000, expectedTravelTime: 400, maneuvers: [])
+        }
+        let driven = route([(0, 0), (10_000, 0)])
+        // Wariant przecina trasę przed powrotem na nią; samo przecięcie nie jest powrotem.
+        let detour = route([(0, 0), (3_000, 0), (3_300, 600), (4_500, 600), (4_500, -600), (6_000, 0), (10_000, 0)])
+        let forks = RouteAlternativeForks.forks(of: detour, from: driven)
+        let fork = try #require(forks.first)
+        #expect(forks.count == 1)
+        #expect(abs(fork.start - 3_000) < 80 && abs(fork.end - 6_000) < 150)
+        #expect(RouteAlternativeForks.next(in: forks, after: 2_500, speed: 25) == fork)
+        #expect(RouteAlternativeForks.next(in: forks, after: 2_950, speed: 25) == nil)
+        #expect(RouteAlternativeForks.next(in: forks, after: 4_000, speed: 25) == nil)
+    }
+
     @Test func fastestRouteDoesNotLoopAroundTheCityToSaveSeconds() throws {
         func route(_ distance: Double, _ time: Double) -> NavigationRoute {
             NavigationRoute(coordinates: road, distance: distance, expectedTravelTime: time, maneuvers: [])

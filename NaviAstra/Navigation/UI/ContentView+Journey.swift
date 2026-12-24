@@ -15,7 +15,14 @@ extension ContentView {
                     VStack(alignment: .leading, spacing: 0) {
                         currentStepGuidanceCard
 
-                        if navigationStore.state.gpsQuality == .noSignal {
+                        if navigationStore.state.weakGPS, navigationStore.state.gpsQuality == .predicted,
+                           navigationStore.state.predictedRouteDistance != nil {
+                            Label("Brak GPS. Pozycja szacowana", systemImage: "location.slash")
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(Color.naviTextSecondary)
+                                .padding(.horizontal, 18)
+                                .padding(.bottom, 10)
+                        } else if navigationStore.state.gpsQuality == .noSignal {
                             Label("Ustalanie bieżącej pozycji…", systemImage: "location.slash")
                                 .font(.footnote.weight(.medium))
                                 .foregroundStyle(Color.astraWarning)
@@ -131,6 +138,7 @@ extension ContentView {
     private var compactCurrentStepGuidance: some View {
         let maneuver = navigationStore.state.progress?.nextManeuver
         let instruction = maneuver?.displayInstruction ?? "Kontynuuj do celu"
+        let exitSign = ExitSign(maneuver)
 
         return Button {
             withAnimation(reduceMotion ? nil : AstraGlass.spring) {
@@ -149,7 +157,9 @@ extension ContentView {
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(2)
                         .minimumScaleFactor(0.85)
-                    if let streetLine = maneuver?.streetLine {
+                    if let exitSign {
+                        ExitSignView(sign: exitSign, compact: true).padding(.top, 3)
+                    } else if let streetLine = maneuver?.streetLine {
                         Text(streetLine)
                             .font(.footnote)
                             .foregroundStyle(Color.naviTextSecondary)
@@ -165,7 +175,8 @@ extension ContentView {
             .contentShape(Rectangle())
         }
         .buttonStyle(.astraPress)
-        .accessibilityLabel("\(currentStepGuidanceDistanceText), \(instruction)")
+        .accessibilityLabel([currentStepGuidanceDistanceText, instruction, exitSign?.accessibilityText]
+            .compactMap { $0 }.joined(separator: ", "))
         .accessibilityHint("Rozwiń informacje o kroku")
     }
 
@@ -305,11 +316,34 @@ extension ContentView {
                 .accessibilityHint(navigationStore.state.waypoints.count >= 8
                     ? "Osiągnięto limit ośmiu przystanków" : "Wyszukaj miejsce i dodaj je do trasy")
             }
-            Button { presentNearby(.parking, nearDestination: true) } label: {
-                AstraTileLabel(title: "Parking przy celu", symbol: "parkingsign", tint: .astraInfo)
+            HStack(alignment: .top, spacing: 10) {
+                Button { presentNearby(.parking, nearDestination: true) } label: {
+                    AstraTileLabel(title: "Parking przy celu", symbol: "parkingsign", tint: .astraInfo)
+                }
+                arrivalTimeShareAction
             }
         }
         .buttonStyle(.astraPress)
+    }
+
+    /// Gotowa wiadomość z godziną przyjazdu. Bez położenia i bez śledzenia na żywo.
+    @ViewBuilder
+    private var arrivalTimeShareAction: some View {
+        if let message = arrivalTimeMessage {
+            ShareLink(item: message) {
+                AstraTileLabel(title: "Wyślij czas przyjazdu", symbol: "paperplane.fill", tint: .astraSuccess)
+            }
+            .accessibilityHint("Otwiera wybór osoby lub aplikacji z gotową wiadomością")
+        }
+    }
+
+    private var arrivalTimeMessage: String? {
+        guard let remaining = journeyRemainingTime, remaining.isFinite else { return nil }
+        let arrival = navigationStore.state.transportMode == .transit
+            ? Date().addingTimeInterval(remaining)
+            : navigationStore.state.estimatedArrival ?? Date().addingTimeInterval(remaining)
+        let name = navigationStore.state.destination?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return "Będę około \(PolishRegionalFormat.time(arrival))." + (name.isEmpty ? "" : " Cel: \(name).")
     }
 
     private var drivingNavigationRouteOptions: some View {
@@ -728,6 +762,8 @@ extension ContentView {
                     AstraTileLabel(title: "Parking przy celu", symbol: "parkingsign", tint: .astraInfo)
                 }
             }
+
+            arrivalTimeShareAction
         }
         .buttonStyle(.astraPress)
     }

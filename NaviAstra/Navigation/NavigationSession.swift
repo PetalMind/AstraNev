@@ -50,6 +50,7 @@ final class NavigationSession {
     var trafficCandidateCancellationToken: TransitPlanningCancellationToken?
     var lastTrafficCandidateRefresh = Date.distantPast
     var roadETAPaceTracker = RoadETAPaceTracker()
+    let routeChoices = RouteChoiceTracker()
     var knownRoadClosures: [String: ConfirmedRoadClosure] = [:]
     var evBatteryEstimate: EVBatteryEstimate?
     var requestGeneration = 0 {
@@ -292,7 +293,8 @@ final class NavigationSession {
             return
         }
         let age = Date().timeIntervalSince(lastAcceptedFix)
-        if age > 30 {
+        let isPredicting = age > 3 && predictProgress(after: age)
+        if age > 30, !isPredicting {
             state.gpsQuality = .noSignal
             state.weakGPS = true
             if state.voiceEnabled, state.transportMode != .transit { voice.announceSignalLost() }
@@ -304,7 +306,7 @@ final class NavigationSession {
         clearSpeedLimit()
         if state.status == .navigating || state.status == .rerouting {
             guard appIsForeground else { return }
-            state.cameraLocation = CameraPlanner.predictedLocation(from: location, elapsed: age, route: state.route)
+            state.cameraLocation = predictedCameraLocation(from: location, after: age)
             updateNavigationCameraState()
         }
     }
@@ -440,6 +442,7 @@ final class NavigationSession {
         rerouteController.beginNavigation()
         roadETAPaceTracker = RoadETAPaceTracker()
         knownRoadClosures.removeAll()
+        routeChoices.reset()
         lastTrafficCandidateRefresh = .distantPast
         resetOffRouteEvidence()
         mapCameraController.cancelNavigationCameraTasks()
@@ -573,6 +576,11 @@ final class NavigationSession {
         previousRouteMatch = nil
         routeProgressTracker.invalidateTransitGeometry()
         state.routeMatch = nil
+        state.signalLossPrediction = .none
+        state.predictedRouteDistance = nil
+        routeChoices.reset()
+        state.alternativeMarkers = []
+        state.routeOffer = nil
         routeProgressTracker.invalidateRoadGeometry()
         projectedStopsRouteID = nil
         projectedStopCoordinates = []
@@ -593,6 +601,7 @@ final class NavigationSession {
                 source: .currentLocation)
         }
         state.cameraLocation = state.location
+        state.predictedRouteDistance = nil
         lastAcceptedFix = raw.timestamp
         state.weakGPS = false
         voice.announceSignalRestored()

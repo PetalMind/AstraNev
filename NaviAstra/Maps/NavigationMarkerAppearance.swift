@@ -170,7 +170,9 @@ struct NavigationMarkerPresentation {
         let icon = NavigationPositionIcon.current(in: state, enabled: settings.transportPositionIconsEnabled)
         let age = state.location.map { max(0, Date().timeIntervalSince($0.timestamp)) } ?? .infinity
         // Do not present an old course as a current direction. Offline connectivity is unrelated.
-        let reliableDirection = active && age < 5 && state.gpsQuality != .noSignal
+        // W tunelu znacznik jedzie po trasie, więc jej kierunek pozostaje aktualny.
+        let predicting = active && state.predictedRouteDistance != nil && state.gpsQuality != .noSignal
+        let reliableDirection = active && (age < 5 || predicting) && state.gpsQuality != .noSignal
         let appearance = settings.markerAppearance
         var result = Self()
         result.model = icon.map { appearance.model(for: $0) }
@@ -186,7 +188,7 @@ struct NavigationMarkerPresentation {
         result.increasedContrast = increasedContrast
         result.compact = !active
         result.detailZoom = active ? zoom : nil
-        result.quality = age > 30 ? .noSignal : (age > 5 ? .predicted : state.gpsQuality)
+        result.quality = age > 30 && !predicting ? .noSignal : (age > 5 ? .predicted : state.gpsQuality)
         return result
     }
 

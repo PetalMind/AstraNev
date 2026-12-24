@@ -30,6 +30,10 @@ extension ContentView {
             onTransitVehicleSelect: { openTransitVehicle($0) },
             onParkedCarSelect: { openParkedCarDetails() },
             onRouteSelect: { routeID in
+                if isNavigating {
+                    navigationStore.requestRouteChange(to: routeID)
+                    return
+                }
                 guard let route = navigationState.routeOptions.first(where: { $0.id == routeID }) else { return }
                 navigationStore.select(route)
             },
@@ -132,7 +136,14 @@ extension ContentView {
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 journeyNavigationGuidanceOverlay
+                if isNavigating, let offer = navigationStore.state.routeOffer {
+                    RouteOfferCard(offer: offer, accept: navigationStore.acceptRouteOffer,
+                                   dismiss: navigationStore.dismissRouteOffer)
+                        .id(offer.id)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
             }
+            .animation(reduceMotion ? nil : AstraGlass.spring, value: navigationStore.state.routeOffer?.id)
             .padding(.horizontal, usesFullBleedNavigationPanel ? 16 : 0)
             .onGeometryChange(for: CGFloat.self) {
                 max(0, $0.frame(in: .global).maxY - geometry.frame(in: .global).minY) +

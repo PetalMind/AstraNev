@@ -148,6 +148,7 @@ final class RouteLayerRenderer {
 
     private func updatePlanningETAMarkers(on map: MLNMapView) {
         let markers = RouteETAMarkerData.planningMarkers(in: parent.state)
+            + RouteETAMarkerData.drivingMarkers(in: parent.state)
         let isDark = parent.colorScheme == .dark
         guard markers != shownRouteETAMarkers || isDark != shownRouteETAMarkerDark else { return }
 
@@ -173,6 +174,7 @@ final class RouteLayerRenderer {
         let dark = parent.colorScheme == .dark
         let background = item.data.isSelected
             ? activeRouteColor(dark: dark)
+            : item.data.isFaster ? NaviAstraColorPalette.routeFaster
             : (dark ? NaviAstraColorPalette.routeOptionNight : NaviAstraColorPalette.routeOptionDay)
         marker.backgroundColor = color(hex: background, opacity: item.data.isSelected ? 1 : 0.96)
         marker.layer.cornerRadius = 15
@@ -190,8 +192,7 @@ final class RouteLayerRenderer {
         label.font = .systemFont(ofSize: 12, weight: item.data.isSelected ? .bold : .semibold)
         marker.addSubview(label)
         marker.isAccessibilityElement = true
-        marker.accessibilityLabel =
-            "\(item.data.isSelected ? "Wybrana trasa" : "Alternatywna trasa"), \(item.data.timeText)"
+        marker.accessibilityLabel = item.data.accessibilityText
         marker.alpha = 0
         marker.transform = CGAffineTransform(scaleX: 0.88, y: 0.88)
         DispatchQueue.main.async {
@@ -230,7 +231,7 @@ final class RouteLayerRenderer {
             source = MLNShapeSource(identifier: sourceID, shape: nil, options: nil)
             style.addSource(source)
         }
-        let routes = parent.state.alternatives
+        let routes = parent.state.visibleAlternatives
         let items = routes.map { AlternativeRouteRenderItem(id: $0.id, coordinates: $0.coordinates) }
         if items != alternativeRenderItems || source.shape == nil {
             let features = routes.filter { $0.coordinates.count > 1 }.map { route in
@@ -283,6 +284,7 @@ final class RouteLayerRenderer {
     }
 
     func routeID(near point: CGPoint, on map: MLNMapView) -> UUID? {
+        if parent.state.status == .navigating { return drivingAlternativeID(near: point, on: map) }
         guard parent.state.status == .routePreview else { return nil }
         var routes = parent.state.routeOptions
         if let selected = parent.state.route, !routes.contains(where: { $0.id == selected.id }) {
@@ -313,6 +315,18 @@ final class RouteLayerRenderer {
             }
         }
         return closestDistance <= 22 ? closestRouteID : nil
+    }
+
+    /// Na wspólnym odcinku wariant leży pod prowadzoną trasą, więc dotknięcie jej niczego nie wybiera.
+    private func drivingAlternativeID(near point: CGPoint, on map: MLNMapView) -> UUID? {
+        let reachable = Set(parent.state.visibleAlternatives.map(\.id))
+        guard !reachable.isEmpty else { return nil }
+        let touchRect = CGRect(origin: point, size: .zero).insetBy(dx: -18, dy: -18)
+        guard map.visibleFeatures(in: touchRect,
+                                  styleLayerIdentifiers: ["naviastra-active-route-line"]).isEmpty else { return nil }
+        let hits = map.visibleFeatures(in: touchRect, styleLayerIdentifiers: ["naviastra-alternative-route-line"])
+        return hits.lazy.compactMap { ($0.attributes["routeID"] as? String).flatMap(UUID.init(uuidString:)) }
+            .first { reachable.contains($0) }
     }
 
     private func distance(from point: CGPoint, toSegmentFrom start: CGPoint, to end: CGPoint) -> CGFloat {
@@ -890,7 +904,7 @@ final class RouteLayerRenderer {
             return LineStyle(hex: 0xFFFFFF, opacity: parent.colorScheme == .dark ? 0.68 : 0.82, width: 1.5)
         case .alternative:
             return LineStyle(hex: dark ? NaviAstraColorPalette.routeOptionNight : NaviAstraColorPalette.routeOptionDay,
-                             opacity: navigating ? 0 : 1, width: 6)
+                             opacity: parent.state.status == .rerouting ? 0 : 1, width: navigating ? 7 : 6)
         case .accuracy:
             return LineStyle(hex: dark ? NaviAstraColorPalette.userLocationNight
                                        : NaviAstraColorPalette.userLocationDay,
