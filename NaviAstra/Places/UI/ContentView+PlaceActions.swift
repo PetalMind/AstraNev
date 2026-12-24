@@ -242,7 +242,7 @@ extension ContentView {
            let alertDistance = alert.distanceAlongRoute {
             let remainingDistance = max(0, alertDistance - navigationStore.state.roadAlertRouteDistance)
             RoadAlertCard(alert: alert, distanceText: distance(remainingDistance), distance: remainingDistance)
-                .id("\(navigationStore.state.route?.id.uuidString ?? "no-route")-\(alert.id)")
+                .id(alert.id)
         } else if let message = navigationStore.state.speedLimitMessage,
                   showsSpeedLimitStatusMessage {
             Label(message, systemImage: "exclamationmark.triangle")
@@ -259,7 +259,8 @@ extension ContentView {
 
     var nextNavigationRoadSafetyAlert: RoadSafetyAlert? {
         let state = navigationStore.state
-        return MapDisplayPriorityEngine.upcomingAlerts(in: state).first {
+        guard state.routeAlertsVisible else { return nil }
+        return MapDisplayPriorityEngine.alertsAhead(in: state).first {
             !$0.type.isTrafficIncident
                 && MapDisplayPriorityEngine.drivingPresence(of: $0, currentLimit: state.speedLimitKph) == .warning
         }

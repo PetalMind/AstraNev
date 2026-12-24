@@ -20,8 +20,16 @@ extension NavigationSession {
         }.min { $0.1 < $1.1 }
     }
 
+    func updateRouteAlertVisibility() {
+        let visible = routeAlertVisibility.update(state)
+        if state.routeAlertsVisible != visible { state.routeAlertsVisible = visible }
+    }
+
     func updateProgress(reuseJourneyMatch: Bool = false) {
-        defer { updateLiveActivity() }
+        defer {
+            updateRouteAlertVisibility()
+            updateLiveActivity()
+        }
         let journeyProgress = updateJourneyVoiceProgress(reuseExistingMatch: reuseJourneyMatch)
         if state.transportMode == .transit,
            let route = state.route, let journey = route.journey {
@@ -198,7 +206,7 @@ extension NavigationSession {
             voice.announceSpeedLimitExceeded(limit: limit, at: location.timestamp)
         }
         if state.voiceEnabled, MapDisplayPriorityEngine.canPresentRouteAlerts(state) {
-            for alert in MapDisplayPriorityEngine.upcomingAlerts(in: state) {
+            for alert in MapDisplayPriorityEngine.alertsAhead(in: state) {
                 guard let alongRoute = alert.distanceAlongRoute else { continue }
                 let distance = alongRoute - projection.alongRoute
                 if distance >= 0 && distance <= 1_200 {

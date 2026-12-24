@@ -121,6 +121,13 @@ nonisolated struct RouteProgressGeometry: Sendable {
         let longitude: Int
     }
 
+    private nonisolated struct CellRange: Equatable {
+        let latitudes: ClosedRange<Int>
+        let longitudes: ClosedRange<Int>
+    }
+
+    private nonisolated enum SegmentCells { case invalid, tooLarge, range(CellRange) }
+
     /// Immutable measurements shared by every geometry of the same route. GPS updates,
     /// alerts, traffic and the map ask for it many times a second.
     private nonisolated final class Storage: Sendable {
@@ -138,15 +145,36 @@ nonisolated struct RouteProgressGeometry: Sendable {
             distances.reserveCapacity(coordinates.count)
             var cellSegments: [Cell: [Int]] = [:]
             var unindexed: [Int] = []
+            // Consecutive segments mostly fall into the same cells. Adding them together
+            // builds the same index several times faster.
+            var run: (cells: CellRange, segments: Range<Int>)?
+            func flush() {
+                guard let run else { return }
+                for latitude in run.cells.latitudes {
+                    for longitude in run.cells.longitudes {
+                        cellSegments[Cell(latitude: latitude, longitude: longitude), default: []]
+                            .append(contentsOf: run.segments)
+                    }
+                }
+            }
             for (index, pair) in zip(coordinates, coordinates.dropFirst()).enumerated() {
                 let (start, end) = pair
                 let segmentLength = start.distance(to: end)
                 lengths.append(segmentLength)
                 distances.append((distances.last ?? 0) + segmentLength)
-                if !RouteProgressGeometry.index(segment: index, from: start, to: end, in: &cellSegments) {
-                    unindexed.append(index)
+                switch RouteProgressGeometry.cells(from: start, to: end) {
+                case .invalid: break
+                case .tooLarge: unindexed.append(index)
+                case .range(let cells):
+                    if let current = run, current.cells == cells, current.segments.upperBound == index {
+                        run = (cells, current.segments.lowerBound..<index + 1)
+                    } else {
+                        flush()
+                        run = (cells, index..<index + 1)
+                    }
                 }
             }
+            flush()
             segmentLengths = lengths
             cumulativeDistances = distances
             segmentIndicesByCell = cellSegments
@@ -415,12 +443,11 @@ nonisolated struct RouteProgressGeometry: Sendable {
                     longitude: Int(floor(coordinate.longitude / cellSize)))
     }
 
-    private static func index(segment: Int, from start: Coordinate, to end: Coordinate,
-                              in cellSegments: inout [Cell: [Int]]) -> Bool {
+    private static func cells(from start: Coordinate, to end: Coordinate) -> SegmentCells {
         guard start.latitude.isFinite, start.longitude.isFinite,
               end.latitude.isFinite, end.longitude.isFinite,
               (-90...90).contains(start.latitude), (-180...180).contains(start.longitude),
-              (-90...90).contains(end.latitude), (-180...180).contains(end.longitude) else { return true }
+              (-90...90).contains(end.latitude), (-180...180).contains(end.longitude) else { return .invalid }
         let startLatitude = start.latitude * .pi / 180
         let endLatitude = end.latitude * .pi / 180
         let longitudeScale = 111_320.0 * min(abs(cos(startLatitude)), abs(cos(endLatitude)))
@@ -434,13 +461,9 @@ nonisolated struct RouteProgressGeometry: Sendable {
         let longitudeCellCount = maximumLongitude - minimumLongitude + 1
         guard latitudeCellCount > 0, longitudeCellCount > 0,
               latitudeCellCount <= 256, longitudeCellCount <= 256,
-              latitudeCellCount * longitudeCellCount <= 256 else { return false }
-        for latitude in minimumLatitude...maximumLatitude {
-            for longitude in minimumLongitude...maximumLongitude {
-                cellSegments[Cell(latitude: latitude, longitude: longitude), default: []].append(segment)
-            }
-        }
-        return true
+              latitudeCellCount * longitudeCellCount <= 256 else { return .tooLarge }
+        return .range(CellRange(latitudes: minimumLatitude...maximumLatitude,
+                                longitudes: minimumLongitude...maximumLongitude))
     }
 }
 

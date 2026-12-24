@@ -52,6 +52,28 @@ struct RouteTrafficMonitor {
         return RoadIncidentMerger.merge(refreshed + kept, at: now).sorted { ($0.distanceAlongRoute ?? .infinity) < ($1.distanceAlongRoute ?? .infinity) }
     }
 
+    /// Measured sections moved to another route that uses the same roads in the same direction.
+    /// The measurement times stay, so the data does not become newer than it is.
+    nonisolated static func carried(_ segments: [RouteTrafficSegment], to route: NavigationRoute,
+                                    geometry: RouteProgressGeometry) -> [RouteTrafficSegment] {
+        segments.compactMap { segment in
+            let points = segment.coordinates
+            guard let first = points.first, let last = points.last,
+                  let start = geometry.project(first), let end = geometry.project(last),
+                  start.distanceFromRoute <= 10, end.distanceFromRoute <= 10 else { return nil }
+            let measured = segment.endDistance - segment.startDistance
+            let length = end.alongRoute - start.alongRoute
+            guard length > 8, abs(length - measured) <= max(20, measured * 0.05),
+                  points.allSatisfy({ (geometry.project($0)?.distanceFromRoute ?? .infinity) <= 10 }) else { return nil }
+            return RouteTrafficSegment(
+                id: "\(route.id.uuidString)-\(Int(start.alongRoute.rounded()))-\(Int(end.alongRoute.rounded()))",
+                routeID: route.id, startDistance: start.alongRoute, endDistance: end.alongRoute,
+                coordinates: points, colorHex: segment.colorHex, isRoadClosure: segment.isRoadClosure,
+                currentSpeedKph: segment.currentSpeedKph, freeFlowSpeedKph: segment.freeFlowSpeedKph,
+                roadClass: segment.roadClass, measuredAt: segment.measuredAt)
+        }
+    }
+
     /// One presentation event per contiguous measured section. These are never
     /// inserted into the incident store or fed back into ETA and rerouting.
     nonisolated static func flowNotices(in snapshot: TrafficSnapshot, on route: NavigationRoute,

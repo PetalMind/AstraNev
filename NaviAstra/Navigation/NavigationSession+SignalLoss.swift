@@ -33,6 +33,7 @@ extension NavigationSession {
         let distance = max(state.predictedRouteDistance ?? 0, prediction.distance(
             from: start, speed: location.speed, elapsed: age, length: geometry.length))
         state.predictedRouteDistance = distance
+        updateRouteAlertVisibility()
         publishPredictedProgress(on: route, geometry: geometry, at: distance, speed: location.speed)
         refreshRouteAlternatives()
         return true

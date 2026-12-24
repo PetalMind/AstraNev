@@ -10,6 +10,9 @@ nonisolated struct RoadDataSection: Sendable {
 /// server's time limit, and then the driver had no signs anywhere on it.
 nonisolated enum RoadDataSections {
     static let sectionLength = 40_000.0
+    /// Farther sections are shown together at the end. Matching every sign again after each
+    /// of them kept the phone busy for a long time after a route change.
+    static let publishedDistance = 60_000.0
     /// Small next to the 120 m corridor, so no road beside the route is lost.
     static let simplificationTolerance = 10.0
 
@@ -121,7 +124,9 @@ nonisolated enum RoadDataSections {
             do {
                 loaded[index] = try await download(sections[index])
                 failuresInRow = 0
-                if index != ordered.last { await onPartial(current()) }
+                let start = index == 0 ? 0 : sections[index - 1].endDistance
+                let isNear = sections[index].endDistance > position && start <= position + publishedDistance
+                if index != ordered.last, isNear { await onPartial(current()) }
             } catch {
                 try Task.checkCancellation()
                 lastError = error

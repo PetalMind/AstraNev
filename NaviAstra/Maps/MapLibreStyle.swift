@@ -350,7 +350,7 @@ final class NaviAstraMapStyle {
         detailFocus = (state.cameraLocation ?? state.location)?.coordinate.cl
         let filtered = context == .driving || context == .routePreview || context == .approachingDestination
         let traveling = state.status == .navigating || state.status == .rerouting
-        let confirmed = !traveling || MapDisplayPriorityEngine.canPresentRouteAlerts(state)
+        let confirmed = !traveling || state.routeAlertsVisible
         let bucket = Int(state.roadAlertRouteDistance / 100)
         let key = "\(filtered)-\(confirmed)-\(state.route?.id.uuidString ?? "none")-\(traveling ? bucket : 0)"
         guard key != poiRouteFilterKey else { return }

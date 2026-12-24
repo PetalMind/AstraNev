@@ -18,13 +18,12 @@ enum MapDisplayPriorityEngine {
               abs(location.timestamp.timeIntervalSince(match.locationTimestamp)) <= 2 else { return nil }
         var wayID: Int64?
         if let roads = state.roadAlertRoadSegments, !roads.isEmpty {
-            guard let driverRoad = RoadAlertRoadResolver.context(at: location.coordinate, roads: roads,
-                                                                 requireDirection: false),
-                  let position = MapMatcher.project(location.coordinate, onto: driverRoad.road),
-                  driverRoad.applies(to: route.coordinates, at: position.coordinate),
-                  RoadAlertRoadResolver.belongsToRoute(driverRoad, at: position.coordinate,
-                                                       route: route.coordinates, roads: roads) else { return nil }
-            wayID = driverRoad.roadID
+            switch RoadAlertRoadResolver.driverRoad(at: location.coordinate, route: route.coordinates, roads: roads) {
+            case .onRoute(let id): wayID = id
+            case .otherRoad: return nil
+            // After a route change the known roads may not reach the new street yet.
+            case .unmapped: break
+            }
         }
         let segment = match.match.projection.segment
         if location.speed >= 2, location.course.isFinite, (0..<360).contains(location.course),
@@ -99,7 +98,7 @@ enum MapDisplayPriorityEngine {
     /// The driver turns at a STOP sign: the maneuver card shows it next to the turn.
     static func hasStopSign(atManeuverIn distance: Double, state: NavigationState) -> Bool {
         guard distance.isFinite, distance <= 500 else { return false }
-        return upcomingAlerts(in: state).contains {
+        return state.routeAlertsVisible && alertsAhead(in: state).contains {
             guard $0.type == .stopSign, let along = $0.distanceAlongRoute else { return false }
             return (-10...40).contains(distance - (along - state.roadAlertRouteDistance))
         }
@@ -111,7 +110,11 @@ enum MapDisplayPriorityEngine {
     }
 
     static func upcomingAlerts(in state: NavigationState) -> [RoadSafetyAlert] {
-        guard canPresentRouteAlerts(state) else { return [] }
+        canPresentRouteAlerts(state) ? alertsAhead(in: state) : []
+    }
+
+    /// Warnings within reach; the caller has already checked whether they may be presented.
+    static func alertsAhead(in state: NavigationState) -> [RoadSafetyAlert] {
         let traveled = state.roadAlertRouteDistance
         return state.roadSafetyAlerts.filter { alert in
             guard drivingPresence(of: alert, currentLimit: state.speedLimitKph) != .hidden,
@@ -169,5 +172,34 @@ enum MapDisplayPriorityEngine {
                                            navigating: Bool) -> Bool {
         guard !navigating else { return false } // Navigation uses matched route alerts exclusively.
         return zoom >= (category == .speedCameras ? 12 : 17)
+    }
+}
+
+/// Keeps signs, warnings and places on the map while the driver's position is briefly uncertain.
+/// Every GPS fix confirms the road anew. One weaker fix used to remove all signs, and the next
+/// one brought them back. Voice, speed limits and arrival still require a confirmed position.
+struct RouteAlertVisibility {
+    static let gracePeriod: TimeInterval = 12
+    /// A car waiting at lights may stay unconfirmed for much longer than the grace period.
+    static let graceDistance = 60.0
+    private var confirmed: NavigationLocation?
+
+    mutating func update(_ state: NavigationState, at now: Date = .now) -> Bool {
+        guard state.status == .navigating || state.status == .rerouting, state.transportMode == .car,
+              state.route != nil, let location = state.location else {
+            confirmed = nil
+            return false
+        }
+        if MapDisplayPriorityEngine.canPresentRouteAlerts(state, at: now) {
+            confirmed = location
+            return true
+        }
+        guard let last = confirmed else { return false }
+        if now.timeIntervalSince(last.timestamp) <= Self.gracePeriod
+            // In a tunnel the last fix never moves, so its distance to a sign would stay frozen.
+            || (state.predictedRouteDistance == nil
+                && location.coordinate.distance(to: last.coordinate) <= Self.graceDistance) { return true }
+        confirmed = nil
+        return false
     }
 }

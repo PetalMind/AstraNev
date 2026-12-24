@@ -1037,7 +1037,10 @@ struct MapLibreView: UIViewRepresentable {
             let isNavigating = parent.state.status == .navigating || parent.state.status == .rerouting
             let showsRoadAlerts = !showsOnlyRouteEndpoints || isNavigating
             let roadAlertDistance = parent.state.roadAlertRouteDistance
-            let roadAlerts = (showsRoadAlerts && (!isNavigating || MapDisplayPriorityEngine.canPresentRouteAlerts(parent.state))
+            // Position noise moves the car by a few metres in both directions, also while it stands.
+            // A sign already on the map leaves it only when it is clearly behind.
+            let presentedAlertIDs = Set(shownRoadAlerts.map(\.id))
+            let roadAlerts = (showsRoadAlerts && (!isNavigating || parent.state.routeAlertsVisible)
                               ? parent.state.roadSafetyAlerts : [])
                 .filter { alert in
                     if alert.type == .congestion && !isNavigating { return false }
@@ -1045,8 +1048,10 @@ struct MapLibreView: UIViewRepresentable {
                        !parent.settings.safetyPOICategories.contains(category) { return false }
                     guard let distance = alert.distanceAlongRoute else { return false }
                     guard isNavigating else { return true }
-                    return distance >= roadAlertDistance
-                        && MapDisplayPriorityEngine.showsOnDrivingMap(alert, ahead: distance - roadAlertDistance,
+                    let passedMargin = presentedAlertIDs.contains(alert.id) ? 15.0 : 0
+                    let ahead = distance - roadAlertDistance
+                    return ahead >= -passedMargin
+                        && MapDisplayPriorityEngine.showsOnDrivingMap(alert, ahead: ahead,
                                                                       currentLimit: parent.state.speedLimitKph)
                 }
                 .sorted { ($0.distanceAlongRoute ?? .infinity) < ($1.distanceAlongRoute ?? .infinity) }
@@ -2110,11 +2115,17 @@ struct MapLibreView: UIViewRepresentable {
                    let route = parent.state.route, route.coordinates.indices.contains(maneuver.shapeIndex) {
                     occupied.append(map.convert(route.coordinates[maneuver.shapeIndex].cl, toPointTo: map))
                 }
+                // A marker already on the map may come closer to another one before it gives way.
+                // Without this margin it blinks whenever the camera moves by a few points.
+                let presentedIDs = Set(shownTrafficEventGroups.joined().map(\.id))
                 var visible: [[TrafficMapEvent]] = []
                 for event in sorted {
+                    let isPresented = presentedIDs.contains(event.id)
+                    let area = map.bounds.insetBy(dx: isPresented ? -90 : -40, dy: isPresented ? -90 : -40)
+                    let spacing: CGFloat = isPresented ? 30 : 44
                     let point = map.convert(event.coordinate.cl, toPointTo: map)
-                    guard point.x.isFinite, point.y.isFinite, map.bounds.insetBy(dx: -40, dy: -40).contains(point),
-                          !occupied.contains(where: { hypot($0.x - point.x, $0.y - point.y) < 44 }) else { continue }
+                    guard point.x.isFinite, point.y.isFinite, area.contains(point),
+                          !occupied.contains(where: { hypot($0.x - point.x, $0.y - point.y) < spacing }) else { continue }
                     occupied.append(point)
                     visible.append([event])
                 }

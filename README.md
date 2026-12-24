@@ -4,6 +4,8 @@ Natywna aplikacja nawigacyjna dla iOS w SwiftUI. Mapa używa MapLibre Native i k
 
 W iOS 1.1.217 (219) nawigacja nie ostrzega już o znakach, które kierowca i tak widzi: „ustąp pierwszeństwa”, zakazie wyprzedzania, rondzie czy wyższym limicie. Zostają pomiary prędkości, zagrożenia i niższe limity. Karta ostrzeżenia pokazuje od razu znak, odległość i pasek zbliżania, a STOP przy skręcie widać na karcie manewru. [Co ostrzega podczas jazdy](docs/ROAD_GUIDANCE_AND_POI.md#co-ostrzega-podczas-jazdy).
 
+W tej samej wersji znaki, ostrzeżenia, miejsca i utrudnienia nie migają podczas jazdy ani po zmianie trasy: aplikacja zachowuje dane z okolicy auta, dopóki nie pobierze nowych. Zmiana trasy mniej obciąża ekran, bo porównanie i pomiar długich tras działają w tle, a znaki są dopasowywane kilka razy szybciej. [Szczegóły](docs/ROAD_GUIDANCE_AND_POI.md#ciągłość-znaków-podczas-jazdy).
+
 W iOS 1.1.216 (218) prędkość i ograniczenie stoją podczas jazdy po lewej stronie pod kartą manewru, więc nazwa ulicy pod strzałką już ich nie zasłania. Drzewa, wyposażenie ulic i elewacje wyłaniają się i gasną stopniowo, a daleki skraj mapy osłania mgiełka w kolorze tła. [Przyciski i licznik](docs/ASTRA_GLASS.md#przyciski-podczas-jazdy), [płynność mapy](docs/OTOCZENIE_MAPY.md#mapa-gotowa-przed-pojazdem).
 
 W iOS 1.1.215 (217) mapa przygotowuje się przed pojazdem. Kafle z drogami, budynkami i zielenią są pobierane wzdłuż trasy, zanim wjadą na ekran, a szczegółowe jezdnie powstają z zapasem przed kadrem. Nowe drzewa, wyposażenie ulic i elewacje pojawiają się łagodnie zamiast nagle. [Szczegóły](docs/OTOCZENIE_MAPY.md#mapa-gotowa-przed-pojazdem).

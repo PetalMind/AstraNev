@@ -116,6 +116,7 @@ final class NavigationSession {
     private var speedLimitProvider: SpeedLimitProvider
     private let roadDataProvider: RoadDataProvider
     private var roadDataSnapshot: RoadDataSnapshot?
+    var routeAlertVisibility = RouteAlertVisibility()
     var trafficProvider: TrafficProvider?
     let trafficProviderFactory: TrafficProviderFactory
     var transitTripDetails: TransitTripDetails?
@@ -475,6 +476,7 @@ final class NavigationSession {
             }
         }
         if usesJourneyVoiceGuidance { updateProgress(reuseJourneyMatch: true) }
+        else { updateRouteAlertVisibility() }
         prepareNavigationCamera(for: route)
         let hasFreshRouteTraffic = state.transportMode == .car && routeTrafficDataAvailable
             && Date().timeIntervalSince(routeTrafficUpdatedAt ?? .distantPast) <= RouteTrafficMonitor.incidentLifetime
@@ -667,6 +669,18 @@ final class NavigationSession {
         routeTrafficFlowUpdatedAt = nil
         state.traffic = nil
     }
+
+    /// Speed rules around the car belong to the roads, not to the route, so a new route keeps them.
+    private func moveSpeedLimitBuffer(to route: NavigationRoute) {
+        invalidateSpeedLimit(preservingRoadBuffer: true)
+        nearbySpeedLimitCenter = nil
+        speedLimitBufferGeometry = nil
+        speedLimitBufferEndDistance = nil
+        speedLimitBufferRouteID = nearbySpeedLimitSnapshot == nil ? nil : route.id
+        nearbySpeedLimitFailures = 0
+        lastNearbySpeedLimitFetch = .distantPast
+    }
+
     func invalidateSpeedLimit(preservingRoadBuffer: Bool = false) {
         speedLimitDistanceTracker.reset()
         speedLimitGeneration += 1
@@ -927,12 +941,17 @@ final class NavigationSession {
         let generation = roadDataGeneration
         let routeID = route.id
         let provider = roadDataProvider
+        // The previous data stays in use until the new data replaces it. The signs around the car
+        // are the same after a route change; clearing them made them vanish and come back.
+        let known = roadDataSnapshot
+        let area = isRetry ? nil : state.location?.coordinate
         if !isRetry {
-            roadDataSnapshot = nil
-            state.roadSafetyAlerts = []
-            state.roadAlertRoadSegments = nil
+            let nearby = area.flatMap { known?.keepingAlerts(near: $0) }
+            roadDataSnapshot = nearby
+            state.roadSafetyAlerts = nearby?.matchedAlerts(on: roadCoordinates) ?? []
+            state.roadAlertRoadSegments = nearby.map { $0.roadSegments ?? $0.speedSegments }
             state.roadSafetyStatus = .loading
-            invalidateSpeedLimit()
+            moveSpeedLimitBuffer(to: route)
         }
         if let location = state.location,
            state.status == .routePreview || state.status == .navigating || state.status == .rerouting {
@@ -942,11 +961,15 @@ final class NavigationSession {
             guard let self else { return }
             do {
                 let position = self.state.roadAlertRouteDistance
-                let snapshot = try await provider.load(for: roadCoordinates, from: position) { [weak self] partial in
-                    let alerts = await partial.matchedAlertsInBackground(on: roadCoordinates)
-                    await self?.applyRoadData(partial, alerts: alerts, status: .loading,
+                let retained = isRetry || area != nil ? await known?.retained(near: area) : nil
+                let loaded = try await provider.load(for: roadCoordinates, from: position) { [weak self] partial in
+                    let combined = await partial.completed(with: retained)
+                    let alerts = await combined.matchedAlertsInBackground(on: roadCoordinates)
+                    await self?.applyRoadData(combined, alerts: alerts, status: .loading,
                                               routeID: routeID, generation: generation)
                 }
+                let isComplete = loaded.unavailableSources?.isEmpty != false
+                let snapshot = isComplete ? loaded : await loaded.completed(with: retained)
                 let alerts = await snapshot.matchedAlertsInBackground(on: roadCoordinates)
                 let status: RoadSafetyStatus = snapshot.unavailableSources.flatMap { sources in
                     sources.isEmpty ? nil : .partial("Niedostępne źródło: " + sources.joined(separator: ", "))
@@ -955,11 +978,7 @@ final class NavigationSession {
                 guard snapshot.unavailableSources?.isEmpty == false else { return }
             } catch {
                 guard self.acceptsRoadData(routeID: routeID, generation: generation) else { return }
-                self.speedLimitDistanceTracker.sourcesChanged()
-                self.state.speedLimitRemainingMeters = nil
-                self.roadDataSnapshot = nil
-                self.state.roadSafetyAlerts = []
-                self.state.roadAlertRoadSegments = nil
+                // A failed download is no reason to hide the signs that are already known.
                 self.state.roadSafetyStatus = .unavailable(RoutingErrorMessage.text(for: error))
             }
             // Saved sections are not downloaded again; only the missing ones are.
@@ -996,6 +1015,8 @@ final class NavigationSession {
         roadDataSnapshot = nil
         state.roadSafetyAlerts = []
         state.roadAlertRoadSegments = nil
+        routeAlertVisibility = RouteAlertVisibility()
+        state.routeAlertsVisible = false
         state.roadSafetyStatus = .idle
         invalidateSpeedLimit()
     }

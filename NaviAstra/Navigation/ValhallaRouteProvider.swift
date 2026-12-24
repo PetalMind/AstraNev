@@ -162,7 +162,7 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
             ? DrivingLearningEngine.shared.ranked(routes, preference: preference,
                 date: RoadRoutingContext.preferenceDate ?? Date())
             : RouteScoringEngine.ranked(routes, preference: preference)
-        return RouteSimilarity.diverse(ranked, preserving: familiarCandidateIDs)
+        return await RouteSimilarity.diverseInBackground(ranked, preserving: familiarCandidateIDs)
     }
 
     static let maximumSupplementaryRequests = 2
@@ -290,7 +290,11 @@ struct ValhallaRouteProvider: AdvancedRouteProvider {
 
     @concurrent private static func decodedRoutes(from data: Data, endpoint: URL, costing: String, offline: Bool,
                                                   planningTime: ValhallaPlanningTime?) async throws -> [NavigationRoute] {
-        try routes(from: data, endpoint: endpoint, costing: costing, offline: offline, planningTime: planningTime)
+        let routes = try Self.routes(from: data, endpoint: endpoint, costing: costing, offline: offline,
+                                     planningTime: planningTime)
+        // The map and guidance need the measured line immediately; the shared cache keeps it for them.
+        for route in routes { _ = RouteProgressGeometry(route) }
+        return routes
     }
 
     nonisolated private static func routes(from data: Data, endpoint: URL, costing: String, offline: Bool,

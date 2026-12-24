@@ -53,17 +53,19 @@ extension NavigationSession {
             arrivalDetector.reset()
             state.route = firstRoute; state.routeOptions = routes
             state.pendingWaypointIDs = []
-            if usesRoadVoiceGuidance { loadRoadData(for: firstRoute) }
+            if usesRoadVoiceGuidance { loadRoadData(for: firstRoute) } else { invalidateSpeedLimit() }
             tripSession?.rerouteCount += 1
-            invalidateTraffic()
-            invalidateSpeedLimit()
+            carryTraffic(to: firstRoute)
             state.status = .navigating
             clearRerouteErrorIfNeeded()
             voice.reset(preservingSpokenAnnouncements: true)
             if state.voiceEnabled { voice.announceReroute(number: tripSession?.rerouteCount ?? 0) }
             updateProgress()
             updateNavigationCameraState()
-            if state.transportMode == .car { refreshTraffic(force: true) }
+            if state.transportMode == .car {
+                if let location = state.location, state.status == .navigating { refreshSpeedLimit(for: location) }
+                refreshTraffic(force: true)
+            }
         } catch {
             guard rerouteController.isCurrent(generation), state.status == .rerouting,
                   state.destination?.id == destination.id else { return }
@@ -397,7 +399,7 @@ extension NavigationSession {
         let ordered = RoadRoutingContext.allowsPersonalization
             ? DrivingLearningEngine.shared.ranked(feasible, preference: preferences.advanced.effectiveRoutePreference)
             : RouteScoringEngine.ranked(feasible, preference: preferences.advanced.effectiveRoutePreference)
-        return Array(RouteSimilarity.diverse(ordered).prefix(3))
+        return Array(await RouteSimilarity.diverseInBackground(ordered).prefix(3))
     }
 
     func commitEVChargingStops(for route: NavigationRoute) {
@@ -531,8 +533,7 @@ extension NavigationSession {
                         self.rerouteController.markClosureRerouted(closureRequestID)
                         self.loadRoadData(for: alternative)
                         self.tripSession?.rerouteCount += 1
-                        self.invalidateTraffic()
-                        self.invalidateSpeedLimit()
+                        self.carryTraffic(to: alternative)
                         self.state.status = .navigating
                         self.clearRerouteErrorIfNeeded()
                         self.voice.reset(preservingSpokenAnnouncements: true)
@@ -541,6 +542,9 @@ extension NavigationSession {
                         }
                         self.updateProgress()
                         self.updateNavigationCameraState()
+                        if let current = self.state.location, self.state.status == .navigating {
+                            self.refreshSpeedLimit(for: current)
+                        }
                         self.refreshTraffic(force: true)
                     } catch {
                         guard !Task.isCancelled, !token.isCancelled, !(error is CancellationError),

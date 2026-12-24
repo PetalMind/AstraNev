@@ -397,6 +397,49 @@ nonisolated struct RoadDataSnapshot: Codable, Sendable {
         return ["none", "signals", "walk"].contains(baseLimit?.lowercased() ?? "")
     }
 
+    /// Radius of the data kept after a route change; new sections arrive long before it ends.
+    static let retainedRadius = 6_000.0
+
+    /// The same roads, whose index is already built, with only the alerts around the car.
+    func keepingAlerts(near point: Coordinate) -> RoadDataSnapshot {
+        RoadDataSnapshot(speedSegments: speedSegments,
+                         alerts: alerts.filter { $0.coordinate.distance(to: point) <= Self.retainedRadius },
+                         fetchedAt: fetchedAt, unavailableSources: unavailableSources, roadSegments: roadSegments)
+    }
+
+    /// The part worth adding to the data of the next route. Without a point, all of it.
+    @concurrent func retained(near point: Coordinate?) async -> RoadDataSnapshot {
+        guard let point else { return self }
+        func nearby(_ roads: [OSMRoadSpeedSegment]) -> [OSMRoadSpeedSegment] {
+            let latitude = Self.retainedRadius / 111_195
+            let longitude = latitude / max(0.1, cos(point.latitude * .pi / 180))
+            return roads.filter { road in
+                road.coordinates.contains {
+                    abs($0.latitude - point.latitude) <= latitude && abs($0.longitude - point.longitude) <= longitude
+                }
+            }
+        }
+        return RoadDataSnapshot(speedSegments: nearby(speedSegments), alerts: keepingAlerts(near: point).alerts,
+                                fetchedAt: fetchedAt, unavailableSources: unavailableSources,
+                                roadSegments: roadSegments.map(nearby))
+    }
+
+    /// New data wins; the known data only fills the places that have not been downloaded yet.
+    @concurrent func completed(with known: RoadDataSnapshot?) async -> RoadDataSnapshot {
+        guard let known else { return self }
+        func joined(_ new: [OSMRoadSpeedSegment], _ old: [OSMRoadSpeedSegment]) -> [OSMRoadSpeedSegment] {
+            let ids = Set(new.map(\.id))
+            return new + old.filter { !ids.contains($0.id) }
+        }
+        let ids = Set(alerts.map(\.id))
+        let missing = known.alerts.filter { !ids.contains($0.id) }
+        return RoadDataSnapshot(
+            speedSegments: joined(speedSegments, known.speedSegments),
+            alerts: CombinedRoadDataProvider.merge(alerts, missing),
+            fetchedAt: min(fetchedAt, known.fetchedAt), unavailableSources: unavailableSources,
+            roadSegments: joined(roadSegments ?? speedSegments, known.roadSegments ?? known.speedSegments))
+    }
+
     func matchedAlerts(on route: [Coordinate]) -> [RoadSafetyAlert] {
         guard route.count > 1 else { return [] }
         // The same measurement as driving progress. The flat approximation differs by
@@ -477,18 +520,36 @@ nonisolated struct RoadDataSnapshot: Codable, Sendable {
             let leftInferred = $0.signSource == .inferredFromRoadRestriction
             let rightInferred = $1.signSource == .inferredFromRoadRestriction
             if leftInferred != rightInferred { return !leftInferred }
-            return ($0.distanceAlongRoute ?? .infinity) < ($1.distanceAlongRoute ?? .infinity)
+            return Self.isEarlier($0, $1)
         }
         var compacted: [RoadSafetyAlert] = []
+        // Duplicates lie at most 20 m apart, so only neighbouring cells of about 200 m are compared.
+        var compactedByCell: [[Int]: [Int]] = [:]
         for alert in sorted {
-            if compacted.contains(where: {
-                $0.type == alert.type && $0.coordinate.distance(to: alert.coordinate) < 20
-                    && (![RoadAlertType.heightLimitSign, .weightLimitSign, .trafficSign].contains(alert.type)
-                        || ($0.signValue == alert.signValue && $0.signCode == alert.signCode))
-            }) { continue }
+            let row = Int((alert.coordinate.latitude / 0.002).rounded(.down))
+            let column = Int((alert.coordinate.longitude / 0.002).rounded(.down))
+            let isDuplicate = (row - 1...row + 1).contains { row in
+                (column - 1...column + 1).contains { column in
+                    (compactedByCell[[row, column]] ?? []).contains {
+                        let other = compacted[$0]
+                        return other.type == alert.type && other.coordinate.distance(to: alert.coordinate) < 20
+                            && (![RoadAlertType.heightLimitSign, .weightLimitSign, .trafficSign].contains(alert.type)
+                                || (other.signValue == alert.signValue && other.signCode == alert.signCode))
+                    }
+                }
+            }
+            if isDuplicate { continue }
+            compactedByCell[[row, column], default: []].append(compacted.count)
             compacted.append(alert)
         }
-        return compacted.sorted { ($0.distanceAlongRoute ?? .infinity) < ($1.distanceAlongRoute ?? .infinity) }
+        return compacted.sorted(by: Self.isEarlier)
+    }
+
+    /// Two signs often share one post. Without the identifier their order was random, so each
+    /// new part of the data could keep a different one and replace its marker.
+    private static func isEarlier(_ first: RoadSafetyAlert, _ second: RoadSafetyAlert) -> Bool {
+        let left = first.distanceAlongRoute ?? .infinity, right = second.distanceAlongRoute ?? .infinity
+        return left == right ? first.id < second.id : left < right
     }
 
     /// The same result away from the main actor, together with the road indexes

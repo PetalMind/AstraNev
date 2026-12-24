@@ -108,6 +108,8 @@ final class NavigationState {
     var roadSafetyAlerts: [RoadSafetyAlert] = []
     var roadSafetyStatus: RoadSafetyStatus = .idle
     var roadAlertRoadSegments: [OSMRoadSpeedSegment]?
+    /// Whether the map and warnings show the signs; steady through short gaps in road matching.
+    var routeAlertsVisible = false
     // Alert positions are measured on the polyline, independently of provider route distance.
     var roadAlertRouteDistance: Double {
         guard status == .navigating || status == .rerouting,
