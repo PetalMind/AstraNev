@@ -17,11 +17,39 @@ Panel, oznaczenia mapy i głos podczas prowadzenia wymagają świeżego GPS, pew
 
 ## Priorytety podczas jazdy
 
-Najwyższy priorytet mają zamknięcia i wypadki, następnie STOP, pierwszeństwo, zakaz wjazdu, ograniczenia pojazdu i zmiany limitu, potem pomiary i pozostałe istotne zdarzenia. Odległość ostrzeżenia zależy od aktualnej prędkości. Panel i głos korzystają z tej samej listy nadchodzących alertów.
+Najwyższy priorytet mają zamknięcia i wypadki, następnie STOP, zakaz wjazdu, ograniczenia pojazdu i zmiany limitu, potem pomiary i pozostałe istotne zdarzenia. Odległość ostrzeżenia zależy od aktualnej prędkości. Panel i głos korzystają z tej samej listy nadchodzących alertów.
 
-Limit ze znaku nie obowiązuje przed jego minięciem. Potwierdzony B-33 po minięciu przejmuje stały HUD na tej samej drodze. B-34, koniec zakazów i późniejsza strefa kończą używanie poprzedniego znaku; dalszy limit pochodzi z danych drogi. Kody ze wskazanym parametrem, np. `PL:B-33[70]`, są odczytywane. Wejście do strefy wyświetla komunikat przez około trzy sekundy. Ograniczenie prędkości i wskazanie jej przekroczenia pozostają w dotychczasowym HUD.
+Limit ze znaku nie obowiązuje przed jego minięciem. Potwierdzony B-33 po minięciu przejmuje stały HUD na tej samej drodze. B-34, koniec zakazów i późniejsza strefa kończą używanie poprzedniego znaku; dalszy limit pochodzi z danych drogi. Kody ze wskazanym parametrem, np. `PL:B-33[70]`, są odczytywane. Wjazd do strefy nie ma osobnego komunikatu; nowy limit widać przy prędkości. Ograniczenie prędkości i wskazanie jej przekroczenia pozostają w dotychczasowym HUD.
 
 Oznaczenia podczas jazdy nie tworzą stosu ikon w jednym miejscu. Wygrywa priorytet zdarzenia, a pozycja pojazdu, następny manewr i cel mają zarezerwowane miejsce. Podczas przeglądania pozostają rozwijane grupy punktów drogowych.
+
+## Co ostrzega podczas jazdy
+
+Od iOS **1.1.215 (217)** o tym, czy znak dociera do kierowcy, decyduje `MapDisplayPriorityEngine.drivingPresence`. Ostrzeżenie jest dla rzeczy, które łatwo przeoczyć albo które drogo kosztują. Znaki widoczne przez szybę nie zajmują ekranu.
+
+| Obiekt | Karta | Mapa | Głos |
+| --- | --- | --- | --- |
+| Fotoradar, odcinkowy pomiar, kamera na światłach | tak | tak | według gadatliwości |
+| Przejazd kolejowy, strefa szkolna, niebezpieczny zakręt | tak | tak | „Standardowa” |
+| Limit niższy od obecnego, także D-40, D-42 i B-43 | tak | tak | „Szczegółowa” |
+| Zakaz wjazdu B-2, zakaz ruchu B-1 i B-3 | tak | tak | B-2 w „Szczegółowa” |
+| Wysokość do 3 m, masa poniżej 3,5 t | tak | tak | „Szczegółowa” |
+| STOP | na karcie manewru, gdy stoi przy skręcie | do 500 m | „Szczegółowa” |
+| Ustąp pierwszeństwa, zakaz wyprzedzania, rondo, autostrada, koniec ograniczeń, limit równy lub wyższy | nie | nie | nie |
+
+W przeglądaniu mapy wszystkie te znaki nadal są dostępne w „Szczegółach drogowych”.
+
+Karta ostrzeżenia (`RoadAlertCard`) ma układ karty manewru: znak, odległość, nazwa. Przy pomiarze prędkości obok stoi limit. Pasek na dole wypełnia się w miarę zbliżania. Karty nie trzeba rozwijać.
+
+Podstawa decyzji, sprawdzona 24 grudnia 2026 w wynikach wyszukiwania, bez otwarcia pełnych stron:
+
+| Nawigacja | Znaki i ostrzeżenia |
+| --- | --- |
+| [Google Maps](https://9to5google.com/2026/09/23/google-maps-traffic-lights-stop-signs-update-android-auto/) | Światła i STOP przy najbliższym skrzyżowaniu. Brak wzmianki o „ustąp pierwszeństwa”. |
+| [Apple Maps](https://appleinsider.com/inside/apple-maps) | Światła i STOP na mapie. |
+| [Waze](https://support.google.com/waze/answer/14964557?hl=en) | Przejazdy kolejowe, progi, ostre zakręty, zmiany limitu, strefy szkolne. Bez STOP i „ustąp pierwszeństwa”. |
+| [Garmin](https://www8.garmin.com/manuals/webhelp/drivesmart55-65/EN-US/GUID-85AD37A2-8BDE-4F38-9629-6035CAD0E120.html) | Przejazdy kolejowe, zakręty, strefy szkolne, jazda pod prąd. |
+| [Sygic](https://www.sygic.com/what-is/traffic-sign-alerts) | Jedyny znaleziony wyjątek: STOP i „ustąp pierwszeństwa” w płatnym PREMIUM+. |
 
 ## Miejsca i tryby mapy
 

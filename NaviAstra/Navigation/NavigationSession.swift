@@ -923,9 +923,6 @@ final class NavigationSession {
             state.roadSafetyAlerts = []
             state.roadAlertRoadSegments = nil
             state.roadSafetyStatus = .loading
-            state.lastPassedRoadZoneID = nil
-            state.roadZoneNotice = nil
-            state.roadZoneNoticeExpiresAt = nil
             invalidateSpeedLimit()
         }
         if let location = state.location,
@@ -991,9 +988,6 @@ final class NavigationSession {
         state.roadSafetyAlerts = []
         state.roadAlertRoadSegments = nil
         state.roadSafetyStatus = .idle
-        state.lastPassedRoadZoneID = nil
-        state.roadZoneNotice = nil
-        state.roadZoneNoticeExpiresAt = nil
         invalidateSpeedLimit()
     }
     func checkpointTrip(force: Bool = false) {

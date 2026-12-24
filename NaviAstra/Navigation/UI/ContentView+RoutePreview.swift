@@ -40,6 +40,12 @@ extension ContentView {
 
                 Spacer(minLength: 0)
                 VStack(alignment: .trailing, spacing: 6) {
+                    if MapDisplayPriorityEngine.hasStopSign(atManeuverIn: maneuverDistance,
+                                                            state: navigationStore.state) {
+                        RoadSignView(symbol: .stop, size: 40)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Znak STOP")
+                    }
                     if guidanceDistance.isFinite, guidanceDistance <= 25 {
                         Text(distance(guidanceDistance))
                             .font(.subheadline.weight(.semibold).monospacedDigit())
@@ -71,7 +77,9 @@ extension ContentView {
     // This dock belongs to the measured map panel, so the camera keeps the route above it.
     var navigationRoadAlertsPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
-            navigationRoadSafetyBanner
+            if nextNavigationRoadSafetyAlert != nil {
+                navigationRoadSafetyBanner.astraPlate()
+            }
             navigationTrafficIncidentBanner
         }
         .frame(maxWidth: .infinity, alignment: .leading)

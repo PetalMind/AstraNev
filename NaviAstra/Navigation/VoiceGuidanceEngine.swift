@@ -43,7 +43,7 @@ nonisolated enum VoiceVerbosity: String, CaseIterable, Identifiable {
         switch self {
         case .concise: "Manewry, fotoradary, wypadki, zamknięcia, korki i wysiadanie na następnym przystanku."
         case .standard: "Pełne prowadzenie, ważne ostrzeżenia drogowe i korki."
-        case .detailed: "Jak standardowa, a do tego znaki, zmiany ograniczeń, pogoda i wcześniejsze zapowiedzi rond."
+        case .detailed: "Jak standardowa, a do tego znak STOP, niższe ograniczenia, pogoda i wcześniejsze zapowiedzi rond."
         }
     }
 
@@ -64,7 +64,7 @@ nonisolated enum VoiceVerbosity: String, CaseIterable, Identifiable {
             (type.isEnforcement && type != .averageSpeedEnd) || type == .roadClosed || type == .accident
         case .standard:
             // Other signs and limits are visible on the screen and too frequent to read aloud.
-            type.isEnforcement || [.stopSign, .accident, .roadworks, .roadClosed, .railwayCrossing,
+            type.isEnforcement || [.accident, .roadworks, .roadClosed, .railwayCrossing,
                                    .schoolZone, .dangerousCurve].contains(type)
         case .detailed:
             type.isVoiceAnnounceable

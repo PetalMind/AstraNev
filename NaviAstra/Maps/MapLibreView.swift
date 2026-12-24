@@ -1027,8 +1027,9 @@ struct MapLibreView: UIViewRepresentable {
                        !parent.settings.safetyPOICategories.contains(category) { return false }
                     guard let distance = alert.distanceAlongRoute else { return false }
                     guard isNavigating else { return true }
-                    return distance >= roadAlertDistance && distance <= roadAlertDistance + 3_000
-                        && (alert.type.isTrafficIncident || MapDisplayPriorityEngine.priority(of: alert) >= 800)
+                    return distance >= roadAlertDistance
+                        && MapDisplayPriorityEngine.showsOnDrivingMap(alert, ahead: distance - roadAlertDistance,
+                                                                      currentLimit: parent.state.speedLimitKph)
                 }
                 .sorted { ($0.distanceAlongRoute ?? .infinity) < ($1.distanceAlongRoute ?? .infinity) }
                 .prefix(40)

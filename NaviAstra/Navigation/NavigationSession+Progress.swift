@@ -115,16 +115,6 @@ extension NavigationSession {
             locationTimestamp: location.timestamp,
             match: routeMatch ?? RouteMatch(projection: projection, confidence: 0),
             isAmbiguous: measurement.matching?.ambiguous ?? true)
-        if MapDisplayPriorityEngine.canPresentRouteAlerts(state),
-           let zone = state.roadSafetyAlerts.last(where: {
-               $0.type == .trafficZoneSign && ($0.distanceAlongRoute ?? .infinity) <= projection.alongRoute
-           }), state.lastPassedRoadZoneID != zone.id {
-            state.lastPassedRoadZoneID = zone.id
-            if projection.alongRoute - (zone.distanceAlongRoute ?? 0) <= 40 {
-                state.roadZoneNotice = zone
-                state.roadZoneNoticeExpiresAt = .now.addingTimeInterval(3)
-            }
-        }
         let geometryProgress = routeProgressTracker.displayedGeometryProgress(
             routeID: route.id,
             candidate: measurement.geometryFraction,

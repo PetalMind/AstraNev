@@ -316,6 +316,35 @@ struct RoutingCriticalTests {
         }
     }
 
+    @Test func onlyHazardsAndLowerLimitsWarnTheDriver() {
+        func presence(_ type: RoadAlertType, code: String? = nil, speed: Int? = nil, value: String? = nil,
+                      limit: Int? = 70) -> MapDisplayPriorityEngine.DrivingPresence {
+            MapDisplayPriorityEngine.drivingPresence(of: RoadSafetyAlert(id: "sign", type: type,
+                coordinate: Coordinate(latitude: 52, longitude: 21), source: .openStreetMap,
+                speedLimitKph: speed, signCode: code, signValue: value), currentLimit: limit)
+        }
+        for type in [RoadAlertType.speedCamera, .averageSpeedStart, .redLightCamera, .railwayCrossing,
+                     .schoolZone, .dangerousCurve, .noEntrySign, .roadClosed] {
+            #expect(presence(type) == .warning)
+        }
+        #expect(presence(.giveWaySign, code: "PL:A-7") == .hidden)
+        #expect(presence(.noOvertakingSign, code: "PL:B-25") == .hidden)
+        #expect(presence(.trafficSign, code: "PL:C-12") == .hidden)
+        #expect(presence(.trafficSign, code: "PL:B-1") == .warning)
+        #expect(presence(.stopSign, code: "PL:B-20") == .mapOnly)
+        #expect(presence(.speedLimitSign, code: "PL:B-33[50]", speed: 50) == .warning)
+        #expect(presence(.speedLimitSign, code: "PL:B-33[70]", speed: 70) == .hidden)
+        #expect(presence(.speedLimitSign, code: "PL:B-34", speed: 50) == .hidden)
+        #expect(presence(.speedLimitSign, code: "PL:B-33[90]", speed: 90, limit: nil) == .warning)
+        #expect(presence(.trafficZoneSign, code: "PL:D-42") == .warning)
+        #expect(presence(.trafficZoneSign, code: "PL:D-42", limit: 50) == .hidden)
+        #expect(presence(.trafficZoneSign, code: "PL:D-43") == .hidden)
+        #expect(presence(.heightLimitSign, code: "PL:B-16", value: "2,5 m") == .warning)
+        #expect(presence(.heightLimitSign, code: "PL:B-16", value: "4 m") == .hidden)
+        #expect(presence(.weightLimitSign, code: "PL:B-18", value: "2,5 t") == .warning)
+        #expect(presence(.weightLimitSign, code: "PL:B-18", value: "15 t") == .hidden)
+    }
+
     @Test func flowAndIncidentClosuresShareDetourEvidenceAndExpire() throws {
         let road = [Coordinate(latitude: 52, longitude: 21), Coordinate(latitude: 52.01, longitude: 21)]
         let route = NavigationRoute(coordinates: road, distance: 1_112, expectedTravelTime: 100, maneuvers: [])

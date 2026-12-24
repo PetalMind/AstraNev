@@ -234,36 +234,13 @@ extension ContentView {
         .frame(maxWidth: 230, alignment: .leading)
     }
 
+    /// Treść bez własnego tła: na mapie leży na szkle, a w panelu podróży na płytce.
     @ViewBuilder
     var navigationRoadSafetyBanner: some View {
-        if let zone = navigationStore.state.roadZoneNotice,
-           MapDisplayPriorityEngine.canPresentRouteAlerts(navigationStore.state) {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                if context.date < (navigationStore.state.roadZoneNoticeExpiresAt ?? .distantPast) {
-                    AstraNotice(zone.title, symbol: "signpost.right.fill", tint: .astraInfo)
-                } else {
-                    upcomingRoadSafetyBanner
-                }
-            }
-        } else {
-            upcomingRoadSafetyBanner
-        }
-    }
-
-    @ViewBuilder
-    private var upcomingRoadSafetyBanner: some View {
         if let alert = nextNavigationRoadSafetyAlert,
            let alertDistance = alert.distanceAlongRoute {
             let remainingDistance = max(0, alertDistance - navigationStore.state.roadAlertRouteDistance)
-            NavigationAlertDisclosure(
-                title: alert.title,
-                distanceText: distance(remainingDistance),
-                distance: remainingDistance,
-                details: [alert.type.isEnforcement ? "Kontrola drogowa" :
-                    (alert.type.isTrafficSign ? "Znak drogowy na trasie" : "Zmiana limitu prędkości")],
-                tint: .astraWarning,
-                cornerRadius: AstraGlass.Radius.tile,
-                symbol: roadAlertSymbol(alert))
+            RoadAlertCard(alert: alert, distanceText: distance(remainingDistance), distance: remainingDistance)
                 .id("\(navigationStore.state.route?.id.uuidString ?? "no-route")-\(alert.id)")
         } else if let message = navigationStore.state.speedLimitMessage,
                   showsSpeedLimitStatusMessage {
@@ -271,6 +248,7 @@ extension ContentView {
                 .font(.caption2)
                 .foregroundStyle(Color.naviTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(12)
         }
     }
 
@@ -279,17 +257,10 @@ extension ContentView {
     }
 
     var nextNavigationRoadSafetyAlert: RoadSafetyAlert? {
-        MapDisplayPriorityEngine.upcomingAlerts(in: navigationStore.state).first { !$0.type.isTrafficIncident }
-    }
-
-    @ViewBuilder
-    private func roadAlertSymbol(_ alert: RoadSafetyAlert) -> some View {
-        // Znaki zachowują wygląd z drogi; pozostałe ostrzeżenia korzystają z soczewek interfejsu.
-        let sign = alert.type.isTrafficSign || alert.type == .railwayCrossing ? RoadSignSymbol(alert) : nil
-        if let sign, !sign.isUnknown {
-            RoadSignView(symbol: sign, size: 44).frame(width: 46, height: 46)
-        } else {
-            AstraIconTile(symbol: alert.type.symbolName, tint: .astraWarning, size: 42, filled: true)
+        let state = navigationStore.state
+        return MapDisplayPriorityEngine.upcomingAlerts(in: state).first {
+            !$0.type.isTrafficIncident
+                && MapDisplayPriorityEngine.drivingPresence(of: $0, currentLimit: state.speedLimitKph) == .warning
         }
     }
 

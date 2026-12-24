@@ -87,7 +87,7 @@ Preferencje są zapisywane w `UserDefaults` pod kluczami `voiceEnabled`, `voiceV
 
 Użytkownik może ustawić:
 
-- **Gadatliwość:** „Mała” podaje manewry, kontrole prędkości, wypadki, zamknięcia, korki i wysiadanie na następnym przystanku. „Standardowa” dodaje bliższy etap manewru, potwierdzenie jazdy prosto, znak STOP, roboty, przejazdy kolejowe, strefy szkolne, niebezpieczne zakręty i utrudnienia. „Szczegółowa” dodaje pozostałe znaki, zmiany ograniczeń, pogodę i wcześniejsze zapowiedzi rond.
+- **Gadatliwość:** „Mała” podaje manewry, kontrole prędkości, wypadki, zamknięcia, korki i wysiadanie na następnym przystanku. „Standardowa” dodaje bliższy etap manewru, potwierdzenie jazdy prosto, roboty, przejazdy kolejowe, strefy szkolne, niebezpieczne zakręty i utrudnienia. „Szczegółowa” dodaje znak STOP, zakaz wjazdu, niższe ograniczenia, pogodę i wcześniejsze zapowiedzi rond.
 - **Głos:** automatyczny polski głos systemowy albo dowolny głos z listy udostępnionej przez system, podzielonej na polskie i pozostałe języki. Lista pokazuje nazwę, język i jakość; odświeża się przy otwarciu i po powrocie do aplikacji. Komunikaty pozostają po polsku, więc głosy innych języków mogą wymawiać je z akcentem. Niedostępny zapisany identyfikator jest oznaczony w ustawieniach; synteza korzysta wtedy z automatycznego polskiego głosu. Dodatkowe głosy pobiera się w ustawieniach dostępności urządzenia.
 - **Tempo:** suwak `0.38–0.62` przekazywany do `AVSpeechUtterance.rate`.
 - **Głośność komunikatu:** suwak `0–1` przekazywany do `AVSpeechUtterance.volume`; nie zmienia systemowej głośności ani muzyki.

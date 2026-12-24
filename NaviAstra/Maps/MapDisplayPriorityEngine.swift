@@ -42,15 +42,66 @@ enum MapDisplayPriorityEngine {
     nonisolated static func priority(of alert: RoadSafetyAlert) -> Int {
         switch alert.type {
         case .roadClosed, .accident: return 950
-        case .stopSign, .giveWaySign, .noEntrySign, .heightLimitSign, .weightLimitSign,
+        case .stopSign, .noEntrySign, .heightLimitSign, .weightLimitSign,
              .speedLimitSign, .speedLimitChange, .variableSpeedLimit: return 900
         case .speedCamera, .redLightCamera, .averageSpeedStart, .averageSpeedEnd: return 880
         case .trafficZoneSign, .railwayCrossing, .schoolZone, .dangerousCurve, .roadworks: return 850
-        case .noOvertakingSign, .congestion: return 800
+        case .congestion: return 800
+        case .giveWaySign, .noOvertakingSign, .trafficSign: return 300
+        }
+    }
+
+    /// How a matched alert reaches the driver.
+    enum DrivingPresence { case hidden, mapOnly, warning }
+
+    private nonisolated static let endOfRuleCodes: Set<String> = ["B-34", "B-42", "B-44", "D-41", "D-43"]
+
+    /// A driver sees road signs through the windscreen. A warning is reserved for what is easy to
+    /// miss or costly: speed checks, hazards, a lower limit, and bans that apply to a passenger car.
+    nonisolated static func drivingPresence(of alert: RoadSafetyAlert, currentLimit: Int?) -> DrivingPresence {
+        let codes = Set(PolishRoadSign.codes(alert.signCode ?? ""))
+        switch alert.type {
+        case .giveWaySign, .noOvertakingSign:
+            return .hidden
+        case .stopSign:
+            return .mapOnly
         case .trafficSign:
-            let codes = Set(PolishRoadSign.codes(alert.signCode ?? ""))
-            return codes.isDisjoint(with: ["C-12", "D-7", "D-9", "B-1", "B-3", "B-5", "D-51"])
-                ? 300 : 850
+            return codes.isDisjoint(with: ["B-1", "B-3"]) ? .hidden : .warning
+        case .speedLimitSign, .speedLimitChange, .variableSpeedLimit, .trafficZoneSign:
+            guard codes.isDisjoint(with: endOfRuleCodes),
+                  let limit = alert.speedLimitKph ?? (codes.contains("D-42") ? 50 : codes.contains("D-40") ? 20 : nil),
+                  limit > 0 else { return .hidden }
+            return currentLimit.map { limit < $0 } ?? true ? .warning : .hidden
+        case .heightLimitSign:
+            return signNumber(alert.signValue).map { $0 <= 3 } == true ? .warning : .hidden
+        case .weightLimitSign:
+            return signNumber(alert.signValue).map { $0 < 3.5 } == true ? .warning : .hidden
+        case .speedCamera, .averageSpeedStart, .averageSpeedEnd, .redLightCamera, .noEntrySign,
+             .accident, .roadworks, .roadClosed, .congestion, .railwayCrossing, .schoolZone, .dangerousCurve:
+            return .warning
+        }
+    }
+
+    /// Reads the value drawn on a sign, for example "2,5 m".
+    private nonisolated static func signNumber(_ value: String?) -> Double? {
+        value.flatMap { Double($0.prefix { $0.isNumber || $0 == "," || $0 == "." }.replacingOccurrences(of: ",", with: ".")) }
+    }
+
+    /// A STOP sign matters only at the next junctions, so it does not fill the road ahead.
+    nonisolated static func showsOnDrivingMap(_ alert: RoadSafetyAlert, ahead: Double, currentLimit: Int?) -> Bool {
+        switch drivingPresence(of: alert, currentLimit: currentLimit) {
+        case .hidden: false
+        case .mapOnly: ahead <= 500
+        case .warning: ahead <= 3_000
+        }
+    }
+
+    /// The driver turns at a STOP sign: the maneuver card shows it next to the turn.
+    static func hasStopSign(atManeuverIn distance: Double, state: NavigationState) -> Bool {
+        guard distance.isFinite, distance <= 500 else { return false }
+        return upcomingAlerts(in: state).contains {
+            guard $0.type == .stopSign, let along = $0.distanceAlongRoute else { return false }
+            return (-10...40).contains(distance - (along - state.roadAlertRouteDistance))
         }
     }
 
@@ -63,7 +114,8 @@ enum MapDisplayPriorityEngine {
         guard canPresentRouteAlerts(state) else { return [] }
         let traveled = state.roadAlertRouteDistance
         return state.roadSafetyAlerts.filter { alert in
-            guard priority(of: alert) >= 800, let distance = alert.distanceAlongRoute else { return false }
+            guard drivingPresence(of: alert, currentLimit: state.speedLimitKph) != .hidden,
+                  let distance = alert.distanceAlongRoute else { return false }
             let ahead = distance - traveled
             return ahead >= 0 && ahead <= warningDistance(for: alert, speed: state.location?.speed ?? 0)
         }.sorted {

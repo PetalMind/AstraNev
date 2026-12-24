@@ -119,7 +119,7 @@ nonisolated enum RoadAlertType: String, Codable, Equatable, Sendable {
     }
 
     nonisolated var isVoiceAnnounceable: Bool {
-        !isTrafficSign || [.stopSign, .giveWaySign, .noEntrySign, .speedLimitSign,
+        !isTrafficSign || [.stopSign, .noEntrySign, .speedLimitSign,
                           .heightLimitSign, .weightLimitSign, .trafficZoneSign].contains(self)
     }
 }

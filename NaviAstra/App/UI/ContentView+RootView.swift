@@ -190,7 +190,7 @@ extension ContentView {
     private func mapBottomControlsBody(in geometry: GeometryProxy) -> some View {
         VStack(spacing: mapBottomControlsSpacing) {
             if isNavigating && isOnRoadDrivingLeg {
-                drivingMapDock(maximumAlertsHeight: geometry.size.height < 500 ? 64 : 128,
+                drivingMapDock(maximumAlertsHeight: geometry.size.height < 500 ? 84 : 128,
                                screenHeight: geometry.size.height)
             } else if !isMapBottomSheetExpanded {
                 mapControl(compact: geometry.size.height < 500)
@@ -234,7 +234,6 @@ extension ContentView {
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(.visible)
             .frame(height: min(drivingRoadAlertsHeight, maximumAlertsHeight))
-            .padding(drivingRoadAlertsHeight > 0 ? 8 : 0)
             .astraPanel(density: 0.6)
             .opacity(drivingRoadAlertsHeight > 0 ? 1 : 0)
             .accessibilityHidden(drivingRoadAlertsHeight <= 0)
@@ -290,7 +289,7 @@ extension ContentView {
                 // Niskie ekrany i telefony bez dolnej krawędzi systemowej nie mają na to zapasu.
                 let hidesDockControls = geometry.size.height >= 500 && geometry.safeAreaInsets.bottom > 0
                 let drivingDockInset = hidesDockControls
-                    ? (drivingRoadAlertsHeight > 0 ? min(drivingRoadAlertsHeight, 128) + 28 : 0)
+                    ? (drivingRoadAlertsHeight > 0 ? min(drivingRoadAlertsHeight, 128) + 12 : 0)
                     : (drivingMapDockHeight > 0 ? drivingMapDockHeight + 12 : 0)
                 journeyNavigationPanel(
                     maxHeight: isOnRoadDrivingLeg

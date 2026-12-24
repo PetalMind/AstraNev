@@ -54,8 +54,9 @@ struct VoiceGuidancePhrasesCriticalTests {
         #expect(RoadAlertVoicePolicy.stage(distance: 30, speed: 33, isEnforcement: false) == 0)
         #expect(RoadAlertVoicePolicy.stage(distance: 900, speed: 14, isEnforcement: true) == nil)
         #expect(VoiceVerbosity.standard.includes(RoadAlertType.speedCamera))
-        #expect(!VoiceVerbosity.standard.includes(RoadAlertType.giveWaySign))
-        #expect(VoiceVerbosity.detailed.includes(RoadAlertType.giveWaySign))
+        #expect(!VoiceVerbosity.standard.includes(RoadAlertType.stopSign))
+        #expect(VoiceVerbosity.detailed.includes(RoadAlertType.stopSign))
+        #expect(VoiceVerbosity.allCases.allSatisfy { !$0.includes(RoadAlertType.giveWaySign) })
     }
 
     @Test func speedReminderNeedsSustainedExcessAndDoesNotNag() {
