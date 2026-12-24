@@ -37,6 +37,7 @@ final class MapEnvironmentModelLayer: MLNCustomStyleLayer {
     private var lighting = SIMD4<Float>(0, 0, 0, 0)
     private var ready = false
     private var key = ""
+    private var appearance = MapAppearanceClock<String>()
     private var lastDrawLog = 0.0
     var isReady: Bool { lock.lock(); defer { lock.unlock() }; return ready }
 
@@ -58,6 +59,11 @@ final class MapEnvironmentModelLayer: MLNCustomStyleLayer {
         let next = "\(geometry.origin):\(geometry.signature):\(dark):\(forestRevision):\(forest.count):" + instances.map {
             "\($0.key):\($0.mesh.id):\($0.pose.key):\($0.base):\(String(describing: $0.crown))"
         }.joined(separator: "|")
+        lock.lock()
+        // Klucz nie zależy od wariantu siatki, więc zmiana szczegółowości nie zaczyna wyłaniania od nowa.
+        appearance.observe((instances + forest).map(\.key))
+        let appearance = self.appearance
+        lock.unlock()
         guard key != next else { return true }
         var groups: [String: [(MapEnvironmentMesh, Instance)]] = [:]
         for model in instances + forest {
@@ -67,7 +73,7 @@ final class MapEnvironmentModelLayer: MLNCustomStyleLayer {
             let angle = model.pose.bearing * .pi / 180
             let scale = model.pose.scale
             let instance = Instance(origin: SIMD4(Float(origin.x), Float(origin.y), Float(model.base), 1),
-                scale: SIMD4(Float(scale.x), Float(scale.y), Float(scale.z), 0),
+                scale: SIMD4(Float(scale.x), Float(scale.y), Float(scale.z), appearance.birth(of: model.key)),
                 rotation: SIMD4(Float(cos(angle)), Float(sin(angle)), model.crown == nil ? 0 : 1, 0),
                 crown: SIMD4(model.crown ?? .zero, 1))
             groups[model.mesh.id, default: []].append((model.mesh, instance))
@@ -147,8 +153,12 @@ final class MapEnvironmentModelLayer: MLNCustomStyleLayer {
         lock.lock()
         let batches = self.batches, geometry = self.geometry, walls = self.walls, roofs = self.roofs
         var lighting = self.lighting
+        let now = CACurrentMediaTime()
+        lighting.z = appearance.time(now); lighting.w = Float(1 / MapAppearanceClock<String>.duration)
+        let appearing = appearance.isAnimating(now)
         lock.unlock()
         guard !batches.isEmpty else { return }
+        if appearing { DispatchQueue.main.async { [weak self] in self?.setNeedsDisplay() } }
         // Match native extrusions' near plane; the flat-map projection uses a
         // different depth range and can hide an otherwise submitted 3D model.
         var matrix = MapBuildingFacadeLayer.localMatrix(context.nearClippedProjectionMatrix, mesh: geometry,
@@ -171,6 +181,7 @@ final class MapEnvironmentModelLayer: MLNCustomStyleLayer {
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: geometry.roofs.count)
         }
         encoder.setRenderPipelineState(pipeline)
+        encoder.setVertexBytes(&lighting, length: MemoryLayout<SIMD4<Float>>.stride, index: 3)
         encoder.setFragmentBytes(&lighting, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
         for batch in batches {
             encoder.setVertexBuffer(batch.vertices, offset: 0, index: 0)
@@ -198,11 +209,11 @@ final class MapEnvironmentModelLayer: MLNCustomStyleLayer {
     using namespace metal;
     struct ModelVertex { float4 position; float4 normal; float4 color; };
     struct ModelInstance { float4 origin; float4 scale; float4 rotation; float4 crown; };
-    struct ModelOut { float4 position [[position]]; float3 normal; float3 color; float height; float tree [[flat]]; float3 crown [[flat]]; };
+    struct ModelOut { float4 position [[position]]; float3 normal; float3 color; float height; float tree [[flat]]; float3 crown [[flat]]; float appearance [[flat]]; };
     float4 environmentClip(float4 p) { p.z = (p.z + p.w) * 0.5; return p; }
     vertex ModelOut environmentVertex(uint v [[vertex_id]], uint i [[instance_id]],
         const device ModelVertex *vertices [[buffer(0)]], constant float4x4 &matrix [[buffer(1)]],
-        const device ModelInstance *instances [[buffer(2)]]) {
+        const device ModelInstance *instances [[buffer(2)]], constant float4 &lighting [[buffer(3)]]) {
         ModelVertex point = vertices[v]; ModelInstance instance = instances[i];
         float3 p = point.position.xyz * instance.scale.xyz;
         float c = instance.rotation.x, s = instance.rotation.y;
@@ -212,10 +223,17 @@ final class MapEnvironmentModelLayer: MLNCustomStyleLayer {
         out.normal = normalize(float3(c*n.x + s*n.y, s*n.x - c*n.y, n.z));
         out.color = point.color.rgb; out.height = point.position.z; out.tree = instance.rotation.z;
         out.crown = instance.crown.rgb;
+        out.appearance = saturate((lighting.z - instance.scale.w) * lighting.w);
         return out;
     }
     fragment float4 environmentFragment(ModelOut in [[stage_in]], constant float4 &lighting [[buffer(0)]]) {
         if (in.tree < 0.5 && lighting.y < 0.5) discard_fragment();
+        // Nowy obiekt wyłania się punkt po punkcie. Zwykła przezroczystość zapisałaby głębię
+        // jeszcze niewidocznej bryły i wycięła to, co stoi za nią.
+        if (in.appearance < 1) {
+            float grain = fract(52.9829189 * fract(dot(floor(in.position.xy), float2(0.06711056, 0.00583715))));
+            if (grain >= in.appearance) discard_fragment();
+        }
         float diffuse = max(0.0, dot(normalize(in.normal), normalize(float3(-0.62, 0.62, 0.74))));
         float ambient = mix(0.66, 0.34, lighting.x);
         float shade = ambient + diffuse * mix(0.34, 0.16, lighting.x);

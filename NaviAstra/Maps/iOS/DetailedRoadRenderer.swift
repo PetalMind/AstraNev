@@ -28,6 +28,10 @@ final class DetailedRoadRenderer {
     private var dark: Bool?
     private var requestedDark = false
     private var renderingEnabled = false
+    /// Odcinek drogi przed pojazdem. Pobieranie zaczyna się, gdy zapas kończy się w `near`,
+    /// i sięga `far`, więc nowy asfalt powstaje poza kadrem, a nie przed oczami kierowcy.
+    struct Lead { var near: [CLLocationCoordinate2D] = [], far: [CLLocationCoordinate2D] = [] }
+    var lead = Lead()
     private var features: [Group: [MLNShape & MLNFeature]] = [:]
     private var spriteNames: Set<String> = []
     private let logger = Logger(subsystem: "NaviAstra", category: "DetailedRoads")
@@ -64,9 +68,8 @@ final class DetailedRoadRenderer {
         applyAppearance(dark: dark, on: map)
         // Native MVT scheduling and caching belong to MapLibre, never to an Overpass viewport loop.
         if case .vectorTiles = provider.sourceConfiguration { return }
-        let bounds = detailBounds(on: map)
-        guard let requested = DetailedRoadQuery.visible(south: bounds.sw.latitude, west: bounds.sw.longitude,
-            north: bounds.ne.latitude, east: bounds.ne.longitude, zoom: map.zoomLevel) else {
+        let visible = detailBounds(on: map)
+        guard let (bounds, requested) = coverage(of: visible, zoom: map.zoomLevel) else {
             if query != nil { stop(); query = nil; features = [:]; publish(on: map) }
             return
         }
@@ -125,6 +128,28 @@ final class DetailedRoadRenderer {
         guard generation == token else { return }
         task = nil; isFetching = false
         if renderingEnabled { update(on: map, dark: requestedDark, enabled: true) }
+    }
+
+    /// Obszar, który musi być pokryty już teraz, i zapytanie z zapasem. Zbyt duży zapas
+    /// ustępuje samemu kadrowi, zamiast wyłączać jezdnie.
+    private func coverage(of visible: MLNCoordinateBounds, zoom: Double) -> (MLNCoordinateBounds, DetailedRoadQuery)? {
+        func extended(_ points: [CLLocationCoordinate2D]) -> MLNCoordinateBounds {
+            points.reduce(visible) { area, point in
+                MLNCoordinateBounds(
+                    sw: CLLocationCoordinate2D(latitude: min(area.sw.latitude, point.latitude),
+                                               longitude: min(area.sw.longitude, point.longitude)),
+                    ne: CLLocationCoordinate2D(latitude: max(area.ne.latitude, point.latitude),
+                                               longitude: max(area.ne.longitude, point.longitude)))
+            }
+        }
+        let near = extended(lead.near)
+        for (needed, wanted) in [(near, extended(lead.near + lead.far)), (near, near), (visible, visible)] {
+            if let query = DetailedRoadQuery.visible(south: wanted.sw.latitude, west: wanted.sw.longitude,
+                                                     north: wanted.ne.latitude, east: wanted.ne.longitude, zoom: zoom) {
+                return (needed, query)
+            }
+        }
+        return nil
     }
 
     private func detailBounds(on map: MLNMapView) -> MLNCoordinateBounds {
