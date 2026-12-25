@@ -40,6 +40,7 @@ final class NavigationState {
     }
     var alternativeMarkers: [RouteAlternativeMarker] = []
     var routeOffer: RouteOffer?
+    var destinationCard: DestinationCard?
     var routeGeometryProgress: Double {
         guard let route, progress?.geometryRouteID == route.id else { return 0 }
         return progress?.geometryProgress ?? 0
@@ -55,6 +56,19 @@ final class NavigationState {
                          destination: RoutePoint(destination, source: destination.poi == nil ? .search : .poi))
     }
     var destination: Destination?
+    var arrivalHours: ArrivalHoursNotice?
+    var destinationParking: DestinationParkingSuggestions?
+    var parkingChoice: DestinationParkingChoice?
+    /// Właściwy cel, gdy trasa prowadzi na wybrany parking.
+    var placeBeyondParking: Destination? {
+        parkingChoice.flatMap { $0.parkingID == destination?.id ? $0.place : nil }
+    }
+    var arrivalHoursNotice: ArrivalHoursNotice? {
+        arrivalHours.flatMap { $0.placeID == (placeBeyondParking ?? destination)?.id ? $0 : nil }
+    }
+    var destinationParkingSuggestions: DestinationParkingSuggestions? {
+        destinationParking.flatMap { $0.destinationID == destination?.id ? $0 : nil }
+    }
     var navigationTarget: POINavigationTarget?
     var waypoints: [Destination] = []
     var evChargingStops: [Destination] = []

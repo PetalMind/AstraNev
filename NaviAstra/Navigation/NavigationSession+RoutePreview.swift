@@ -141,6 +141,7 @@ extension NavigationSession {
             // Draw it once on iOS instead of rebuilding an increasingly large shape every frame.
             state.routeRevealProgress = 1
             invalidateTraffic()
+            refreshDestinationAdvice()
             if !plannedTripCalculation {
                 if state.transportMode == .car { refreshTraffic(force: true) }
                 if usesRoadVoiceGuidance { loadRoadData(for: firstRoute) }

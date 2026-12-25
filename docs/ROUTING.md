@@ -102,7 +102,7 @@ Lokalne indeksy GTFS pozostają źródłem uzupełniającego wyszukiwania i loka
 
 Karta parkingu dociąga z OpenStreetMap status opłat (`fee` i `fee:conditional`), opis taryfy (`charge` i `charge:conditional`), godziny (`opening_hours`), limit postoju (`maxstay` i `maxstay:conditional`), dostęp (`access`) oraz pojemność (`capacity`). Proste zasady darmowego czasu w warunku postoju są pokazywane dodatkowo w minutach lub godzinach; treść warunku jest pokazywana po polsku. Dla tagów `parking:left/right/both:*`, `parking:condition:*` i `parking:lane:*` karta pokazuje osobne warunki stron ulicy.
 
-Brak tagu `fee` jest prezentowany jako brak danych, nie jako parking bezpłatny. Pojemność oznacza łączną liczbę miejsc, jeśli została opisana; OSM nie dostarcza NaviAstra bieżącej liczby wolnych miejsc. Obecnie aplikacja korzysta tu z OSM i nie pobiera miejskich taryf ani dostępności na żywo od zewnętrznego operatora. Dane są prezentowane w karcie POI, a nie jako kolorowa warstwa zajętości lub zasad na geometrii ulic.
+Brak tagu `fee` jest prezentowany jako brak danych, nie jako parking bezpłatny. Pojemność oznacza łączną liczbę miejsc, jeśli została opisana; OSM nie dostarcza NaviAstra bieżącej liczby wolnych miejsc. Obecnie aplikacja korzysta tu z OSM i nie pobiera miejskich taryf ani dostępności na żywo od zewnętrznego operatora. Dane są prezentowane w karcie POI i w podpowiedzi [parkingu przy celu](PLACES.md#parking-przy-celu), a nie jako kolorowa warstwa zajętości lub zasad na geometrii ulic.
 
 ## Planowanie ładowania EV
 

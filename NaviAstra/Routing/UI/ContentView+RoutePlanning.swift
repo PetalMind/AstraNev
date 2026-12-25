@@ -200,6 +200,9 @@ extension ContentView {
                     VStack(spacing: 12) {
                         routePlanningTransportSelector
                         routePlanningCompactEndpoints
+                        arrivalHoursAdvice
+                        parkingChoiceAdvice
+                        previewParkingSummary
                         if navigationStore.state.route == nil {
                             routePlanningUnavailable
                         }
@@ -231,9 +234,12 @@ extension ContentView {
             routePlanningTransportSelector
             routePlanningCompactEndpoints
             journeyTimeControl
+            arrivalHoursAdvice
+            parkingChoiceAdvice
 
             if let route = navigationStore.state.route {
                 AnyView(routePlanningExpandedRouteOptions(for: route))
+                previewParkingList
                 if navigationStore.state.transportMode == .car {
                     routeEnergyPreview(route)
                         .frame(maxWidth: .infinity, alignment: .leading)

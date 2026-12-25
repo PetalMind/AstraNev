@@ -73,6 +73,9 @@ struct OpeningHoursPresentation: Equatable, Sendable {
     let statusText: String?
     let weeklyRows: [OpeningHoursDayRow]?
     let failure: OpeningHoursFailure?
+    /// Najbliższa pewna zmiana na stan przeciwny, z opisem w strefie miejsca, np. „o 08:00” lub „pon., 08:00”.
+    var nextChange: Date? = nil
+    var nextChangeText: String? = nil
 
     static func unavailable(_ failure: OpeningHoursFailure) -> OpeningHoursPresentation {
         OpeningHoursPresentation(isAvailable: false, isOpen: nil, statusText: nil,

@@ -64,6 +64,8 @@ struct NearbyPlaceCandidate: Identifiable {
     var fuelTypes: [String] = []
     var chargingStation: ChargingStationCapabilities? = nil
     var providerID: String? = nil
+    /// Opłata i dojście, gdy miejsce pochodzi z wyszukiwania parkingów przy celu.
+    var parking: DestinationParkingOption? = nil
 
     var operatorOrBrand: String? {
         if category == .parcels { return operatorName ?? brand }
@@ -118,6 +120,15 @@ struct ChargingStationCapabilities {
         // Legacy records and a single connector can safely share the station rating.
         guard compatible == supported else { return nil }
         return maximumPowerKW.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+    }
+}
+
+extension NearbyPlaceCandidate {
+    init(parking option: DestinationParkingOption) {
+        self.init(id: option.id, destination: option.destination, category: .parking,
+                  distanceFromRoute: option.directDistance, osmCategory: "parking",
+                  operatorName: option.destination.poi?.operatorName, openingHours: option.openingHours)
+        parking = option
     }
 }
 

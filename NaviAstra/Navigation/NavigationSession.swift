@@ -52,6 +52,7 @@ final class NavigationSession {
     var lastTrafficCandidateRefresh = Date.distantPast
     var roadETAPaceTracker = RoadETAPaceTracker()
     let routeChoices = RouteChoiceTracker()
+    let destinationAdvice = DestinationAdviceTracker()
     var knownRoadClosures: [String: ConfirmedRoadClosure] = [:]
     var evBatteryEstimate: EVBatteryEstimate?
     var requestGeneration = 0 {
@@ -133,6 +134,8 @@ final class NavigationSession {
     /// Odczyty GPS i dojazd podczas prowadzenia samochodem, także przy zablokowanym ekranie.
     var onCarFix: ((NavigationLocation) -> Void)?
     var onCarArrival: ((NavigationLocation, Date?) -> Void)?
+    /// Dom i praca: kierowca zna tam parking i godziny.
+    var isOwnPlace: ((Destination) -> Bool)?
     private var lastTripCheckpointAt = Date.distantPast
     var learningOriginalRoute: NavigationRoute?
     var learningContext: DrivingPreferenceContext?
@@ -421,6 +424,7 @@ final class NavigationSession {
         updateCameraIntent()
         invalidateTraffic()
         updateProgress()
+        refreshDestinationAdvice()
         if state.transportMode == .car { refreshTraffic(force: true) }
     }
     func setVoiceEnabled(_ enabled: Bool) {
@@ -531,6 +535,8 @@ final class NavigationSession {
             refreshSpeedLimit(for: location, force: true)
         }
         updateProgress()
+        destinationAdvice.parkingCardShownFor = nil
+        refreshDestinationAdvice()
         updateLiveActivity()
         recordRouteQuality()
         checkpointTrip(force: true)
@@ -592,6 +598,11 @@ final class NavigationSession {
         routeChoices.reset()
         state.alternativeMarkers = []
         state.routeOffer = nil
+        withdrawDestinationCard()
+        destinationAdvice.reset()
+        state.arrivalHours = nil
+        state.destinationParking = nil
+        state.parkingChoice = nil
         routeProgressTracker.invalidateRoadGeometry()
         projectedStopsRouteID = nil
         projectedStopCoordinates = []
@@ -638,6 +649,7 @@ final class NavigationSession {
             onCarFix?(navigationLocation)
         }
         updateProgress()
+        refreshDestinationAdvice()
         recordRouteQuality()
         if appIsForeground, state.transportMode == .walking,
            (state.status == .navigating || state.status == .rerouting) {

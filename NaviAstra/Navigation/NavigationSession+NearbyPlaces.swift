@@ -10,7 +10,7 @@ extension NavigationSession {
         nearbySearchID = searchID
         state.nearbySuggestions = []
         state.nearbySearchIsIncomplete = false
-        let destination = state.destination
+        let destination = nearDestination ? state.placeBeyondParking ?? state.destination : state.destination
         guard !nearDestination || destination != nil else {
             state.nearbyStatus = .unavailable("Najpierw wybierz cel podróży.")
             return
@@ -40,8 +40,15 @@ extension NavigationSession {
         do {
             let candidates: [NearbyPlaceCandidate]
             if nearDestination, let destination {
-                candidates = try await NearbyPlaceSearchProvider().search(
-                    category, around: destination.coordinate, radius: 2_000, resultLimit: resultLimit)
+                let parking = category == .parking
+                    ? (try? await destinationParkingOptions(for: destination)) ?? [] : []
+                try Task.checkCancellation()
+                if parking.isEmpty {
+                    candidates = try await NearbyPlaceSearchProvider().search(
+                        category, around: destination.coordinate, radius: 2_000, resultLimit: resultLimit)
+                } else {
+                    candidates = parking.prefix(resultLimit).map { NearbyPlaceCandidate(parking: $0) }
+                }
             } else if nearestSearch, let current {
                 candidates = try await NearbyPlaceSearchProvider().search(
                     category, around: current, radius: searchRadius, resultLimit: resultLimit)
@@ -273,23 +280,8 @@ extension NavigationSession {
             return
         }
         if asFinalParking {
-            if active, let location = state.location?.coordinate {
-                let previousDestinationID = state.destination?.id
-                let targets = await resolveAccessTarget(for: destination, mode: state.transportMode)
-                guard (state.status == .navigating || state.status == .rerouting),
-                      state.destination?.id == previousDestinationID else { return }
-                state.destination = destination
-                state.navigationTarget = targets
-                state.evChargingStops = []
-                state.waypointNavigationTargets = [:]
-                tripSession?.routeQuality.invalidateForPlanChange()
-                tripSession?.destination = destination
-                await reroute(from: location)
-            } else {
-                state.evChargingStops = []
-                state.waypointNavigationTargets = [:]
-                await preview(destination)
-            }
+            rememberPlaceBeyondParking(destination)
+            await replaceFinalDestination(with: destination)
             return
         }
         if active {
@@ -297,6 +289,27 @@ extension NavigationSession {
         } else {
             await preview(destination)
         }
+    }
+
+    func replaceFinalDestination(with destination: Destination) async {
+        guard state.status == .navigating || state.status == .rerouting,
+              let location = state.location?.coordinate else {
+            state.evChargingStops = []
+            state.waypointNavigationTargets = [:]
+            await preview(destination)
+            return
+        }
+        let previousDestinationID = state.destination?.id
+        let targets = await resolveAccessTarget(for: destination, mode: state.transportMode)
+        guard state.status == .navigating || state.status == .rerouting,
+              state.destination?.id == previousDestinationID else { return }
+        state.destination = destination
+        state.navigationTarget = targets
+        state.evChargingStops = []
+        state.waypointNavigationTargets = [:]
+        tripSession?.routeQuality.invalidateForPlanChange()
+        tripSession?.destination = destination
+        await reroute(from: location)
     }
 
 }

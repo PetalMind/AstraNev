@@ -101,6 +101,7 @@ struct ContentView: View {
     @State var quickETAInFlight = false
     @AppStorage("speedWarningsEnabled") var speedWarningsEnabled = true
     @AppStorage(ParkedCarMonitor.automaticSaveKey) var parkedCarAutoSave = true
+    @AppStorage(DestinationAdviceTracker.parkingHintsKey) var destinationParkingHints = true
     @AppStorage("defaultTransportMode") var defaultTransportMode = TransportMode.car.rawValue
 
     var routePreviewExpanded: Bool {

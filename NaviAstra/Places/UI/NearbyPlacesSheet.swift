@@ -137,6 +137,8 @@ struct NearbyPlacesSheet: View {
             return true
         }.sorted { left, right in
             func valid(_ value: Double?) -> Double? { value.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil } }
+            let leftWalk = left.candidate.parking?.walkingTime, rightWalk = right.candidate.parking?.walkingTime
+            if leftWalk != rightWalk { return (leftWalk ?? .infinity) < (rightWalk ?? .infinity) }
             let leftTime = valid(nearestSearch || nearDestination ? left.travelTime : left.detourSeconds)
             let rightTime = valid(nearestSearch || nearDestination ? right.travelTime : right.detourSeconds)
             if leftTime != rightTime { return (leftTime ?? .infinity) < (rightTime ?? .infinity) }
@@ -222,6 +224,11 @@ struct NearbyPlacesSheet: View {
     private func supplementalDetails(for candidate: NearbyPlaceCandidate) -> [String] {
         var details: [String] = []
         if let operatorName = candidate.operatorOrBrand { details.append(operatorName) }
+        if let parking = candidate.parking {
+            details.append(parking.walkingTime == nil ? parking.walkingText : "\(parking.walkingText) do celu")
+            details.append(parking.fee.title)
+            if let capacity = parking.capacity { details.append("Miejsca łącznie: \(capacity)") }
+        }
         if candidate.isOpen24Hours {
             details.append("Otwarte 24h")
         } else if candidate.openingHours != nil {
@@ -413,7 +420,7 @@ struct NearbyPlacesSheet: View {
 
     private var searchDescription: String {
         if nearDestination {
-            return "Parkingi w okolicy celu. Brak danych o wolnych miejscach parkingowych. Odległość pokazujemy po wyznaczeniu drogi."
+            return "Parkingi i miejsca przy ulicy, od najkrótszego dojścia. Nie znamy liczby wolnych miejsc, a opłatę potwierdź na znakach."
         }
         if nearestSearch {
             return "\(category.title) w wybranym obszarze. Kolejność uwzględnia dostępne czasy trasy po drogach i ścieżkach."
@@ -686,7 +693,8 @@ struct NearbyPlacesSheet: View {
         }
 
         return SearchResult(destination: candidate.destination, street: nil, houseNumber: nil,
-                            city: nil, countryCode: candidate.countryCode, isPOI: true,
+                            city: nil, countryCode: candidate.countryCode,
+                            isPOI: candidate.parking?.isStreet != true,
                             osmID: osmID,
                             providerID: candidate.providerID,
                             placeProvider: poi?.provider ?? .openStreetMap,

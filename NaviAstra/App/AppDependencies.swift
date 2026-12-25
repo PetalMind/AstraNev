@@ -48,6 +48,11 @@ struct AppDependencies {
         parkedCarMonitor.isAtDestination = { [weak session] in
             session?.state.status == .arrived && session?.state.transportMode == .car
         }
+        session.isOwnPlace = { [weak placeStore] destination in
+            placeStore?.places.contains {
+                $0.kind != .favorite && $0.destination.coordinate.distance(to: destination.coordinate) <= 60
+            } == true
+        }
         session.onCarFix = { parkedCarMonitor.vehicleMoved($0) }
         session.onCarArrival = { parkedCarMonitor.vehicleArrived(at: $0, tripStartedAt: $1) }
         let carAudioObserver = CarAudioDisconnectObserver()

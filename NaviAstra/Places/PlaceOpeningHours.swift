@@ -50,13 +50,16 @@ struct PlaceOpeningHours {
             return .unavailable(.invalidExpression)
         }
 
+        let change = Self.nextChange(for: result, at: date, calendar: localCalendar)
         return OpeningHoursPresentation(
             isAvailable: true,
             isOpen: result.unknown ? nil : result.open,
             statusText: rawValue.trimmingCharacters(in: .whitespacesAndNewlines) == "24/7"
-                ? "Otwarte całą dobę" : Self.statusText(for: result, at: date, calendar: localCalendar),
+                ? "Otwarte całą dobę" : Self.statusText(for: result, change: change?.text),
             weeklyRows: Self.weeklyRows(from: result, calendar: localCalendar),
-            failure: nil)
+            failure: nil,
+            nextChange: change?.date,
+            nextChangeText: change?.text)
     }
 
     private func targetCalendar(from fallback: Calendar) -> Calendar {
@@ -87,23 +90,24 @@ struct PlaceOpeningHours {
         }
     }
 
-    private static func statusText(for result: OpeningHoursEvaluation, at date: Date,
-                                   calendar: Calendar) -> String? {
+    private static func statusText(for result: OpeningHoursEvaluation, change: String?) -> String? {
         guard !result.unknown else { return nil }
-        let status = result.open ? "Otwarte teraz" : "Zamknięte teraz"
-        guard let change = result.nextChange, !result.nextUnknown,
-              result.nextOpen == !result.open else { return status }
-        let changeText: String
+        guard let change else { return result.open ? "Otwarte teraz" : "Zamknięte teraz" }
+        return (result.open ? "Otwarte · zamyka " : "Zamknięte · otwiera ") + change
+    }
+
+    private static func nextChange(for result: OpeningHoursEvaluation, at date: Date,
+                                   calendar: Calendar) -> (date: Date, text: String)? {
+        guard !result.unknown, let change = result.nextChange, !result.nextUnknown,
+              result.nextOpen == !result.open else { return nil }
         if calendar.isDate(change, inSameDayAs: date) {
-            changeText = "o " + clockTimeString(change, calendar: calendar)
-        } else {
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "pl_PL")
-            formatter.timeZone = calendar.timeZone
-            formatter.dateFormat = "EEE, HH:mm"
-            changeText = formatter.string(from: change)
+            return (change, "o " + clockTimeString(change, calendar: calendar))
         }
-        return (result.open ? "Otwarte · zamyka " : "Zamknięte · otwiera ") + changeText
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "pl_PL")
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "EEE, HH:mm"
+        return (change, formatter.string(from: change))
     }
 
     private static func intervalTimeString(_ date: Date, calendar: Calendar,

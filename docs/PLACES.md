@@ -190,6 +190,47 @@ Najważniejsze miejsca w kodzie:
 - `NaviAstra/Places/NearbyPlaceProvider.swift` — pobliskie kategorie i POI wyszukiwane wzdłuż trasy.
 
 
+## Parking przy celu
+
+Od iOS 1.1.221 (223) trasa samochodowa ma podpowiedź parkingu z OpenStreetMap. Zapytanie obejmuje `amenity=parking` do 600 m od celu, ulice z tagami `parking:left/right/both` lub starszymi `parking:lane:*` do 400 m oraz nazwy ulic. Wynik jest przechowywany przez godzinę.
+
+Lista pomija miejsca prywatne, dla klientów, mieszkańców, pracowników, dostaw i na zezwolenie, zakazy postoju, garaże boksowe, miejsca tylko dla autokarów lub osób z niepełnosprawnością oraz parkingi zamknięte o godzinie przyjazdu. Wiele małych pól przy jednej ulicy z tą samą opłatą to jedna pozycja, w miejscu najbliższym celu.
+
+Czas dojścia pochodzi z pieszej macierzy Valhalla do wejścia celu, a nie z odległości w linii prostej. Pozycje powyżej 15 minut odpadają. Gdy usługa nie odpowie, wiersz podaje brak czasu dojścia. Podpowiedź to trzy najkrótsze dojścia. Jeśli żadne nie jest bezpłatne, trzecie miejsce zajmuje bezpłatny parking do 10 minut pieszo.
+
+Opłata jest oceniana na godzinę przyjazdu:
+
+| Zapis w OSM | Tekst w aplikacji |
+|---|---|
+| `fee=no` | Bezpłatny |
+| `fee=yes`, opcjonalnie `charge` | Płatny, z ceną za godzinę lub dzień |
+| `fee:conditional=yes @ (godziny)` bez `fee=yes` | Płatny albo „O tej porze bez opłat” |
+| Warunek złożony lub sprzeczny z `fee` | Opłata zależy od godziny |
+| Brak danych | Brak danych o opłacie |
+
+Podpowiedź pojawia się w trzech miejscach:
+
+- w podglądzie trasy;
+- na karcie podczas ostatnich 2,5 km lub 5 minut jazdy, raz na podróż i na 25 sekund, bez komunikatu głosowego;
+- w arkuszu „Parking przy celu” z panelu jazdy. Gdy w pobliżu nic nie ma, arkusz szuka jak dotąd do 2 km.
+
+Karta nie pojawia się przed domem, pracą, stacją paliw, ładowarką ani parkingiem, przed niezaliczonym przystankiem i gdy trasa prowadzi już na niepłatny plac tego miejsca. Pytanie o szybszą trasę ma pierwszeństwo. Kartę wyłącza **Ustawienia → Trasy i pojazd → Podpowiadaj parking przed dojazdem**.
+
+Wybór parkingu zmienia koniec trasy, ale aplikacja pamięta właściwy cel. „Jedź prosto do celu” cofa wybór, a po zaparkowaniu panel przyjazdu ma przycisk „Prowadź pieszo”.
+
+Aplikacja nie zna liczby wolnych miejsc. Opłaty w OSM często nie mają godzin, dlatego parking opisany jako płatny może być w nocy lub w święto bezpłatny. Rozstrzyga znak na miejscu.
+
+Pliki: `NaviAstra/Places/DestinationParking.swift` (dane i reguły), `NaviAstra/Navigation/NavigationSession+DestinationAdvice.swift` (kiedy pokazać), `NaviAstra/Navigation/UI/DestinationAdviceViews.swift` (widoki).
+
+## Godziny otwarcia o przyjeździe
+
+Od iOS 1.1.221 (223) podgląd trasy i nawigacja we wszystkich środkach transportu porównują godziny otwarcia celu z przewidywaną godziną wejścia. Uwzględniają wybrany czas wyjazdu lub przyjazdu, bieżące opóźnienie i dojście z parkingu, w strefie czasowej miejsca.
+
+- „Zamknięte o przyjeździe” podaje też, kiedy miejsce się otworzy.
+- „Zamyka się tuż po przyjeździe” pojawia się, gdy do zamknięcia zostanie najwyżej 15 minut.
+
+Uwaga jest w podglądzie i w panelu jazdy. Podczas prowadzenia pokazuje się też raz jako karta na 15 sekund, jeśli nie była wcześniej widoczna w podglądzie. Brak godzin, nieczytelny zapis, nieznana strefa i godziny niepewne nie dają uwagi. Dom i praca są pomijane. Źródła godzin i czas ich ważności są takie jak w karcie miejsca. Godziny bez reguły dla świąt mogą nie wykryć zamknięcia w święto.
+
 ## Zaparkowany samochód
 
 ### Zapis automatyczny

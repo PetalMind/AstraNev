@@ -2,6 +2,8 @@
 
 Natywna aplikacja nawigacyjna dla iOS w SwiftUI. Mapa używa MapLibre Native i kafli OpenFreeMap.
 
+W iOS 1.1.221 (223) aplikacja pokazuje przed dojazdem, gdzie zaparkować przy celu: do trzech parkingów i miejsc przy ulicy z informacją o opłacie i czasem dojścia. Po zaparkowaniu prowadzi pieszo do właściwego celu. Porównuje też godziny otwarcia celu z godziną przyjazdu i uprzedza, gdy miejsce będzie zamknięte. [Parking przy celu](docs/PLACES.md#parking-przy-celu), [godziny o przyjeździe](docs/PLACES.md#godziny-otwarcia-o-przyjeździe).
+
 W iOS 1.1.220 (222) wskazanie pasa to rząd dużych strzałek z wyraźnie wypełnionymi pasami do wybrania, widoczny już przy zapowiedzi manewru, także przed rondem. Dolny panel jazdy zajmuje jeden rząd z przyjazdem, czasem i dystansem. Każda alternatywna trasa podaje, czy jest szybsza, czy dłuższa, również bez danych o ruchu. Liczba pasów na mapie korzysta z większej liczby danych OSM, a jezdnia ma oś, podwójną na drogach 2+2, i strzałki. [Pasy na mapie](docs/DROGI_SZCZEGOLOWE.md#model-pasów-i-walidacja), [alternatywne trasy](docs/CAR_ROUTING.md).
 
 W iOS 1.1.219 (221) aplikacja sama zapisuje miejsce auta po dojeździe do celu albo po rozłączeniu telefonu z autem podczas prowadzenia, a po odjeździe usuwa stare miejsce. Zastąpione lub opuszczone miejsce można przywrócić przez 48 godzin. Karta auta przypomina o końcu parkowania, pozwala je przedłużyć jednym dotknięciem, poprawić położenie i udostępnić miejsce. [Szczegóły](docs/PLACES.md#zaparkowany-samochód).

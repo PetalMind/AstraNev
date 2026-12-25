@@ -331,6 +331,7 @@ extension NavigationSession {
         routeChoices.reset()
         state.alternativeMarkers = []
         state.routeOffer = nil
+        withdrawDestinationCard()
         requestGeneration += 1
         invalidateTraffic()
         navigationTransitionTask?.cancel()

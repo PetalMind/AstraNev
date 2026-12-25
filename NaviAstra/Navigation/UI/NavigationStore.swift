@@ -115,6 +115,13 @@ final class NavigationStore {
         await session.selectNearbyPlace(destination, asFinalParking: asFinalParking)
     }
 
+    func selectDestinationParking(_ option: DestinationParkingOption) async {
+        await session.selectDestinationParking(option)
+    }
+    func cancelParkingChoice() async { await session.cancelParkingChoice() }
+    func walkToPlaceBeyondParking() async { await session.walkToPlaceBeyondParking() }
+    func withdrawDestinationCard() { session.withdrawDestinationCard() }
+
     func previewNewTrip(_ destination: Destination, transportMode: TransportMode? = nil) async {
         await session.previewNewTrip(destination, transportMode: transportMode)
     }

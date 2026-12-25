@@ -212,6 +212,8 @@ extension ContentView {
             VStack(alignment: .leading, spacing: AstraGlass.Space.section) {
                 VStack(alignment: .leading, spacing: 10) {
                     drivingNavigationDestination
+                    arrivalHoursAdvice
+                    parkingChoiceAdvice
                     routeTrafficDelaySummary
                 }
                 drivingNavigationPrimaryActions
@@ -447,6 +449,7 @@ extension ContentView {
                             }
                             .astraCard(padding: 14)
                         }
+                        arrivalHoursAdvice
 
                         VStack(alignment: .leading, spacing: 14) {
                             Button {
@@ -484,6 +487,7 @@ extension ContentView {
                 navigationRoadAlertsPanel
             }
             journeyNavigationSummaryRow(detent: detent)
+            if detent != .peek { arrivalHoursAdvice }
             routeTrafficDelaySummary
             if detent == .expanded, navigationStore.state.transportMode == .car,
                let confidence = navigationStore.state.etaConfidence, confidence.level == .blocked {
@@ -1416,6 +1420,9 @@ extension ContentView {
             }
             .astraCard()
             .modifier(ArrivalSectionEntrance(delay: 0.22))
+
+            arrivalWalkPrompt
+                .modifier(ArrivalSectionEntrance(delay: 0.28))
 
             arrivalDrivingScoreSummary
                 .modifier(ArrivalSectionEntrance(delay: 0.30))

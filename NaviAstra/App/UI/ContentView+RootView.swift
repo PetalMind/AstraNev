@@ -141,9 +141,13 @@ extension ContentView {
                                    dismiss: navigationStore.dismissRouteOffer)
                         .id(offer.id)
                         .transition(.opacity.combined(with: .move(edge: .top)))
+                } else if isNavigating, navigationStore.state.destinationCard != nil {
+                    destinationAdviceCard
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
             .animation(reduceMotion ? nil : AstraGlass.spring, value: navigationStore.state.routeOffer?.id)
+            .animation(reduceMotion ? nil : AstraGlass.spring, value: navigationStore.state.destinationCard)
             .padding(.horizontal, usesFullBleedNavigationPanel ? 16 : 0)
             .onGeometryChange(for: CGFloat.self) {
                 max(0, $0.frame(in: .global).maxY - geometry.frame(in: .global).minY) +
