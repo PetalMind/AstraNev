@@ -492,9 +492,12 @@ nonisolated enum DetailedRoadTopology {
             guard connected else { continue }
             let start = boundaryPoint(a, after: index), end = boundaryPoint(b, after: peer)
             let handle = min(40, (end - start).length * 0.38)
-            let points = bezier(start, start - a.tangent * handle, end - b.tangent * handle, end)
-            let kind: DetailedRoadGraphic.Kind = a.lanes[index - 1].outgoing == a.lanes[index].outgoing ? .separator : .center
-            if !DetailedRoadGeometry.selfIntersects(points, closed: false) { markings.append(Marking(kind: kind, points: points)) }
+            let kind = a.road.boundaryKind(after: a.atStart ? index : a.road.lanes.count - index)
+            for shift in kind == .divider ? [-DetailedRoadGraphic.dividerHalfGap, DetailedRoadGraphic.dividerHalfGap] : [0] {
+                let from = start + a.tangent.left * shift, to = end - b.tangent.left * shift
+                let points = bezier(from, from - a.tangent * handle, to - b.tangent * handle, to)
+                if !DetailedRoadGeometry.selfIntersects(points, closed: false) { markings.append(Marking(kind: kind, points: points)) }
+            }
         }
         return markings
     }

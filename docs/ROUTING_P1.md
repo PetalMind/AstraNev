@@ -76,6 +76,10 @@ To geometria i heurystyka, nie osobne trasowanie do każdego wjazdu. Nie potwier
 
 `LaneGuidanceEngine` korzysta z `active` i `valid` dostawcy. Preferuje wskazane przez niego aktywne pasy, w innym przypadku pokazuje dopuszczalne. Dodaje opis tekstowy i głosowy, np. „Trzymaj się prawego pasa”. Nie wybiera zmyślonego pasa, gdy brakuje danych, i nie ustala aktualnego pasa auta z GPS.
 
+Przed rondem Valhalla często podaje strzałki na pasach bez wskazania, które prowadzą trasą. Od iOS 1.1.220 aplikacja wybiera wtedy pasy ze strzałką zgodną z kierunkiem zjazdu z ronda. Przy kierunku pośrednim albo braku takiej strzałki nie pokazuje wskazania.
+
+`LaneGuidanceRoadView` pokazuje pasy jako rząd pól od lewej do prawej. Zalecane pasy tworzą jedno wypełnione pole z wyraźną strzałką, a pozostałe są przygaszone; na pasie z kilkoma kierunkami mocniejszy jest ten zgodny z trasą. Rząd pojawia się już przy zapowiedzi manewru, jeżeli trzeba wybrać konkretny pas, a w pozostałych przypadkach tuż przed manewrem.
+
 `GuidanceQualityEngine` uwzględnia węzeł, włączenie do ruchu, rondo, liczbę pasów, ostry skręt i odstęp do następnego manewru. Prędkość i złożoność zmieniają dystans przygotowania, wskazania pasa i manewru bezpośredniego. Zachowane są deduplikacja głosu, priorytety i ustawienia szczegółowości. Etykieta „TERAZ” używa tego samego progu.
 
 Nie ma niezależnego od dostawcy planowania zmiany pasa na podstawie `change:lanes` ani ustalania pasa na podstawie pozycji auta.

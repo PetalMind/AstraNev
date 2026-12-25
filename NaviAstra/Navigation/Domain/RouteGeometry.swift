@@ -9,17 +9,16 @@ struct RouteETAMarkerData: Equatable {
     var accessibilityText: String
 
     /// Podczas jazdy etykieta stoi tuż za rozjazdem i mówi, ile czasu zmienia skręt.
+    /// Każdy narysowany wariant ma etykietę.
     @MainActor
     static func drivingMarkers(in state: NavigationState) -> [RouteETAMarkerData] {
         guard state.status == .navigating else { return [] }
-        return state.alternativeMarkers.compactMap { marker in
-            guard let difference = marker.minutesDifference else { return nil }
-            let time = TravelDurationFormatter.string(minutes: abs(difference))
-            let text = difference == 0 ? "podobnie" : (difference < 0 ? "−\(time)" : "+\(time)")
-            let spoken = difference == 0 ? "podobny czas" : (difference < 0 ? "\(time) szybciej" : "\(time) dłużej")
-            return RouteETAMarkerData(routeID: marker.routeID, coordinate: marker.coordinate, timeText: text,
-                                      isSelected: false, isFaster: difference < 0,
-                                      accessibilityText: "Alternatywna trasa, \(spoken)")
+        return state.alternativeMarkers.map { marker in
+            RouteETAMarkerData(routeID: marker.routeID, coordinate: marker.coordinate,
+                               timeText: marker.difference?.text ?? "inna trasa",
+                               isSelected: false, isFaster: marker.difference?.isFaster == true,
+                               accessibilityText: ["Alternatywna trasa", marker.difference?.spokenText]
+                                   .compactMap { $0 }.joined(separator: ", "))
         }
     }
 

@@ -1,35 +1,33 @@
 import SwiftUI
 
-/// A schematic carriageway in the router's left-to-right lane order.
-/// Perspective is illustrative: route lane data supplies no junction geometry,
-/// lane widths, road-marking types, or the vehicle's current lane.
+/// Pasy przed manewrem, od lewej do prawej. Pasy do wybrania tworzą jedno wypełnione pole,
+/// a pozostałe są przygaszone. Widok nie pokazuje, na którym pasie jest teraz auto.
 struct LaneGuidanceRoadView: View {
     let guidance: LaneGuidance
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private let roadColor = Color(naviHex: NaviAstraColorPalette.navigationSurface)
-    private let selectedColor = Color(naviHex: NaviAstraColorPalette.navigationActiveDay)
+    private var laneHeight: CGFloat { dynamicTypeSize.isAccessibilitySize ? 92 : 68 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             Text(guidance.instruction)
-                .font(.headline)
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Color.naviTextPrimary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Canvas { context, size in
-                drawRoad(in: &context, size: size)
+            HStack(spacing: 0) {
+                ForEach(guidance.lanes.indices, id: \.self) { index in
+                    laneTile(index)
+                        .overlay(alignment: .leading) {
+                            if index > 0, !(isSelected(index) && isSelected(index - 1)) { separator }
+                        }
+                }
             }
-            .frame(height: dynamicTypeSize.isAccessibilitySize ? 130 : 92)
-            .frame(maxWidth: 560)
+            .frame(height: laneHeight)
+            .padding(4)
+            .background(Color.naviTextPrimary.opacity(0.07),
+                        in: RoundedRectangle(cornerRadius: AstraGlass.Radius.tile, style: .continuous))
             .frame(maxWidth: .infinity)
-            .padding(8)
-            .background(roadColor.opacity(0.85), in: RoundedRectangle(cornerRadius: AstraGlass.Radius.tile, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: AstraGlass.Radius.tile, style: .continuous)
-                    .strokeBorder(.white.opacity(0.2), lineWidth: 1)
-            }
-            .accessibilityHidden(true)
         }
         .padding(.top, 2)
         .allowsHitTesting(false)
@@ -37,93 +35,82 @@ struct LaneGuidanceRoadView: View {
         .accessibilityLabel(accessibilityDescription)
     }
 
-    private func drawRoad(in context: inout GraphicsContext, size: CGSize) {
-        let count = guidance.lanes.count
-        guard count > 0 else { return }
-        let topY: CGFloat = 4
-        let bottomY = size.height - 2
-        let bottomInset: CGFloat = 3
-        let topInset = min(size.width * 0.09, 38)
+    private func isSelected(_ index: Int) -> Bool { guidance.selectedIndices.contains(index) }
 
-        func point(_ boundary: CGFloat, at y: CGFloat) -> CGPoint {
-            let progress = (y - topY) / (bottomY - topY)
-            let inset = topInset + (bottomInset - topInset) * progress
-            return CGPoint(x: inset + (size.width - inset * 2) * boundary / CGFloat(count), y: y)
+    private func laneTile(_ index: Int) -> some View {
+        let lane = guidance.lanes[index]
+        let selected = isSelected(index)
+        let alsoValid = !selected && (lane.valid || lane.active)
+        return Canvas { context, size in
+            drawArrows(of: lane, selected: selected, alsoValid: alsoValid, in: &context, size: size)
         }
-
-        func laneSurface(_ index: Int) -> Path {
-            Path { path in
-                path.move(to: point(CGFloat(index), at: bottomY))
-                path.addLine(to: point(CGFloat(index), at: topY))
-                path.addLine(to: point(CGFloat(index + 1), at: topY))
-                path.addLine(to: point(CGFloat(index + 1), at: bottomY))
-                path.closeSubpath()
-            }
-        }
-
-        for (index, lane) in guidance.lanes.enumerated() {
-            let selected = guidance.selectedIndices.contains(index)
-            context.fill(laneSurface(index), with: .color(roadColor))
-            if selected || lane.valid || lane.active {
-                context.fill(laneSurface(index), with: .color(selectedColor.opacity(selected ? 0.86 : 0.28)))
-            }
-
-            // A shared shaft keeps multiple legal movements on the same physical lane.
-            let arrowY = size.height * 0.48
-            let center = point(CGFloat(index) + 0.5, at: arrowY)
-            let width = point(CGFloat(index + 1), at: arrowY).x - point(CGFloat(index), at: arrowY).x
-            let arrowWidth = min(42, width * 0.76)
-            let arrowHeight = min(size.height * 0.55, max(28, arrowWidth * 1.7))
-            let frame = CGRect(x: center.x - arrowWidth / 2, y: arrowY - arrowHeight / 2,
-                               width: arrowWidth, height: arrowHeight)
-            let directions = Array(Set(lane.indications.map(LaneRoadDirection.init))).sorted { $0.rawValue < $1.rawValue }
-            let selectedDirections = lane.active ? lane.activeIndications : lane.validIndications
-            let highlightedDirections = Set(selectedDirections.map(LaneRoadDirection.init))
-            func followsRoute(_ direction: LaneRoadDirection) -> Bool {
-                (lane.active || lane.valid)
-                    && direction != .unknown
-                    && (highlightedDirections.isEmpty || highlightedDirections.contains(direction))
-            }
-            let orderedDirections = (directions.isEmpty ? [.unknown] : directions).sorted {
-                !followsRoute($0) && followsRoute($1)
-            }
-            for direction in orderedDirections {
-                context.stroke(direction.arrow(in: frame),
-                               with: .color(followsRoute(direction) ? .white : .white.opacity(0.38)),
-                               style: StrokeStyle(lineWidth: max(1.5, min(3.6, arrowWidth * 0.10)),
-                                                  lineCap: .round, lineJoin: .round))
-            }
-
+        .background {
             if selected {
-                // A check is visible without relying on color, and does not suggest a car position.
-                let center = point(CGFloat(index) + 0.5, at: size.height * 0.87)
-                let radius = min(5, width * 0.17)
-                let check = Path { path in
-                    path.move(to: CGPoint(x: center.x - radius, y: center.y))
-                    path.addLine(to: CGPoint(x: center.x - radius * 0.25, y: center.y + radius * 0.65))
-                    path.addLine(to: CGPoint(x: center.x + radius, y: center.y - radius * 0.75))
-                }
-                context.stroke(check, with: .color(.white),
-                               style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                selectionShape(index).fill(Color.accentColor.gradient)
+            } else if alsoValid {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.accentColor.opacity(0.18)).padding(2)
             }
         }
+        // Dwa pasy nie rozciągają się na całą szerokość karty, a szesnaście nadal się mieści.
+        .frame(maxWidth: 88)
+    }
 
-        // Dashed separators communicate distinct lanes; they are schematic, not surveyed markings.
-        for boundary in 0...count {
-            let edge = boundary == 0 || boundary == count
-            let line = Path { path in
-                path.move(to: point(CGFloat(boundary), at: topY))
-                path.addLine(to: point(CGFloat(boundary), at: bottomY))
+    /// Sąsiednie zalecane pasy łączą się w jedno pole.
+    private func selectionShape(_ index: Int) -> UnevenRoundedRectangle {
+        let radius = AstraGlass.Radius.tile - 4
+        let left = isSelected(index - 1) ? 0 : radius, right = isSelected(index + 1) ? 0 : radius
+        return UnevenRoundedRectangle(topLeadingRadius: left, bottomLeadingRadius: left,
+                                      bottomTrailingRadius: right, topTrailingRadius: right, style: .continuous)
+    }
+
+    private var separator: some View {
+        VStack(spacing: 6) {
+            ForEach(0..<3, id: \.self) { _ in
+                Capsule().fill(Color.naviTextPrimary.opacity(0.28)).frame(width: 2)
             }
-            context.stroke(line, with: .color(.white.opacity(edge ? 0.75 : 0.55)),
-                           style: StrokeStyle(lineWidth: edge ? 2 : 1.4, dash: edge ? [] : [7, 7]))
+        }
+        .padding(.vertical, 10)
+        .offset(x: -1)
+    }
+
+    private func drawArrows(of lane: TurnLaneGuidance, selected: Bool, alsoValid: Bool,
+                            in context: inout GraphicsContext, size: CGSize) {
+        let height = size.height * 0.74
+        let found = Set(lane.indications.map(LaneRoadDirection.init))
+        let shared = found.count > 1
+        let width = min(size.width * 0.86, height * (shared ? 1.15 : 0.95))
+        // Odnogi tylko po jednej stronie: cały rysunek zostaje na środku pasa.
+        let sides = Set(found.map(\.side)).subtracting([0])
+        let shift = shared && sides.count == 1 ? -(sides.first ?? 0) * width * 0.16 : 0
+        let frame = CGRect(x: (size.width - width) / 2 + shift, y: (size.height - height) / 2,
+                           width: width, height: height)
+        let directions = found.isEmpty ? [.unknown] : found.sorted { $0.rawValue < $1.rawValue }
+        let route = Set((lane.active ? lane.activeIndications : lane.validIndications).map(LaneRoadDirection.init))
+        func leads(_ direction: LaneRoadDirection) -> Bool {
+            (selected || alsoValid) && (route.isEmpty || route.contains(direction))
+        }
+        let main: Color = selected ? .astraOnAccent : (alsoValid ? .naviTextPrimary : .naviTextSecondary.opacity(0.6))
+        // Kierunek zgodny z trasą rysujemy na końcu, nad przygaszonymi.
+        for direction in directions.filter({ !leads($0) }) + directions.filter(leads) {
+            let arrow = LaneArrow(direction, in: frame, shared: shared)
+            let dimmed = (selected || alsoValid) && !leads(direction)
+            var layer = context
+            layer.opacity = dimmed ? 0.35 : 1
+            layer.drawLayer { layer in
+                layer.stroke(Path(arrow), with: .color(main),
+                             style: StrokeStyle(lineWidth: arrow.lineWidth, lineCap: .butt, lineJoin: .round))
+                if !arrow.head.isEmpty {
+                    layer.fill(Path { $0.addLines(arrow.head); $0.closeSubpath() }, with: .color(main))
+                }
+            }
         }
     }
 
     private var accessibilityDescription: String {
         let lanes = guidance.lanes.enumerated().map { index, lane in
             let directions = lane.indications.map { LaneRoadDirection($0).label }.joined(separator: ", ")
-            let status = guidance.selectedIndices.contains(index) ? "zalecany do tego manewru"
+            let status = isSelected(index) ? "zalecany do tego manewru"
                 : (lane.valid || lane.active ? "również prowadzi trasą" : "nie prowadzi trasą tego manewru")
             return "Pas \(index + 1) od lewej: \(directions.isEmpty ? "kierunek nieokreślony" : directions), \(status)."
         }
@@ -131,88 +118,15 @@ struct LaneGuidanceRoadView: View {
     }
 }
 
-nonisolated private enum LaneRoadDirection: String, Hashable, Sendable {
-    case through, left, right, slightLeft, slightRight, sharpLeft, sharpRight
-    case reverseLeft, reverseRight, mergeLeft, mergeRight, unknown
-
-    init(_ indication: String) {
-        let value = indication.lowercased().replacingOccurrences(of: "-", with: "_")
-            .replacingOccurrences(of: " ", with: "_")
-        if value.contains("uturn") || value.contains("u_turn") || value.contains("reverse") {
-            self = value.contains("right") ? .reverseRight : .reverseLeft
-        } else if value.contains("merge") {
-            self = value.contains("left") ? .mergeLeft : value.contains("right") ? .mergeRight : .unknown
-        } else if value.contains("left") {
-            self = value.contains("sharp") ? .sharpLeft : value.contains("slight") ? .slightLeft : .left
-        } else if value.contains("right") {
-            self = value.contains("sharp") ? .sharpRight : value.contains("slight") ? .slightRight : .right
-        } else if value.contains("through") || value.contains("straight") {
-            self = .through
-        } else {
-            self = .unknown
-        }
-    }
-
-    var label: String {
-        switch self {
-        case .through: "prosto"
-        case .left: "w lewo"
-        case .right: "w prawo"
-        case .slightLeft: "lekko w lewo"
-        case .slightRight: "lekko w prawo"
-        case .sharpLeft: "ostro w lewo"
-        case .sharpRight: "ostro w prawo"
-        case .reverseLeft: "zawracanie w lewo"
-        case .reverseRight: "zawracanie w prawo"
-        case .mergeLeft: "włączenie w lewo"
-        case .mergeRight: "włączenie w prawo"
-        case .unknown: "kierunek nieokreślony"
-        }
-    }
-
-    func arrow(in rect: CGRect) -> Path {
-        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: rect.minX + rect.width * x, y: rect.minY + rect.height * y)
-        }
-        return Path { path in
-            if self == .unknown {
-                path.move(to: point(0.43, 0.48))
-                path.addLine(to: point(0.57, 0.48))
-                return
-            }
-            let left = [.left, .slightLeft, .sharpLeft, .reverseLeft, .mergeLeft].contains(self)
-            let sign: CGFloat = left ? -1 : 1
-            var tip = point(0.5, 0.06)
-            var angle: CGFloat = -.pi / 2
-            path.move(to: point(0.5, 0.94))
-            path.addLine(to: point(0.5, 0.52))
-            switch self {
-            case .through:
-                path.addLine(to: tip)
-            case .slightLeft, .slightRight, .mergeLeft, .mergeRight:
-                tip = point(0.5 + sign * 0.40, 0.08)
-                path.addQuadCurve(to: tip, control: point(0.5, 0.30))
-                angle = atan2(-rect.height * 0.22, sign * rect.width * 0.40)
-            case .reverseLeft, .reverseRight:
-                tip = point(0.5 + sign * 0.38, 0.48)
-                path.addCurve(to: tip, control1: point(0.5, -0.03),
-                              control2: point(0.5 + sign * 0.38, -0.03))
-                angle = .pi / 2
-            case .sharpLeft, .sharpRight:
-                tip = point(0.5 + sign * 0.42, 0.53)
-                path.addLine(to: point(0.5, 0.21))
-                path.addLine(to: tip)
-                angle = atan2(rect.height * 0.32, sign * rect.width * 0.42)
-            default:
-                tip = point(0.5 + sign * 0.42, 0.22)
-                path.addQuadCurve(to: tip, control: point(0.5, 0.22))
-                angle = left ? .pi : 0
-            }
-            let head = min(rect.width * 0.24, rect.height * 0.18)
-            for offset: CGFloat in [-0.65, 0.65] {
-                path.move(to: tip)
-                path.addLine(to: CGPoint(x: tip.x - cos(angle + offset) * head,
-                                         y: tip.y - sin(angle + offset) * head))
+private extension Path {
+    init(_ arrow: LaneArrow) {
+        self.init { path in
+            path.move(to: arrow.start)
+            for step in arrow.steps {
+                switch step {
+                case .line(let point): path.addLine(to: point)
+                case .curve(let point, let control): path.addQuadCurve(to: point, control: control)
+                }
             }
         }
     }

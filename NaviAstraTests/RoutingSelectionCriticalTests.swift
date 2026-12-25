@@ -161,6 +161,30 @@ struct RoutingSelectionCriticalTests {
         #expect(RouteAlternativeForks.next(in: forks, after: 2_500, speed: 25) == fork)
         #expect(RouteAlternativeForks.next(in: forks, after: 2_950, speed: 25) == nil)
         #expect(RouteAlternativeForks.next(in: forks, after: 4_000, speed: 25) == nil)
+
+        // Bez pomiaru ruchu wariant nadal ma czas, liczony od rozjazdu i oznaczony jako przybliżony.
+        let router = try #require(fork.routerSeconds)
+        #expect((fork.extraDistance ?? 0) > 1_000)
+        let now = Date()
+        func difference(age: TimeInterval, traveled: Double = 0) -> RouteTimeDifference? {
+            RouteChoiceTracker.difference(estimate: .init(seconds: -300, measuredAt: now.addingTimeInterval(-age), traveled: 0),
+                                          fork: fork, forks: forks, traveled: traveled, at: now)
+        }
+        #expect(difference(age: 60) == RouteTimeDifference(seconds: -300, isMeasured: true))
+        #expect(difference(age: 600) == RouteTimeDifference(seconds: -300, isMeasured: false))
+        #expect(difference(age: 1_000) == RouteTimeDifference(seconds: router, isMeasured: false))
+        #expect(difference(age: 60, traveled: 7_000) == RouteTimeDifference(seconds: router, isMeasured: false))
+    }
+
+    @Test func roundaboutLanesFollowTheExitDirectionOnlyWhenItIsClear() {
+        func selected(_ angle: Double, _ lanes: [[String]]) -> [Int]? {
+            LaneGuidanceEngine.guidance(for: Maneuver(shapeIndex: 0, instruction: "Wjedź na rondo", type: 26,
+                lanes: lanes.enumerated().map { TurnLaneGuidance(id: $0.offset, indications: $0.element, valid: false) },
+                roundabout: RoundaboutGuidance(exitAngle: angle, clockwise: false, exitCount: 1)))?.selectedIndices
+        }
+        let lanes = [["left"], ["through"], ["through", "right"]]
+        #expect(selected(0, lanes) == [1, 2] && selected(90, lanes) == [2] && selected(270, lanes) == [0])
+        #expect(selected(45, lanes) == nil && selected(90, [["left"], ["through"]]) == nil)
     }
 
     @Test func fastestRouteDoesNotLoopAroundTheCityToSaveSeconds() throws {

@@ -7,6 +7,10 @@ nonisolated struct RouteFork: Equatable, Sendable {
     let end: Double
     /// Miejsce etykiety na wariancie, tuż za rozjazdem.
     let labelCoordinate: Coordinate
+    /// Różnica czasu do celu według silnika trasowania, liczona od rozjazdu. Bez danych o ruchu.
+    var routerSeconds: Double?
+    /// Różnica długości drogi do celu, liczona od rozjazdu. Ujemna, gdy wariant jest krótszy.
+    var extraDistance: Double?
 }
 
 nonisolated enum RouteAlternativeForks {
@@ -21,6 +25,8 @@ nonisolated enum RouteAlternativeForks {
         let base = RouteProgressGeometry(route)
         let other = RouteProgressGeometry(alternative)
         guard base.length > 0, other.length > 0 else { return [] }
+        let preparedBase = RoadRouteETA.PreparedRoute(route, geometry: base)
+        let preparedOther = RoadRouteETA.PreparedRoute(alternative, geometry: other)
 
         var forks: [RouteFork] = []
         var shared: Double?
@@ -33,7 +39,12 @@ nonisolated enum RouteAlternativeForks {
             guard let start = forkStart, otherDistance - forkDistance >= minimumLength,
                   let label = other.coordinate(at: forkDistance + min(250, (otherDistance - forkDistance) / 2))
             else { return }
-            forks.append(RouteFork(start: start, end: max(start, end), labelCoordinate: label))
+            let seconds = RoadRouteETA.estimate(alternative, prepared: preparedOther, from: forkDistance, traffic: nil)
+                - RoadRouteETA.estimate(route, prepared: preparedBase, from: start, traffic: nil)
+            let extra = (other.length - forkDistance) - (base.length - start)
+            forks.append(RouteFork(start: start, end: max(start, end), labelCoordinate: label,
+                                   routerSeconds: seconds.isFinite ? seconds : nil,
+                                   extraDistance: extra.isFinite ? extra : nil))
         }
 
         while distance <= other.length {

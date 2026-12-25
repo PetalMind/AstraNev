@@ -73,7 +73,7 @@ actor DetailedRoadGeometryCache {
     private var entries: [String: Entry] = [:]
 
     func graphics(for snapshot: DetailedRoadSnapshot, in query: DetailedRoadQuery) throws -> [DetailedRoadGraphic] {
-        let key = "road-surface-union-v4|" + snapshot.revision + "|" + query.id
+        let key = "road-surface-union-v5|" + snapshot.revision + "|" + query.id
         if var cached = entries[key] {
             cached.accessedAt = .now
             entries[key] = cached

@@ -19,8 +19,35 @@ nonisolated struct LaneGuidance: Sendable {
 }
 
 nonisolated enum LaneGuidanceEngine {
+    /// Silnik podaje strzałki na pasach przed rondem, ale często nie mówi, które prowadzą trasą.
+    /// Znamy kierunek zjazdu, więc wybieramy pasy z taką strzałką. Kierunek pośredni nie daje wyboru.
+    private static func roundaboutLanes(_ maneuver: Maneuver) -> [TurnLaneGuidance]? {
+        guard maneuver.kind == .roundaboutEnter, !maneuver.lanes.contains(where: { $0.valid || $0.active }),
+              let exit = maneuver.roundabout?.exitAngle, exit.isFinite else { return nil }
+        let angle = (exit.truncatingRemainder(dividingBy: 360) + 360).truncatingRemainder(dividingBy: 360)
+        let wanted: [String]
+        switch angle {
+        case 0...30, 330..<360: wanted = ["through", "straight"]
+        case 60...120: wanted = ["right"]
+        case 240...300: wanted = ["left"]
+        case 155...205: wanted = ["uturn", "u_turn", "reverse", "left"]
+        default: return nil
+        }
+        var lanes = maneuver.lanes
+        for index in lanes.indices {
+            let matching = lanes[index].indications.filter { indication in
+                wanted.contains { indication.lowercased().contains($0) }
+            }
+            guard !matching.isEmpty else { continue }
+            lanes[index].valid = true
+            lanes[index].validIndications = matching
+        }
+        let count = lanes.filter(\.valid).count
+        return count > 0 && count < lanes.count ? lanes : nil
+    }
+
     static func guidance(for maneuver: Maneuver) -> LaneGuidance? {
-        let lanes = maneuver.lanes
+        let lanes = roundaboutLanes(maneuver) ?? maneuver.lanes
         guard lanes.count >= 2, lanes.count <= 16 else { return nil }
         let active = lanes.indices.filter { lanes[$0].active }
         let valid = lanes.indices.filter { lanes[$0].valid || lanes[$0].active }

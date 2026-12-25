@@ -7,7 +7,7 @@ struct RouteOfferCard: View {
     let accept: () -> Void
     let dismiss: () -> Void
 
-    private var isFaster: Bool { (offer.minutesDifference ?? 0) < 0 }
+    private var isFaster: Bool { offer.difference?.isFaster == true }
     private var tint: Color { isFaster ? .astraSuccess : .astraRoute }
 
     var body: some View {
@@ -22,6 +22,11 @@ struct RouteOfferCard: View {
                         .font(.subheadline)
                         .foregroundStyle(Color.naviTextSecondary)
                         .lineLimit(2)
+                    if let details = offer.details {
+                        Text(details)
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Color.naviTextSecondary)
+                    }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)

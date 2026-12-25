@@ -129,7 +129,7 @@ def contracts():
                 tags['width:lanes:start']='3.2|3.2' if n==2 else '3.2'
                 tags['width:lanes:end']='3.2|0' if n==2 else '0'
         add('kontrakt-zrodla',f'{cls} · {profile} · ruch {direction} · strona {side} · oznaczenia {marked}',roads,
-            normalized=0 if profile=='błędne-pasy' else 2)
+            normalized=2)
     for a,b,direction in itertools.product(classes,classes,['yes','-1']):
         add('zmiana-klasy',f'Zmiana klasy {a} → {b} · ruch {direction}',
             [road([(-80,0),(0,0)],2,direction,a),road([(0,0),(80,0)],2,direction,b)],1,2,1)

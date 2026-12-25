@@ -85,8 +85,12 @@ extension ContentView {
     var currentStepGuidanceIsImmediate: Bool { currentStepGuidancePhase == .immediate }
 
     private var showsCurrentStepLaneGuidance: Bool {
-        isOnRoadDrivingLeg && navigationStore.state.status != .rerouting
-            && navigationStore.state.laneGuidance != nil && currentStepGuidancePhase >= .lanes
+        guard isOnRoadDrivingLeg, navigationStore.state.status != .rerouting,
+              let guidance = navigationStore.state.laneGuidance else { return false }
+        if currentStepGuidancePhase >= .lanes { return true }
+        // Gdy trzeba zmienić pas, kierowca widzi to już przy zapowiedzi manewru.
+        return currentStepGuidancePhase == .preparation && isCurrentStepGuidanceExpanded
+            && guidance.selectedIndices.count < guidance.lanes.count
     }
 
     private var showsNextStepGuidancePreview: Bool {
@@ -220,23 +224,21 @@ extension ContentView {
                 if let confidence = navigationStore.state.etaConfidence, confidence.level == .blocked {
                     AstraNotice(confidence.explanation, symbol: "info.circle")
                 }
+
+                AstraActionButton("Zakończ nawigację", symbol: "stop.fill", kind: .destructive) {
+                    navigationStore.stop()
+                }
+                .accessibilityHint("Kończy bieżącą podróż i prowadzenie do celu")
             }
             .padding(.horizontal, 18)
-            .padding(.top, 16)
+            .padding(.top, 8)
             .padding(.bottom, 20)
             // Przeciąganie nie może uruchomić akcji na odsłanianych kontrolkach,
             // a ukryte szczegóły nie trafiają do kolejności VoiceOver.
             .allowsHitTesting(detent != .peek && !isMapBottomSheetDragging)
             .accessibilityHidden(detent == .peek || isMapBottomSheetDragging || progress <= 0)
         } footer: { _, _ in
-            AstraActionButton("Zakończ nawigację", symbol: "stop.fill", kind: .destructive) {
-                navigationStore.stop()
-            }
-            .disabled(isMapBottomSheetDragging)
-            .accessibilityHint("Kończy bieżącą podróż i prowadzenie do celu")
-            .padding(.horizontal, 18)
-            .padding(.top, 8)
-            .padding(.bottom, 10)
+            EmptyView()
         }
     }
 
@@ -251,7 +253,7 @@ extension ContentView {
         let remaining = remainingDistance.map(distance) ?? "—"
         let traffic = journeyTrafficNote
 
-        return Button {
+        let summary = Button {
             // Puszczenie palca po przeciągnięciu nie może dodatkowo przełączyć panelu.
             guard !isMapBottomSheetDragging else { return }
             withAnimation(reduceMotion ? nil : AstraGlass.spring) {
@@ -259,26 +261,33 @@ extension ContentView {
                     : (navigationPanelDetent == .peek ? .medium : .expanded)
             }
         } label: {
-            HStack(alignment: .lastTextBaseline, spacing: compact ? 10 : 16) {
+            JourneyMetricsRow(metrics: [
                 AstraMetric(value: arrival, caption: "Przyjazd", tint: .accentColor,
-                            emphasis: compact ? .regular : .hero)
-                    .layoutPriority(1)
+                            emphasis: compact ? .compact : .regular),
                 AstraMetric(value: remainingTime.map(journeyMetricTime) ?? "—",
                             caption: traffic?.caption ?? "Pozostało", tint: traffic?.tint,
-                            emphasis: compact ? .compact : .regular)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                            emphasis: compact ? .compact : .regular),
                 AstraMetric(value: remaining, caption: "Do celu", emphasis: compact ? .compact : .regular)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .contentShape(Rectangle())
+            ])
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Przyjazd o \(arrival), pozostało \(duration), do celu \(remaining)"
             + (traffic.map { ". \($0.spoken)" } ?? ""))
         .accessibilityHint(navigationPanelDetent == .expanded
             ? "Zwiń opcje podróży" : "Rozwiń opcje podróży")
-        .padding(.horizontal, 22)
-        .padding(.bottom, compact ? 4 : 12)
+
+        return HStack(spacing: 14) {
+            summary
+            AstraIconButton("Zakończ nawigację", symbol: "xmark", tint: .astraDanger, size: compact ? 44 : 50) {
+                // Puszczenie palca po przeciągnięciu nie może zakończyć podróży.
+                guard !isMapBottomSheetDragging else { return }
+                navigationStore.stop()
+            }
+            .accessibilityHint("Kończy bieżącą podróż i prowadzenie do celu")
+        }
+        .padding(.leading, 22)
+        .padding(.trailing, 16)
+        .padding(.bottom, compact ? 4 : 8)
     }
 
     private var drivingNavigationDestination: some View {
@@ -726,16 +735,11 @@ extension ContentView {
             guard !isMapBottomSheetDragging else { return }
             navigationPanelDetent = detent == .expanded ? .medium : .expanded
         } label: {
-            HStack(alignment: .lastTextBaseline, spacing: 16) {
-                AstraMetric(value: remainingTime.map(arrivalTime) ?? "—", caption: "Przyjazd",
-                            tint: .accentColor, emphasis: .hero)
-                    .layoutPriority(1)
-                AstraMetric(value: remainingTime.map(journeyMetricTime) ?? "—", caption: "Pozostało")
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            JourneyMetricsRow(metrics: [
+                AstraMetric(value: remainingTime.map(arrivalTime) ?? "—", caption: "Przyjazd", tint: .accentColor),
+                AstraMetric(value: remainingTime.map(journeyMetricTime) ?? "—", caption: "Pozostało"),
                 AstraMetric(value: remainingDistance.map(distance) ?? "—", caption: "Do celu")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .contentShape(Rectangle())
+            ])
         }
         .buttonStyle(.plain)
         .accessibilityLabel(journeyETAAccessibilityLabel(time: remainingTime, distance: remainingDistance))
@@ -1490,4 +1494,25 @@ extension ContentView {
         .accessibilityLabel("Udostępnij trasę")
     }
 
+}
+
+/// Przyjazd, czas i dystans w równych odstępach, z liczbami i podpisami w jednej linii.
+/// Przy największym tekście trafiają pod siebie, żeby żadna liczba nie była ucięta.
+private struct JourneyMetricsRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let metrics: [AstraMetric]
+
+    var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
+        layout {
+            ForEach(metrics.indices, id: \.self) { index in
+                if index > 0, !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 10) }
+                metrics[index]
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
 }

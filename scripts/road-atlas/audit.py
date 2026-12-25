@@ -7,7 +7,7 @@ from shapely import points as make_points, covers as shape_covers, prepare
 
 COLORS = {True: dict(background='#182128',casing='#42434A',surface='#26282D',paint='#B8C6CB'),
           False: dict(background='#D5E3CF',casing='#D5D3CF',surface='#E8E9EC',paint='#FFFFFF')}
-KINDS=['casing','surface','junction','gore','edge','separator','center','sharedBoundary','arrow']
+KINDS=['casing','surface','junction','gore','edge','separator','center','divider','sharedBoundary','arrow']
 
 
 def audit(scene):

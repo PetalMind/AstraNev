@@ -133,7 +133,7 @@ struct DetailedRoadLifecycleCriticalTests {
             return
         }
         try await waitUntil("publikacja nawierzchni") { hasSurface(host.map) }
-        #expect(layers(host.map).count == 162)
+        #expect(layers(host.map).count == 180)
         #expect(layers(host.map).allSatisfy { $0.isVisible })
         try checkNavigationVisibility(on: host.map)
         // Another map renderer may install an overlay after initial setup.
@@ -165,6 +165,22 @@ struct DetailedRoadLifecycleCriticalTests {
         try await Task.sleep(for: .milliseconds(800))
         let requests = await provider.requests
         #expect(requests == (scenario == .freshCache ? 0 : 1))
+    }
+
+    @Test func laneCountsFollowOSMAndNeverInventContradictoryLanes() {
+        func lanes(_ tags: [String: String], _ road: String = "primary",
+                   _ direction: RoadDirectionality = .twoWay) -> [Int] {
+            let counts = RoadLaneCounts(tags: tags, roadClass: road, directionality: direction)
+            return [counts.backward, counts.shared, counts.forward, counts.undirected]
+        }
+        #expect(lanes(["lanes": "4"]) == [2, 0, 2, 0])
+        #expect(lanes(["lanes": "3"]) == [0, 0, 0, 3])
+        #expect(lanes(["lanes": "3", "lanes:forward": "2"]) == [1, 0, 2, 0])
+        #expect(lanes(["lanes": "4", "turn:lanes:forward": "left|through|right"]) == [1, 0, 3, 0])
+        #expect(lanes(["turn:lanes": "left|through|right"], "primary", .oneWayForward) == [0, 0, 3, 0])
+        #expect(lanes([:]) == [1, 0, 1, 0] && lanes([:], "motorway", .oneWayForward) == [0, 0, 2, 0])
+        #expect(lanes([:], "residential") == [0, 0, 0, 0] && lanes(["surface": "gravel"]) == [0, 0, 0, 0])
+        #expect(lanes(["lanes": "4", "lanes:forward": "1", "lanes:backward": "1"]) == [0, 0, 0, 0])
     }
 
     @Test func movingCameraAllowsAnInFlightDownloadToPublish() async throws {

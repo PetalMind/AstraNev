@@ -108,7 +108,15 @@ Propozycja wymaga oszczędności co najmniej:
 
 Przykład: przy pozostałych 20 minutach oszczędność musi wynosić co najmniej 3 minuty. Przy 8 minutach — co najmniej 2 minuty. Mechanizm działa podczas nawigacji, nie sortuje automatycznie zwykłych wariantów w początkowym podglądzie według TomTom.
 
-Warianty, na które można jeszcze skręcić, widać na mapie także podczas jazdy. `RouteAlternativeForks` wyznacza miejsca, w których wariant odchodzi od prowadzonej trasy i na nią wraca. Wariant znika, gdy do rozjazdu zostaje mniej niż 60 m lub 4 s jazdy. Etykieta za rozjazdem podaje różnicę całego czasu, na przykład „+3 min” albo „−5 min”. Pojawia się tylko przy porównywalnych danych nie starszych niż 5 minut; bez nich na mapie jest sama linia. Dotknięcie linii lub etykiety otwiera tę samą kartę z pytaniem.
+Warianty, na które można jeszcze skręcić, widać na mapie także podczas jazdy. `RouteAlternativeForks` wyznacza miejsca, w których wariant odchodzi od prowadzonej trasy i na nią wraca. Wariant znika, gdy do rozjazdu zostaje mniej niż 60 m lub 4 s jazdy. Etykieta za rozjazdem podaje różnicę czasu do celu, na przykład „3 min szybciej”, „5 min dłużej” albo „podobny czas”. Dotknięcie linii lub etykiety otwiera tę samą kartę z pytaniem, a na niej także różnicę długości.
+
+Od iOS 1.1.220 każdy narysowany wariant ma taką etykietę. Czas pochodzi z pierwszego dostępnego źródła:
+
+1. Porównanie z ruchem nie starsze niż 5 minut.
+2. Porównanie z ruchem z ostatnich 15 minut, jeżeli kierowca nie minął od tego czasu rozjazdu.
+3. Czasy silnika trasowania, liczone na obu trasach od najbliższego rozjazdu do celu.
+
+W dwóch ostatnich przypadkach etykieta ma dopisek „ok.”, a karta „bez danych o ruchu”. Aplikacja sama proponuje zmianę trasy wyłącznie na podstawie świeżego porównania z ruchem.
 
 TomTom nie zastępuje silnika trasowania i aplikacja nie zapisuje jego feedu do grafu Valhalli. Porównanie wariantów nie jest pełnym przeszukiwaniem wszystkich możliwych dróg z uwzględnieniem korków.
 

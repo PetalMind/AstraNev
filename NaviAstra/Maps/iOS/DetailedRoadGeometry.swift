@@ -2,7 +2,9 @@ import Foundation
 import CoreGraphics
 
 nonisolated struct DetailedRoadGraphic: Sendable {
-    enum Kind: String, Sendable { case casing, surface, junction, gore, edge, separator, center, sharedBoundary, arrow }
+    enum Kind: String, Sendable { case casing, surface, junction, gore, edge, separator, center, divider, sharedBoundary, arrow }
+    /// Połowa odstępu między środkami dwóch linii podwójnej osi, w metrach.
+    static let dividerHalfGap = 0.14
     let kind: Kind
     let level: Int
     let points: [DetailedRoad.Point]
@@ -183,16 +185,16 @@ nonisolated enum DetailedRoadGeometry {
                     for edge in edges where !selfIntersects(edge, closed: false) { try emit(.edge, edge, opacity: band.opacity) }
                     if road.lanes.count >= 2 {
                         for index in 1..<road.lanes.count {
-                            let a = road.lanes[index - 1], b = road.lanes[index]
-                            let kind: DetailedRoadGraphic.Kind = a.direction == .bothWays || b.direction == .bothWays ? .sharedBoundary
-                                : (a.direction != b.direction && a.direction != .unknown && b.direction != .unknown ? .center : .separator)
-                            let separator = offset(band.line, by: { road.boundaryOffset(after: index, at: $0) })
-                            guard !selfIntersects(separator, closed: false) else { continue }
-                            try emit(kind, separator, lane: b, opacity: band.opacity)
+                            let kind = road.boundaryKind(after: index)
+                            for shift in kind == .divider ? [-DetailedRoadGraphic.dividerHalfGap, DetailedRoadGraphic.dividerHalfGap] : [0] {
+                                let separator = offset(band.line, by: { road.boundaryOffset(after: index, at: $0) + shift })
+                                guard !selfIntersects(separator, closed: false) else { continue }
+                                try emit(kind, separator, lane: road.lanes[index], opacity: band.opacity)
+                            }
                         }
                     }
                 }
-                guard road.confidence == .exact else { continue }
+                // Wskazania skrętu są tu tylko wtedy, gdy zgadzają się z liczbą pasów z danych źródłowych.
                 for index in road.lanes.indices {
                     let lane = road.lanes[index]
                     guard !lane.turns.isEmpty else { continue }

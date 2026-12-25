@@ -25,7 +25,14 @@ DetailedRoadDataProvider
 
 `RoadDirectionality` rozróżnia drogę dwukierunkową, jednokierunkową zgodną z geometrią, jednokierunkową przeciwną, ruch odwracalny i nieznany kierunek. Jawne `oneway=no` ma pierwszeństwo nad domyślną jednokierunkowością autostrady lub ronda. `oneway=-1` odwraca fizyczną kolejność atrybutów pasów i orientację strzałek. Ruch odwracalny, naprzemienny oraz warunkowy nie dostaje stałych separatorów ani strzałek.
 
-Przy kompletnym opisie wymagamy zgodności `lanes = lanes:forward + lanes:backward + lanes:both_ways`. Pasy wspólne pozostają osobną grupą między kierunkami. Suma niespójna, ujemna albo przekraczająca limity powoduje użycie mapy bazowej. Sama liczba trzech pasów nie oznacza automatycznie podziału 2+1. Przy `driving_side=left` odwracamy kolejność grup.
+Liczbę pasów i ich kierunki ustala `RoadLaneCounts`, w kolejności od najpewniejszego źródła:
+
+1. `lanes:forward`, `lanes:backward` i `lanes:both_ways`. Gdy znany jest jeden kierunek i suma z `lanes`, drugi wynika z różnicy.
+2. Liczba pól w `turn:lanes` i `width:lanes`, także kierunkowych.
+3. Samo `lanes`: na drodze dwukierunkowej liczba parzysta dzieli się po równo. Trzy lub pięć pasów bez kierunków pozostaje bez osi jezdni, bo nie wiadomo, czy to 2+1, czy 1+2.
+4. Klasa drogi, gdy nie ma żadnego z powyższych tagów: dwukierunkowe `trunk`, `primary` i `secondary` dostają po jednym pasie w każdą stronę, a `motorway` dwa pasy. Droga nieutwardzona, `tertiary` i niższe klasy zostają bez linii, bo często nie mają ich też w terenie.
+
+Przy kompletnym opisie wymagamy zgodności `lanes = lanes:forward + lanes:backward + lanes:both_ways`. Pasy wspólne pozostają osobną grupą między kierunkami. Pas pod prąd na drodze jednokierunkowej, na przykład autobusowy, zachowuje swój kierunek. Suma niespójna, nieczytelna albo przekraczająca limity daje samą nawierzchnię bez linii; do iOS 1.1.219 taka droga znikała z warstwy. Przy `driving_side=left` odwracamy kolejność grup.
 
 Każdy pas przechowuje swój kierunek, numer w grupie, szerokość na początku i końcu oraz zweryfikowane wskazania skrętu. Fizyczny porządek pasów w modelu zawsze oznacza lewo → prawo wzdłuż osi OSM.
 
@@ -39,7 +46,7 @@ Hierarchia szerokości:
 2. Warianty `:start` / `:end`, także kierunkowe; szerokość płynnie zmienia się na całej długości odcinka. Zero na jednym końcu pozwala odwzorować pojawianie się lub zanik pasa.
 3. `width` z kompletnym modelem kierunków i bez sygnałów dodatkowych części jezdni. Podział wymaga również wiarygodnego zakresu szerokości pasa.
 4. Znana liczba pasów i umowna szerokość pojedynczego pasa. Pełne `width` nie jest automatycznie dzielone na pasy, jeśli może zawierać np. pasy rowerowe, parkowanie albo pobocza.
-5. Sama klasa drogi daje jedynie szacowaną nawierzchnię, bez separatorów i strzałek.
+5. Sama klasa drogi daje szacowaną nawierzchnię, a na głównych drogach także umowny podział opisany wyżej.
 
 Liczba pól szerokości musi być zgodna z liczbą pasów. Niespójny opis pozostaje w mapie bazowej. Puste pola mogą korzystać z heurystyki, ale obniżają jakość danych. Szerokość zbyt mała do wiarygodnego podziału daje samą nawierzchnię.
 
@@ -50,11 +57,13 @@ Liczba pól szerokości musi być zgodna z liczbą pasów. Niespójny opis pozos
 `RoadGeometryConfidence` ma poziomy `exact`, `derived`, `estimated` i `invalid`. `exact` oznacza kompletny opis wymiarów i kierunków w źródle, a nie dokładność geodezyjną OSM.
 
 - `exact`: nawierzchnia, separatory i strzałki z poprawnych danych skrętu.
-- `derived`: nawierzchnia i neutralne separatory, bez strzałek.
+- `derived`: nawierzchnia, separatory i strzałki, jeżeli liczba wskazań zgadza się z liczbą pasów. Położenie strzałki wynika z tych samych umownych szerokości co separatory.
 - `estimated`: sama nawierzchnia.
 - `invalid`: mapa bazowa; lokalny normalizator odrzuca taki odcinek, a warstwy MVT filtrują go po atrybucie.
 
 Powierzchnie i położenie separatorów powstają w metrach w lokalnym układzie geograficznym. Nawierzchnia jest sumą przekrojów segmentów i zaokrąglonych połączeń, normalizowaną operacjami CoreGraphics osobno dla każdego poziomu, mostu i sposobu renderowania. Wynik zachowuje wewnętrzne pierścienie, w tym wyspy rond. Obramowanie powstaje dopiero z końcowej powierzchni, dzięki czemu granice odcinków nie tworzą poprzecznych szwów. Samoprzecięcie offsetu może wyłączyć niebezpieczne oznaczenie, ale nie usuwa nawierzchni. Linie są przycinane do lokalnych masek w komórkach 64 m; krawędzie dodatkowo do obrysu powierzchni. Długie osie są przycinane do widoku przed budową przekrojów, z zachowaniem interpolacji szerokości i przesunięcia.
+
+Między pasami tego samego kierunku linia jest krótko przerywana, a w osi jezdni dwukierunkowej długo przerywana. Gdy po obu stronach osi są co najmniej dwa pasy, oś jest podwójna i ciągła (`divider`), tak jak zwykle maluje się ją na drogach 2+2. To nadal schemat, a nie odczyt oznakowania z drogi.
 
 Separatory zachowują ciągłość na zgodnych połączeniach dwóch odcinków. Przy złożonym skrzyżowaniu lub niepewnych danych wygaszają się przed jego środkiem. Linie są schematycznym podziałem na pasy, bez deklarowania prawnych zakazów ich przekraczania. `lane_markings=no` pozostawia nawierzchnię i wyłącza oznaczenia. Strzałki pojawiają się tylko przy rzeczywistym końcu odcinka OSM, a nie na sztucznym końcu części ograniczonej widokiem mapy lub przy każdym nowo wykrytym wlocie. Nie wskazują bieżącego pasa samochodu.
 

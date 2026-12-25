@@ -12,7 +12,7 @@ final class DetailedRoadRenderer {
     /// Rośnie przy każdej publikacji jezdni; sieć chodników przelicza maskę tylko wtedy.
     private(set) static var publication = 0
     private struct Plane: Hashable { let level: Int; let bridge: Bool }
-    private static let kinds: [DetailedRoadGraphic.Kind] = [.casing, .surface, .junction, .gore, .edge, .separator, .center, .sharedBoundary, .arrow]
+    private static let kinds: [DetailedRoadGraphic.Kind] = [.casing, .surface, .junction, .gore, .edge, .separator, .center, .divider, .sharedBoundary, .arrow]
     private let prefix = DetailedRoadRenderer.prefix
     private let provider: any DetailedRoadDataProvider
     private var layerIDs: [String] = []
@@ -358,20 +358,21 @@ final class DetailedRoadRenderer {
                     layer = symbol
                 } else {
                     let line = MLNLineStyleLayer(identifier: id, source: source)
+                    let solid = kind == .edge || kind == .divider
                     // Malowana linia kończy się równo; zaokrąglenie wydłużało kreski i zwężało przerwy.
-                    line.lineCap = NSExpression(forConstantValue: kind == .edge ? "round" : "butt"); line.lineJoin = NSExpression(forConstantValue: "round")
+                    line.lineCap = NSExpression(forConstantValue: solid ? "round" : "butt"); line.lineJoin = NSExpression(forConstantValue: "round")
                     line.lineWidth = MapSurfaceAppearance.lineWidth(meters: 0.12, minimum: 0.7, from: 16)
                     // coalesce preserves the existing contract for prepared vector tiles.
                     line.lineOpacity = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"],
                         16.8, 0, 18, ["*", kind == .edge ? 0.65 : 0.88,
                             ["coalesce", ["get", "paintOpacity"], 1]]])
-                    if kind != .edge { line.lineDashPattern = NSExpression(forConstantValue: kind == .separator ? [16, 24] : [22, 14]) }
+                    if !solid { line.lineDashPattern = NSExpression(forConstantValue: kind == .separator ? [16, 24] : [22, 14]) }
                     layer = line
                 }
                 layer.sourceLayerIdentifier = sourceLayers[group]
                 layer.minimumZoomLevel = 16
                 layer.isVisible = renderingEnabled
-                let confidences = kind == .arrow ? ["exact"] : (group == .surface ? ["exact", "derived", "estimated"] : ["exact", "derived"])
+                let confidences = (group == .surface ? ["exact", "derived", "estimated"] : ["exact", "derived"])
                 let attributes = NSPredicate(format: "kind == %@ AND level == %d AND confidence IN %@ AND renderLevel != %@",
                                              kind.rawValue, level, confidences, "underground")
                 let elevation = NSPredicate(format: bridge ? "bridge == YES" : "bridge != YES")

@@ -19,6 +19,8 @@ final class RouteChoiceTracker {
 
     /// Porównanie ruchu odświeża się najczęściej co trzy minuty.
     static let estimateLifetime: TimeInterval = 300
+    /// Starszy pomiar nadal mówi więcej niż same czasy trasy, ale jest już przybliżeniem.
+    static let approximateLifetime: TimeInterval = 900
 
     var key: Key?
     var forks: [UUID: [RouteFork]] = [:]
@@ -30,6 +32,19 @@ final class RouteChoiceTracker {
     /// Odrzucona propozycja wraca dopiero po przerwie albo przy wyraźnie większym zysku.
     var quietUntil = Date.distantPast
     var quietSavings = 0.0
+
+    static func difference(estimate: Estimate?, fork: RouteFork, forks: [RouteFork], traveled: Double,
+                           at now: Date = Date()) -> RouteTimeDifference? {
+        if let estimate, estimate.seconds.isFinite {
+            let age = now.timeIntervalSince(estimate.measuredAt)
+            // Po minięciu rozjazdu część różnicy już przepadła i liczba byłaby nieprawdziwa.
+            let passed = forks.contains { $0.start > estimate.traveled && $0.start <= traveled }
+            if !passed, age <= approximateLifetime {
+                return RouteTimeDifference(seconds: estimate.seconds, isMeasured: age <= estimateLifetime)
+            }
+        }
+        return fork.routerSeconds.map { RouteTimeDifference(seconds: $0, isMeasured: false) }
+    }
 
     func reset() {
         forkTask?.cancel()
@@ -95,23 +110,17 @@ extension NavigationSession {
         return task
     }
 
-    /// Na starcie jazdy używamy czasów z podglądu, a bez źródła ruchu samych czasów trasy.
+    /// Na starcie jazdy używamy pomiarów z podglądu. Bez nich etykieta korzysta z czasów trasy.
     private func seedRouteEstimates(for route: NavigationRoute) {
         routeChoices.forks = [:]
         routeChoices.estimates = [:]
         routeChoices.measurements = [:]
         let traveled = state.progress?.traveledDistance ?? 0
         for alternative in state.alternatives {
-            let seconds: Double
-            if let current = route.freshTrafficPreviewEstimate(),
-               let other = alternative.freshTrafficPreviewEstimate() {
-                seconds = other.travelTime - current.travelTime
-            } else if trafficProvider == nil, traveled < 200 {
-                seconds = alternative.expectedTravelTime - route.expectedTravelTime
-            } else {
-                continue
-            }
-            routeChoices.estimates[alternative.id] = .init(seconds: seconds, measuredAt: Date(), traveled: traveled)
+            guard let current = route.freshTrafficPreviewEstimate(),
+                  let other = alternative.freshTrafficPreviewEstimate() else { continue }
+            routeChoices.estimates[alternative.id] = .init(seconds: other.travelTime - current.travelTime,
+                                                           measuredAt: Date(), traveled: traveled)
         }
     }
 
@@ -122,22 +131,18 @@ extension NavigationSession {
                                           speed: state.location?.speed ?? 0)
     }
 
-    private func minutesDifference(to routeID: UUID) -> Int? {
-        guard let estimate = routeChoices.estimates[routeID],
-              Date().timeIntervalSince(estimate.measuredAt) <= RouteChoiceTracker.estimateLifetime
-                || trafficProvider == nil else { return nil }
-        // Po minięciu rozjazdu część różnicy już przepadła i liczba byłaby nieprawdziwa.
-        let traveled = state.progress?.traveledDistance ?? 0
-        let passed = routeChoices.forks[routeID]?.contains { $0.start > estimate.traveled && $0.start <= traveled }
-        guard passed != true else { return nil }
-        return Int((estimate.seconds / 60).rounded())
+    /// Najpierw pomiar ruchu, potem starszy pomiar, na końcu czasy trasy od najbliższego rozjazdu.
+    private func timeDifference(to routeID: UUID, from fork: RouteFork) -> RouteTimeDifference? {
+        RouteChoiceTracker.difference(estimate: routeChoices.estimates[routeID], fork: fork,
+                                      forks: routeChoices.forks[routeID] ?? [],
+                                      traveled: state.progress?.traveledDistance ?? 0)
     }
 
     private func publishAlternativeMarkers() {
         let markers = choosesRoutesWhileDriving ? state.alternatives.compactMap { route -> RouteAlternativeMarker? in
             guard let fork = reachableFork(to: route.id) else { return nil }
             return RouteAlternativeMarker(routeID: route.id, coordinate: fork.labelCoordinate,
-                                          minutesDifference: minutesDifference(to: route.id))
+                                          difference: timeDifference(to: route.id, from: fork))
         } : []
         if state.alternativeMarkers != markers { state.alternativeMarkers = markers }
         if let offer = state.routeOffer, !markers.contains(where: { $0.routeID == offer.routeID }) {
@@ -183,13 +188,15 @@ extension NavigationSession {
     private func presentRouteOffer(for routeID: UUID, requestedByDriver: Bool) {
         guard choosesRoutesWhileDriving, let current = state.route,
               state.alternativeMarkers.contains(where: { $0.routeID == routeID }),
-              let alternative = state.alternatives.first(where: { $0.id == routeID }) else { return }
+              let alternative = state.alternatives.first(where: { $0.id == routeID }),
+              let fork = reachableFork(to: routeID) else { return }
         // Pytanie wybrane przez kierowcę nie może zniknąć pod automatycznym.
         if !requestedByDriver, state.routeOffer?.requestedByDriver == true { return }
         let duration = appIsForeground ? Self.offerDuration : Self.backgroundOfferDuration
         let now = Date()
         let offer = RouteOffer(routeID: routeID, currentRouteID: current.id,
-                               minutesDifference: minutesDifference(to: routeID),
+                               difference: timeDifference(to: routeID, from: fork),
+                               extraDistance: fork.extraDistance,
                                road: Self.distinctiveRoad(of: alternative, comparedWith: current),
                                requestedByDriver: requestedByDriver,
                                startedAt: now, expiresAt: now.addingTimeInterval(duration))
