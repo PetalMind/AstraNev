@@ -34,6 +34,20 @@ nonisolated enum VoiceGuidancePhrases {
         return value == 1 ? "minutę" : "\(value) \(plural(value, one: "minutę", few: "minuty", many: "minut"))"
     }
 
+    /// "sześćdziesięciu" after "do". The system voice reads digits only in the nominative.
+    static func genitive(_ value: Int) -> String {
+        guard (1...199).contains(value) else { return String(value) }
+        let units = ["", "jednego", "dwóch", "trzech", "czterech", "pięciu", "sześciu", "siedmiu", "ośmiu", "dziewięciu",
+                     "dziesięciu", "jedenastu", "dwunastu", "trzynastu", "czternastu", "piętnastu", "szesnastu",
+                     "siedemnastu", "osiemnastu", "dziewiętnastu"]
+        let tens = ["", "", "dwudziestu", "trzydziestu", "czterdziestu", "pięćdziesięciu", "sześćdziesięciu",
+                    "siedemdziesięciu", "osiemdziesięciu", "dziewięćdziesięciu"]
+        let rest = value % 100
+        var words = value >= 100 ? ["stu"] : []
+        words += rest < 20 ? [units[rest]] : [tens[rest / 10], rest % 10 == 1 ? "jeden" : units[rest % 10]]
+        return words.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
     /// Joins an optional distance with a sentence that starts with a capital letter.
     static func sentence(_ text: String, distance: Double?) -> String {
         guard let prefix = distance.flatMap(distancePrefix), let first = text.first else { return text }
@@ -178,7 +192,7 @@ nonisolated enum VoiceGuidancePhrases {
     // MARK: Alerts
 
     static func alert(_ alert: RoadSafetyAlert) -> String {
-        let limit = alert.speedLimitKph.map { ", ograniczenie do \($0)" } ?? ""
+        let limit = alert.speedLimitKph.map { ", ograniczenie do \(genitive($0))" } ?? ""
         switch alert.type {
         case .speedCamera: return "Fotoradar" + limit
         case .averageSpeedStart: return "Początek odcinkowego pomiaru prędkości" + limit
@@ -186,9 +200,9 @@ nonisolated enum VoiceGuidancePhrases {
         case .redLightCamera: return "Kamera na światłach"
         case .stopSign: return "Znak STOP"
         case .speedLimitSign where alert.signCode?.hasSuffix("B-34") != true:
-            return alert.speedLimitKph.map { "Ograniczenie prędkości do \($0)" } ?? alert.title
+            return alert.speedLimitKph.map { "Ograniczenie prędkości do \(genitive($0))" } ?? alert.title
         case .speedLimitChange:
-            return alert.speedLimitKph.map { "Ograniczenie prędkości do \($0)" } ?? alert.title
+            return alert.speedLimitKph.map { "Ograniczenie prędkości do \(genitive($0))" } ?? alert.title
         default: return alert.title
         }
     }

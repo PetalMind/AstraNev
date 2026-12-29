@@ -49,7 +49,7 @@ Alerty trasy (`RoadSafetyAlert`) są kwalifikowane według typu ustawieniem gada
 
 Zdarzenie ma jedno ostrzeżenie w odległości `max(400, min(1200, v × 35))` m. Kontrole prędkości mają drugie, krótkie przypomnienie w odległości `max(60, min(220, v × 6))` m. Reguły są w `RoadAlertVoicePolicy`. Alerty drogowe są dopasowane do geometrii trasy.
 
-Przekroczenie ograniczenia o więcej niż 10 km/h przez co najmniej 5 sekund wywołuje „Zwolnij. Ograniczenie do 50.”. Dla tego samego ograniczenia przypomnienie wraca najwcześniej po 5 minutach, dla innego po minucie. Wyłącza je przełącznik ostrzeżeń o prędkości.
+Przekroczenie ograniczenia o więcej niż 10 km/h przez co najmniej 5 sekund wywołuje „Zwolnij. Ograniczenie do pięćdziesięciu.”. Dla tego samego ograniczenia przypomnienie wraca najwcześniej po 5 minutach, dla innego po minucie. Wyłącza je przełącznik ostrzeżeń o prędkości.
 
 Incydenty ruchu (`TrafficIncident`) mogą dodać wypadek, mgłę, niebezpieczne warunki, deszcz, oblodzenie, korek, zamknięty pas/drogę, roboty, wiatr, podtopienie, objazd lub unieruchomiony pojazd. Incydent musi być z aktualnego, maksymalnie 180-sekundowego obrazu ruchu i znajdować się przed użytkownikiem, w tej samej odległości ostrzegania. Gdy dostawca nie podał dystansu po trasie, geometria musi dać się dopasować do trasy z tolerancją 120 m. Komunikat o korku podaje odległość, a przy opóźnieniu od 2 minut także jego długość. Opis od dostawcy danych pozostaje na ekranie i nie jest odczytywany.
 

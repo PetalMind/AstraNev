@@ -2,6 +2,8 @@
 
 Natywna aplikacja nawigacyjna dla iOS w SwiftUI. Mapa używa MapLibre Native i kafli OpenFreeMap.
 
+W iOS 1.1.223 (225) głos odmienia ograniczenia prędkości po polsku, na przykład „Ograniczenie do sześćdziesięciu”. Dotyczy to przypomnienia o prędkości, fotoradarów, odcinkowych pomiarów i znaków. [Komunikaty głosowe](docs/AUDIO.md).
+
 W iOS 1.1.222 (224) różnicę czasu alternatywnej trasy widać podczas jazdy już przed rozjazdem. Etykieta, na przykład „ok. 3 min dłużej”, stoi na początku tej drogi i przesuwa się tak, żeby zostać na ekranie. Wcześniej stała 250 m dalej, więc w mieście pokazywała się za późno. [Alternatywne trasy](docs/CAR_ROUTING.md#wybór-szybszego-wariantu-podczas-jazdy).
 
 W iOS 1.1.221 (223) aplikacja pokazuje przed dojazdem, gdzie zaparkować przy celu: do trzech parkingów i miejsc przy ulicy z informacją o opłacie i czasem dojścia. Po zaparkowaniu prowadzi pieszo do właściwego celu. Porównuje też godziny otwarcia celu z godziną przyjazdu i uprzedza, gdy miejsce będzie zamknięte. [Parking przy celu](docs/PLACES.md#parking-przy-celu), [godziny o przyjeździe](docs/PLACES.md#godziny-otwarcia-o-przyjeździe).

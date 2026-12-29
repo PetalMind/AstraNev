@@ -366,7 +366,7 @@ final class VoiceGuidanceEngine {
 
     func announceSpeedLimitExceeded(limit: Int, at date: Date) {
         scheduler.enqueue(key: "speed-limit|\(limit)|\(Int(date.timeIntervalSince1970))",
-                          text: "Zwolnij. Ograniczenie do \(limit).", priority: .safety)
+                          text: "Zwolnij. Ograniczenie do \(VoiceGuidancePhrases.genitive(limit)).", priority: .safety)
     }
 
     private func voiceEventKind(for type: RoadAlertType) -> String {
