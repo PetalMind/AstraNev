@@ -38,8 +38,29 @@ final class NavigationStreetLabels {
         visibleUpcomingID = nil
     }
 
+    /// Mapa widoczna między panelami i kontrolkami.
+    static func freeArea(on map: MLNMapView, padding: CameraPadding) -> CGRect {
+        CGRect(x: max(12, padding.left), y: max(12, padding.top),
+               width: max(0, Double(map.bounds.width) - max(12, padding.left) - max(56, padding.right)),
+               height: max(0, Double(map.bounds.height) - max(12, padding.top) - max(12, padding.bottom)))
+    }
+
+    /// Strzałka auta oraz prędkość i limit, których etykiety nie mogą zasłonić.
+    static func reservedFrames(on map: MLNMapView, state: NavigationState, padding: CameraPadding) -> [CGRect] {
+        var frames: [CGRect] = []
+        if let location = state.cameraLocation ?? state.location {
+            let puck = map.convert(location.coordinate.cl, toPointTo: map)
+            frames.append(CGRect(x: puck.x - 28, y: puck.y - 32, width: 56, height: 64))
+        }
+        if state.transportMode == .car, map.bounds.height >= 500 {
+            // Prędkość i limit pod kartą manewru; na szerokim ekranie kontrolki mają najwyżej 560 pt.
+            frames.append(CGRect(x: max(0, (map.bounds.width - 560) / 2), y: padding.top - 20, width: 108, height: 170))
+        }
+        return frames
+    }
+
     func update(on map: MLNMapView, state: NavigationState, padding: CameraPadding,
-                currentStreet: String?, currentStreetFrame: CGRect?, dark: Bool, enabled: Bool) {
+                currentStreet: String?, currentStreetFrame: CGRect?, routeLabelFrames: [CGRect], dark: Bool, enabled: Bool) {
         // These callouts explain an active driving decision. Ordinary map labels
         // remain available when browsing, rerouting, or showing the route overview.
         guard enabled, state.status == .navigating, state.cameraState.usesNavigationPerspective,
@@ -94,9 +115,7 @@ final class NavigationStreetLabels {
         }
         overlay.frame = map.bounds
         overlay.isHidden = false
-        let safe = CGRect(x: max(12, padding.left), y: max(12, padding.top),
-                          width: max(0, Double(map.bounds.width) - max(12, padding.left) - max(56, padding.right)),
-                          height: max(0, Double(map.bounds.height) - max(12, padding.top) - max(12, padding.bottom)))
+        let safe = Self.freeArea(on: map, padding: padding)
         guard safe.width > 80, safe.height > 70 else {
             overlay.isHidden = true
             return
@@ -162,15 +181,7 @@ final class NavigationStreetLabels {
         }
         var placements: [Placement] = []
         var usedNames = Set<String>()
-        var occupied: [CGRect] = []
-        if let location = state.cameraLocation ?? state.location {
-            let puck = map.convert(location.coordinate.cl, toPointTo: map)
-            occupied.append(CGRect(x: puck.x - 28, y: puck.y - 32, width: 56, height: 64))
-        }
-        if state.transportMode == .car, map.bounds.height >= 500 {
-            // Prędkość i limit pod kartą manewru; na szerokim ekranie kontrolki mają najwyżej 560 pt.
-            occupied.append(CGRect(x: max(0, (map.bounds.width - 560) / 2), y: padding.top - 20, width: 108, height: 170))
-        }
+        var occupied = Self.reservedFrames(on: map, state: state, padding: padding) + routeLabelFrames
         if let currentStreetFrame { occupied.append(currentStreetFrame.insetBy(dx: -6, dy: -6)) }
         // Reserve room for the road after the turn before placing contextual labels.
         if let upcoming, let rawName = upcoming.streetName {

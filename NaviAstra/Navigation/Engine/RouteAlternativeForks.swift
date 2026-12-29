@@ -5,8 +5,9 @@ import Foundation
 nonisolated struct RouteFork: Equatable, Sendable {
     let start: Double
     let end: Double
-    /// Miejsce etykiety na wariancie, tuż za rozjazdem.
+    /// Miejsce etykiety, gdy na ekranie nie widać jeszcze wariantu.
     let labelCoordinate: Coordinate
+    let labelPath: RouteLabelPath
     /// Różnica czasu do celu według silnika trasowania, liczona od rozjazdu. Bez danych o ruchu.
     var routerSeconds: Double?
     /// Różnica długości drogi do celu, liczona od rozjazdu. Ujemna, gdy wariant jest krótszy.
@@ -43,6 +44,8 @@ nonisolated enum RouteAlternativeForks {
                 - RoadRouteETA.estimate(route, prepared: preparedBase, from: start, traffic: nil)
             let extra = (other.length - forkDistance) - (base.length - start)
             forks.append(RouteFork(start: start, end: max(start, end), labelCoordinate: label,
+                                   labelPath: labelPath(on: other, from: forkDistance, through: otherDistance,
+                                                        beside: base, from: start, through: end),
                                    routerSeconds: seconds.isFinite ? seconds : nil,
                                    extraDistance: extra.isFinite ? extra : nil))
         }
@@ -86,6 +89,24 @@ nonisolated enum RouteAlternativeForks {
         }
         if forkStart != nil { close(at: base.length, through: other.length) }
         return forks
+    }
+
+    /// Rozjazd jest wykrywany z dokładnością do kilkudziesięciu metrów. Etykieta potrzebuje miejsca,
+    /// w którym drogi naprawdę się rozchodzą, bo w mieście tyle zajmuje pół ekranu.
+    private static func labelPath(on other: RouteProgressGeometry, from forkDistance: Double, through otherEnd: Double,
+                                  beside base: RouteProgressGeometry, from start: Double,
+                                  through end: Double) -> RouteLabelPath {
+        var origin = max(0, forkDistance - step * 2)
+        while origin < forkDistance, let point = other.coordinate(at: origin),
+              let projection = base.project(point, within: sharedDistance), projection.distanceFromRoute <= 8 {
+            origin += 5
+        }
+        let drivenOrigin = max(0, start - step * 2)
+        let approach = [200.0, 100, 50, 0].map { max(0, drivenOrigin - $0) }
+        let ahead = RouteLabelPlacement.offsets(through: end - drivenOrigin).map { drivenOrigin + $0 } + [end]
+        return RouteLabelPath(
+            branch: RouteLabelPlacement.offsets(through: otherEnd - origin).compactMap { other.coordinate(at: origin + $0) },
+            driven: (approach + ahead).compactMap { base.coordinate(at: $0) })
     }
 
     /// Najbliższy rozjazd, do którego kierowca jeszcze zdąży dojechać. `nil`, gdy wariant biegnie

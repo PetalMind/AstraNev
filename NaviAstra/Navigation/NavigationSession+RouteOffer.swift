@@ -142,6 +142,7 @@ extension NavigationSession {
         let markers = choosesRoutesWhileDriving ? state.alternatives.compactMap { route -> RouteAlternativeMarker? in
             guard let fork = reachableFork(to: route.id) else { return nil }
             return RouteAlternativeMarker(routeID: route.id, coordinate: fork.labelCoordinate,
+                                          labelPath: fork.labelPath,
                                           difference: timeDifference(to: route.id, from: fork))
         } : []
         if state.alternativeMarkers != markers { state.alternativeMarkers = markers }

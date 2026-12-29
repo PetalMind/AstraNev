@@ -728,6 +728,7 @@ struct MapLibreView: UIViewRepresentable {
             streetLabels.update(on: map, state: parent.state, padding: parent.viewportPadding,
                                 currentStreet: currentStreetLabel.visibleName,
                                 currentStreetFrame: currentStreetLabel.frame(in: map),
+                                routeLabelFrames: routeLayerRenderer.drivingLabelFrames(on: map),
                                 dark: usesDarkMapAppearance,
                                 enabled: parent.scene.energyPolicy.mapRenderingEnabled
                                     && parent.state.transportMode == .car
@@ -757,6 +758,7 @@ struct MapLibreView: UIViewRepresentable {
             guard now - lastFollowDetailRefresh >= 0.1 else { return }
             lastFollowDetailRefresh = now
             if !following { refreshWhileMoving(mapView, now: now) }
+            routeLayerRenderer.placeDrivingLabels(on: mapView, state: parent.state, padding: parent.viewportPadding)
             navigationStyle.updateBuildingFacadeVisibility(on: mapView, settings: parent.settings,
                 dark: usesDarkMapAppearance, renderingEnabled: parent.scene.energyPolicy.mapRenderingEnabled)
             updatePOIZoomDensity(on: mapView)
@@ -1010,6 +1012,7 @@ struct MapLibreView: UIViewRepresentable {
                                                            colorScheme: mapColorScheme, previousStatus: lastStatus)
             weatherRenderer.update(map: map, configuration: parent.scene.weather, samples: parent.scene.weatherSamples)
             routeLayerRenderer.updateRoutes(on: map, context: routeLayerContext)
+            routeLayerRenderer.placeDrivingLabels(on: map, state: parent.state, padding: parent.viewportPadding)
             updateTrafficLine(on: map)
             updateTrafficRasterLayer(on: map)
             if showsOnlyRouteEndpoints {

@@ -67,6 +67,8 @@ final class RouteLayerRenderer {
     private var routeETAMapItems: [RouteETAMapItem] = []
     private var shownRouteETAMarkers: [RouteETAMarkerData]?
     private var shownRouteETAMarkerDark: Bool?
+    /// Wybrane miejsce etykiety wariantu. Zostaje, gdy zmienia się sam tekst.
+    private var drivingLabelPlacements: [UUID: (path: RouteLabelPath, index: Int)] = [:]
     private var incidentLinesByID: [String: [StyledLine]] = [:]
     private var incidentLineRenderItems: [IncidentLineRenderItem] = []
     private var activeRouteSource: MLNShapeSource?
@@ -163,7 +165,7 @@ final class RouteLayerRenderer {
         map.removeAnnotations(routeETAMapItems.map(\.annotation))
         routeETAMapItems = markers.map { data in
             let annotation = MLNPointAnnotation()
-            annotation.coordinate = data.coordinate.cl
+            annotation.coordinate = placedCoordinate(of: data).cl
             annotation.title = data.timeText
             annotation.subtitle = data.isSelected ? "Wybrana trasa" : "Alternatywna trasa"
             return RouteETAMapItem(data: data, annotation: annotation)
@@ -173,11 +175,76 @@ final class RouteLayerRenderer {
         map.addAnnotations(routeETAMapItems.map(\.annotation))
     }
 
+    private static func labelFont(isSelected: Bool) -> UIFont {
+        .systemFont(ofSize: 12, weight: isSelected ? .bold : .semibold)
+    }
+
+    private static func labelSize(of data: RouteETAMarkerData) -> CGSize {
+        let text = (data.timeText as NSString).size(withAttributes: [.font: labelFont(isSelected: data.isSelected)])
+        return CGSize(width: max(58, ceil(text.width) + 22), height: 30)
+    }
+
+    private func placedCoordinate(of data: RouteETAMarkerData) -> Coordinate {
+        guard let path = data.labelPath, let placement = drivingLabelPlacements[data.routeID],
+              placement.path == path, path.branch.indices.contains(placement.index) else { return data.coordinate }
+        return path.branch[placement.index]
+    }
+
+    /// Przesuwa etykiety wariantów na widoczną część drogi za rozjazdem. Stałe miejsce kilkaset
+    /// metrów dalej wypadało poza ekran, dopóki kierowca nie minął rozjazdu.
+    func placeDrivingLabels(on map: MLNMapView, state: NavigationState, padding: CameraPadding) {
+        let items = routeETAMapItems.filter { $0.data.labelPath != nil }
+        let routeIDs = Set(items.map(\.data.routeID))
+        if drivingLabelPlacements.contains(where: { !routeIDs.contains($0.key) }) {
+            drivingLabelPlacements = drivingLabelPlacements.filter { routeIDs.contains($0.key) }
+        }
+        guard !items.isEmpty, state.status == .navigating else { return }
+        let safe = NavigationStreetLabels.freeArea(on: map, padding: padding)
+        var occupied = NavigationStreetLabels.reservedFrames(on: map, state: state, padding: padding)
+
+        for item in items {
+            guard let path = item.data.labelPath else { continue }
+            let known = drivingLabelPlacements[item.data.routeID].flatMap { $0.path == path ? $0.index : nil }
+            let size = Self.labelSize(of: item.data)
+            let index = RouteLabelPlacement.index(branch: path.branch.map { screenPoint(of: $0, on: map) },
+                                                  driven: path.driven.map { screenPoint(of: $0, on: map) },
+                                                  size: size, safe: safe, occupied: occupied, current: known)
+            drivingLabelPlacements[item.data.routeID] = index.map { (path: path, index: $0) }
+            let coordinate = placedCoordinate(of: item.data).cl
+            if item.annotation.coordinate.latitude != coordinate.latitude
+                || item.annotation.coordinate.longitude != coordinate.longitude {
+                item.annotation.coordinate = coordinate
+            }
+            if index != nil {
+                occupied.append(RouteLabelPlacement.frame(at: map.convert(coordinate, toPointTo: map), size: size)
+                    .insetBy(dx: -6, dy: -6))
+            }
+        }
+    }
+
+    /// Miejsca zajęte przez etykiety wariantów, żeby nazwy ulic ich nie zasłaniały.
+    func drivingLabelFrames(on map: MLNMapView) -> [CGRect] {
+        routeETAMapItems.filter { $0.data.labelPath != nil }.map {
+            RouteLabelPlacement.frame(at: map.convert($0.annotation.coordinate, toPointTo: map),
+                                      size: Self.labelSize(of: $0.data)).insetBy(dx: -6, dy: -6)
+        }
+    }
+
+    /// Punkt za kamerą pochylonej mapy potrafi trafić na ekran jako odbicie. Zamiana w drugą stronę to wykrywa.
+    private func screenPoint(of coordinate: Coordinate, on map: MLNMapView) -> CGPoint? {
+        let point = map.convert(coordinate.cl, toPointTo: map)
+        guard point.x.isFinite, point.y.isFinite else { return nil }
+        let returned = map.convert(point, toCoordinateFrom: map)
+        guard returned.latitude.isFinite, returned.longitude.isFinite else { return nil }
+        let center = Coordinate(latitude: map.centerCoordinate.latitude, longitude: map.centerCoordinate.longitude)
+        let error = Coordinate(latitude: returned.latitude, longitude: returned.longitude).distance(to: coordinate)
+        return error <= 20 + center.distance(to: coordinate) * 0.05 ? point : nil
+    }
+
     func annotationView(for annotation: MLNAnnotation, on _: MLNMapView) -> MLNAnnotationView? {
         guard let item = routeETAMapItems.first(where: { $0.annotation === annotation }) else { return nil }
-        let width = max(58, CGFloat(item.data.timeText.count) * 7.5 + 20)
         let marker = MLNAnnotationView(reuseIdentifier: "route-eta")
-        marker.frame = CGRect(x: 0, y: 0, width: width, height: 30)
+        marker.frame = CGRect(origin: .zero, size: Self.labelSize(of: item.data))
         marker.centerOffset = CGVector(dx: 0, dy: -3)
         let dark = parent.colorScheme == .dark
         let background = item.data.isSelected
@@ -197,7 +264,7 @@ final class RouteLayerRenderer {
         label.text = item.data.timeText
         label.textAlignment = .center
         label.textColor = .white
-        label.font = .systemFont(ofSize: 12, weight: item.data.isSelected ? .bold : .semibold)
+        label.font = Self.labelFont(isSelected: item.data.isSelected)
         marker.addSubview(label)
         marker.isAccessibilityElement = true
         marker.accessibilityLabel = item.data.accessibilityText
@@ -220,13 +287,9 @@ final class RouteLayerRenderer {
 
     func containsETAMarker(at point: CGPoint, on map: MLNMapView) -> Bool {
         routeETAMapItems.contains { item in
-            let width = max(58, CGFloat(item.data.timeText.count) * 7.5 + 20)
             let coordinatePoint = map.convert(item.annotation.coordinate, toPointTo: map)
-            let frame = CGRect(x: coordinatePoint.x - width / 2,
-                               y: coordinatePoint.y - 18,
-                               width: width,
-                               height: 30).insetBy(dx: -4, dy: -4)
-            return frame.contains(point)
+            return RouteLabelPlacement.frame(at: coordinatePoint, size: Self.labelSize(of: item.data))
+                .insetBy(dx: -4, dy: -4).contains(point)
         }
     }
 

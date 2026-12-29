@@ -118,6 +118,8 @@ Od iOS 1.1.220 każdy narysowany wariant ma taką etykietę. Czas pochodzi z pie
 
 W dwóch ostatnich przypadkach etykieta ma dopisek „ok.”, a karta „bez danych o ruchu”. Aplikacja sama proponuje zmianę trasy wyłącznie na podstawie świeżego porównania z ruchem.
 
+Od iOS 1.1.222 etykieta pojawia się, gdy tylko początek wariantu wejdzie na ekran. `RouteLabelPlacement` wybiera pierwsze miejsce za rozjazdem, w którym etykieta mieści się między panelami i nie zasłania prowadzonej trasy, strzałki ani prędkości. Gdy takiego miejsca nie ma, bierze najlepsze z widocznych. Etykieta zostaje w miejscu, dopóki jest ono dobre. Wcześniej stała zawsze 250 m za rozjazdem, a w mieście mapa zwykle nie pokazuje tak odległej drogi.
+
 TomTom nie zastępuje silnika trasowania i aplikacja nie zapisuje jego feedu do grafu Valhalli. Porównanie wariantów nie jest pełnym przeszukiwaniem wszystkich możliwych dróg z uwzględnieniem korków.
 
 ## 7. Czas przejazdu i przewidywany przyjazd
@@ -200,7 +202,7 @@ Po rozpoczęciu jazdy dopasowuje GPS do drogi i aktualizuje ETA. Dostępny ruch 
 | Ruch, ranking i ETA | [NavigationSession+Traffic.swift](../NaviAstra/Navigation/NavigationSession+Traffic.swift), [RouteTrafficMonitor.swift](../NaviAstra/Traffic/RouteTrafficMonitor.swift) |
 | Tempo jazdy i postęp | [NavigationSession+Progress.swift](../NaviAstra/Navigation/NavigationSession+Progress.swift) |
 | Jazda bez GPS | [SignalLossPrediction.swift](../NaviAstra/Navigation/Engine/SignalLossPrediction.swift), [NavigationSession+SignalLoss.swift](../NaviAstra/Navigation/NavigationSession+SignalLoss.swift) |
-| Warianty i pytanie o zmianę podczas jazdy | [NavigationSession+RouteOffer.swift](../NaviAstra/Navigation/NavigationSession+RouteOffer.swift), [RouteAlternativeForks.swift](../NaviAstra/Navigation/Engine/RouteAlternativeForks.swift) |
+| Warianty i pytanie o zmianę podczas jazdy | [NavigationSession+RouteOffer.swift](../NaviAstra/Navigation/NavigationSession+RouteOffer.swift), [RouteAlternativeForks.swift](../NaviAstra/Navigation/Engine/RouteAlternativeForks.swift), [RouteLabelPlacement.swift](../NaviAstra/Navigation/Engine/RouteLabelPlacement.swift) |
 | Kategorie zdarzeń | [TrafficProvider.swift](../NaviAstra/Traffic/TrafficProvider.swift) |
 | Routing offline na iOS | [OfflineRoutingStore.swift](../NaviAstra/Navigation/OfflineRoutingStore.swift), [OfflineRoutingEngine.swift](../NaviAstra/Navigation/OfflineRoutingEngine.swift) |
 

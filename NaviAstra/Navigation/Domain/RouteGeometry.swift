@@ -7,6 +7,8 @@ struct RouteETAMarkerData: Equatable {
     let isSelected: Bool
     var isFaster = false
     var accessibilityText: String
+    /// Tylko podczas jazdy: mapa sama wybiera miejsce na widocznej części wariantu.
+    var labelPath: RouteLabelPath?
 
     /// Podczas jazdy etykieta stoi tuż za rozjazdem i mówi, ile czasu zmienia skręt.
     /// Każdy narysowany wariant ma etykietę.
@@ -18,7 +20,8 @@ struct RouteETAMarkerData: Equatable {
                                timeText: marker.difference?.text ?? "inna trasa",
                                isSelected: false, isFaster: marker.difference?.isFaster == true,
                                accessibilityText: ["Alternatywna trasa", marker.difference?.spokenText]
-                                   .compactMap { $0 }.joined(separator: ", "))
+                                   .compactMap { $0 }.joined(separator: ", "),
+                               labelPath: marker.labelPath)
         }
     }
 

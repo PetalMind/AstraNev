@@ -27,6 +27,7 @@ nonisolated struct RouteTimeDifference: Equatable, Sendable {
 nonisolated struct RouteAlternativeMarker: Equatable, Sendable {
     let routeID: UUID
     let coordinate: Coordinate
+    let labelPath: RouteLabelPath
     /// `nil` tylko wtedy, gdy trasa nie ma żadnych poprawnych czasów.
     let difference: RouteTimeDifference?
 }
