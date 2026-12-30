@@ -171,7 +171,7 @@ nonisolated enum TransportMode: String, Codable, CaseIterable, Identifiable, Sen
     }
 }
 
-enum JourneyTimeMode: String, CaseIterable, Identifiable {
+nonisolated enum JourneyTimeMode: String, CaseIterable, Identifiable, Sendable {
     case now
     case departAt
     case arriveBy

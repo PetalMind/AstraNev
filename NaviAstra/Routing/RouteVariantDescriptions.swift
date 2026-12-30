@@ -22,14 +22,13 @@ enum RouteVariantDescriptions {
 
     struct Description {
         var traits: [Trait] = []
-        var explanation: String = "Alternatywny plan podróży wśród dostępnych wariantów."
+        /// Różnica względem najszybszego wariantu, na przykład „5 min dłużej · 5 km dalej”. Pusta, gdy nie ma czego porównać.
+        var explanation = ""
 
-        var title: String {
-            traits.isEmpty ? "Wariant trasy" : traits.map(\.title).joined(separator: " · ")
-        }
+        var title: String { traits.map(\.title).joined(separator: " · ") }
 
         var compactTitle: String {
-            traits.isEmpty ? title : traits.prefix(2).map(\.title).joined(separator: " · ")
+            traits.prefix(2).map(\.title).joined(separator: " · ")
         }
     }
 
@@ -37,16 +36,11 @@ enum RouteVariantDescriptions {
         var seen = Set<UUID>()
         let routes = options.filter { seen.insert($0.id).inserted }
         var result = Dictionary(uniqueKeysWithValues: routes.map { ($0.id, Description()) })
-        guard routes.count > 1 else {
-            if let route = routes.first {
-                result[route.id] = Description(explanation: "Dostępny wariant trasy. Brak innych tras do porównania.")
-            }
-            return result
-        }
+        guard routes.count > 1 else { return result }
 
         // Require comparable data for every option. Ties receive the same description;
         // neither provider order nor the selected route breaks a tie.
-        func award(_ trait: Trait, values: [Double?], minimumSpread: Double, explanation: String,
+        func award(_ trait: Trait, values: [Double?], minimumSpread: Double,
                    allowsExcludedCandidates: Bool = false) {
             guard values.count == routes.count else { return }
             let present = values.compactMap { $0 }
@@ -58,32 +52,24 @@ enum RouteVariantDescriptions {
                   worst - best >= minimumSpread else { return }
             for index in routes.indices where abs((values[index] ?? .infinity) - best) <= 0.000_001 {
                 result[routes[index].id]?.traits.append(trait)
-                if result[routes[index].id]?.traits.count == 1 {
-                    result[routes[index].id]?.explanation = explanation
-                }
             }
         }
 
-        award(.fastest, values: routes.map { $0.previewTravelTime(at: date) }, minimumSpread: 1,
-              explanation: routes.contains(where: { !$0.chargingStops.isEmpty })
-                ? "Najkrótszy szacowany czas podróży wśród dostępnych wariantów, z uwzględnieniem zaplanowanego ładowania."
-                : "Najkrótszy szacowany czas podróży wśród dostępnych wariantów.")
-        award(.shortest, values: routes.map { $0.distance }, minimumSpread: 1,
-              explanation: "Najmniejszy dystans wśród dostępnych wariantów.")
+        award(.fastest, values: routes.map { $0.previewTravelTime(at: date) }, minimumSpread: 1)
+        award(.shortest, values: routes.map { $0.distance }, minimumSpread: 1)
 
         if mode == .transit {
             award(.fewestTransfers, values: routes.map { $0.journey.map { Double($0.transferCount) } },
-                  minimumSpread: 1, explanation: "Najmniejsza liczba przesiadek wśród dostępnych połączeń.")
+                  minimumSpread: 1)
             let walking: [Double?] = routes.map { route in
                 guard let journey = route.journey, !journey.legs.isEmpty else { return nil }
                 let durations = journey.legs.filter { $0.mode.uppercased() == "WALK" }.map(\.plannedWalkingDuration)
                 guard durations.allSatisfy({ $0.isFinite && $0 >= 0 }) else { return nil }
                 return durations.reduce(0, +)
             }
-            award(.leastWalking, values: walking, minimumSpread: 60,
-                  explanation: "Najkrótszy planowany czas dojścia pieszo wśród dostępnych połączeń.")
+            award(.leastWalking, values: walking, minimumSpread: 60)
             award(.earliestArrival, values: routes.map { $0.journey?.arrival.timeIntervalSince1970 },
-                  minimumSpread: 60, explanation: "Najwcześniejszy planowany przyjazd, z uwzględnieniem godzin odjazdu.")
+                  minimumSpread: 60)
             let comfort: [Double?] = routes.indices.map { index in
                 guard let journey = routes[index].journey, let walk = walking[index],
                       journey.transferCount >= 0,
@@ -92,8 +78,7 @@ enum RouteVariantDescriptions {
                 return Double(journey.transferCount) * 720 + walk * 1.9
                     + journey.waitingDuration * 0.15 + routes[index].previewTravelTime(at: date) * 0.45
             }
-            award(.comfortable, values: comfort, minimumSpread: 1,
-                  explanation: "Najlepszy bilans liczby przesiadek, dojścia pieszo, oczekiwania i czasu podróży.")
+            award(.comfortable, values: comfort, minimumSpread: 1)
         } else if mode == .car {
             // Use the existing ranking weights with the same times shown on the cards.
             // No geometry reconstruction, selected-route traffic or personalized ordering is needed.
@@ -119,15 +104,11 @@ enum RouteVariantDescriptions {
                     award(.comfortable,
                           values: RouteScoringEngine.rankingValues(scores, preference: .comfortable).map { Optional($0) },
                           minimumSpread: 1,
-                          explanation: surfaceKnown
-                            ? "Łatwiejsze manewry i znana nawierzchnia przy ograniczonym wydłużeniu podróży."
-                            : "Łatwiejsze manewry przy ograniczonym wydłużeniu podróży. Brak pełnych danych o nawierzchni.",
                           allowsExcludedCandidates: true)
                 }
                 award(.balanced,
                       values: RouteScoringEngine.rankingValues(scores, preference: .balanced).map { Optional($0) },
                       minimumSpread: 1,
-                      explanation: "Bilans czasu, dystansu i manewrów: do 15% i najwyżej 5 min dłużej od najszybszej trasy.",
                       allowsExcludedCandidates: true)
             }
         }
@@ -141,50 +122,33 @@ enum RouteVariantDescriptions {
         for route in routes {
             guard var description = result[route.id] else { continue }
             description.traits = displayOrder.filter(description.traits.contains)
-            if description.traits.contains(.comfortable) {
-                description.explanation = mode == .car
-                    ? "Profil wygodny: do 25% i najwyżej 10 min dłużej; do 30% i najwyżej 10 km dalej od najszybszej trasy. Nawierzchnia jest porównywana przy pełnych danych."
-                    : "Najlepszy bilans liczby przesiadek, dojścia pieszo, oczekiwania i czasu podróży."
-            } else if description.traits.contains(.leastWalking) || description.traits.contains(.fewestTransfers) {
-                description.explanation = "Porównanie obejmuje czas podróży, przesiadki i planowany czas dojścia pieszo."
-            }
-            if mode == .car, let fastest {
-                let comparison = comparison(route, against: fastest, at: date)
-                if !comparison.isEmpty { description.explanation += " " + comparison }
-            }
+            if mode != .transit, let fastest { description.explanation = comparison(route, against: fastest, at: date, mode: mode) }
             result[route.id] = description
         }
         return result
     }
 
-    private static func comparison(_ route: NavigationRoute, against reference: NavigationRoute, at date: Date) -> String {
-        guard route.id != reference.id else { return "Ten wariant wyznacza najkrótszy szacowany czas podróży." }
+    private static func comparison(_ route: NavigationRoute, against reference: NavigationRoute,
+                                   at date: Date, mode: TransportMode) -> String {
+        guard route.id != reference.id else { return "" }
         var differences: [String] = []
         let extraTime = route.previewTravelTime(at: date) - reference.previewTravelTime(at: date)
-        if extraTime.isFinite, extraTime >= 1 {
-            let formatter = DateComponentsFormatter()
-            var calendar = Calendar(identifier: .gregorian)
-            calendar.locale = Locale(identifier: "pl_PL")
-            formatter.calendar = calendar
-            formatter.allowedUnits = extraTime < 60 ? [.second] : [.hour, .minute]
-            formatter.unitsStyle = .abbreviated
-            if let text = formatter.string(from: extraTime) { differences.append("dłużej o " + text) }
-        } else if extraTime.isFinite {
-            differences.append("taki sam szacowany czas")
+        if extraTime.isFinite {
+            let minutes = Int((extraTime / 60).rounded())
+            differences.append(minutes > 0 ? TravelDurationFormatter.string(minutes: minutes) + " dłużej" : "podobny czas")
         }
         let extraDistance = route.distance - reference.distance
         if extraDistance.isFinite, abs(extraDistance) >= 100 {
             let kilometres = (abs(extraDistance) / 1_000).formatted(
                 .number.locale(Locale(identifier: "pl_PL")).precision(.fractionLength(0...1)))
-            differences.append((extraDistance > 0 ? "dalej o " : "krócej o ") + kilometres + " km")
+            differences.append(kilometres + " km " + (extraDistance > 0 ? "dalej" : "krócej"))
         }
-        if !route.maneuvers.isEmpty, !reference.maneuvers.isEmpty {
+        if mode == .car, !route.maneuvers.isEmpty, !reference.maneuvers.isEmpty {
             let turns = route.maneuvers.filter { RouteScoringEngine.maneuverCost($0.kind) > 0 }.count
             let referenceTurns = reference.maneuvers.filter { RouteScoringEngine.maneuverCost($0.kind) > 0 }.count
-            if turns != referenceTurns {
-                differences.append("manewry kierunkowe: \(turns) zamiast \(referenceTurns)")
-            }
+            // Jeden zakręt mniej lub więcej nie zmienia wyboru.
+            if abs(turns - referenceTurns) >= 3 { differences.append(turns < referenceTurns ? "mniej skrętów" : "więcej skrętów") }
         }
-        return differences.isEmpty ? "" : "W porównaniu z najszybszym wariantem: " + differences.joined(separator: ", ") + "."
+        return differences.joined(separator: " · ")
     }
 }

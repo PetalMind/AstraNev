@@ -257,7 +257,7 @@ extension ContentView {
         VStack(spacing: drivingRoadAlertsHeight > 0
                 && !DrivingControlsLayout.isVertical(screenHeight: screenHeight) ? 10 : 0) {
             ScrollView(.vertical) {
-                VStack(alignment: .leading) { navigationRoadSafetyBanner }
+                drivingAlertCards
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: {
                         drivingRoadAlertsHeight = $0
@@ -589,6 +589,8 @@ extension ContentView {
                     pendingPlannedTripID = nil
                     pendingPlannedTripOccurrence = nil
                     tripPlanning.complete(id, occurrence: occurrence)
+                } else if status == .navigating, let destination = navigationStore.state.destination {
+                    tripPlanning.completeReminder(for: destination)
                 } else if status == .idle {
                     pendingPlannedTripID = nil
                     pendingPlannedTripOccurrence = nil

@@ -154,7 +154,7 @@ extension ContentView {
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(currentStepGuidanceDistanceText)
-                        .font(.system(.title3, design: .rounded, weight: .bold))
+                        .font(.system(.title2, design: .rounded, weight: .bold))
                         .monospacedDigit()
                         .contentTransition(.numericText())
                     Text(instruction)
@@ -165,9 +165,9 @@ extension ContentView {
                         ExitSignView(sign: exitSign, compact: true).padding(.top, 3)
                     } else if let streetLine = maneuver?.streetLine {
                         Text(streetLine)
-                            .font(.footnote)
-                            .foregroundStyle(Color.naviTextSecondary)
+                            .font(.headline)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                 }
                 .foregroundStyle(Color.naviTextPrimary)
@@ -226,11 +226,6 @@ extension ContentView {
                 if let confidence = navigationStore.state.etaConfidence, confidence.level == .blocked {
                     AstraNotice(confidence.explanation, symbol: "info.circle")
                 }
-
-                AstraActionButton("Zakończ nawigację", symbol: "stop.fill", kind: .destructive) {
-                    navigationStore.stop()
-                }
-                .accessibilityHint("Kończy bieżącą podróż i prowadzenie do celu")
             }
             .padding(.horizontal, 18)
             .padding(.top, 8)
@@ -483,9 +478,6 @@ extension ContentView {
 
     private func roadJourneyPanelContent(detent: NavigationBottomSheetDetent) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            if detent == .expanded && isOnRoadDrivingLeg {
-                navigationRoadAlertsPanel
-            }
             journeyNavigationSummaryRow(detent: detent)
             if detent != .peek { arrivalHoursAdvice }
             routeTrafficDelaySummary
@@ -915,7 +907,6 @@ extension ContentView {
                         }
                     }
                 }
-                RouteInformationView(route: route).id(route.id)
             }
         }
     }
@@ -931,11 +922,15 @@ extension ContentView {
                     .fixedSize(horizontal: false, vertical: true)
                 if let streetLine = maneuver.streetLine {
                     Text(streetLine)
-                        .font(.footnote)
+                        .font(.subheadline)
                         .foregroundStyle(Color.naviTextSecondary)
                         .lineLimit(1)
                 }
-                ManeuverInformationView(maneuver: maneuver)
+                if let notices = maneuver.information?.notices, !notices.isEmpty {
+                    Text(notices.joined(separator: " · "))
+                        .font(.footnote)
+                        .foregroundStyle(Color.astraWarning)
+                }
             }
             Spacer(minLength: 4)
             if let distanceToStep, distanceToStep > 0 {

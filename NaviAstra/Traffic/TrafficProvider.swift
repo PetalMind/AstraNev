@@ -416,6 +416,10 @@ nonisolated struct TrafficIncident: Identifiable, Sendable {
     var affectsRouting: Bool { cause != .policeCheckpoint && sources.contains(.tomTom) }
     var routingDelaySeconds: Int? { affectsRouting ? delaySeconds : nil }
     var isRoadClosure: Bool { affectsRouting && category == .roadClosed }
+    var isAccident: Bool {
+        cause != .policeCheckpoint
+            && (category == .accident || cause == .accident || events.contains { $0.category == .accident })
+    }
     var alertTitle: String { cause.label ?? category.mapLabel }
     var alertSymbolName: String { cause == .policeCheckpoint ? "shield.fill" : category.mapSymbolName }
 

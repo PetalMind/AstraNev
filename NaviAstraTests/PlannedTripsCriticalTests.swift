@@ -51,6 +51,16 @@ import Testing
         #expect(trip.occurrences(after: date("2026-10-24T00:00:00Z"), days: 3) == [date("2026-10-25T07:00:00Z")])
     }
 
+    @Test func earlierDepartureReportsOnlyRemindersItWouldSilentlySkip() {
+        let now = date("2026-10-14T06:00:00Z")
+        var trip = trip(target: now); trip.reminderMinutes = [15]
+        let previous = now.addingTimeInterval(20 * 60)
+        #expect(trip.skipsReminder(from: previous, to: now.addingTimeInterval(10 * 60), now: now))
+        #expect(!trip.skipsReminder(from: previous, to: now.addingTimeInterval(18 * 60), now: now))
+        #expect(!trip.skipsReminder(from: now.addingTimeInterval(12 * 60), to: now.addingTimeInterval(8 * 60), now: now))
+        #expect(!trip.skipsReminder(from: nil, to: now, now: now))
+    }
+
     @Test func unavailableETAOrFutureTransitTimetableCannotInventDeparture() {
         let target = date("2026-10-14T08:00:00Z")
         var trip = trip(target: target); trip.timing = .arrival

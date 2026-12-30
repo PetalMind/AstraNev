@@ -82,6 +82,8 @@ Dostawca zwraca gotowe warianty bez dodatkowego zapytania Overpass o światła. 
 
 Dla wyjazdu teraz bez przystanków żądanie zawiera także `prioritize_bidirectional = true`, aby umożliwić otrzymanie alternatyw; przy wyjeździe lub przyjeździe na wskazaną godzinę aplikacja pozostawia dobór algorytmu zależnego od czasu silnikowi. Faktyczna liczba alternatyw nadal zależy od dostawcy.
 
+Od iOS 1.1.224 warianty stoją obok siebie nad kartą wybranej trasy, każdy z czasem i główną cechą. Na niskim ekranie i przy zwiniętym panelu zostają kropki i przesuwanie. Opis wariantu to sama różnica względem najszybszego, na przykład „5 min dłużej · 5 km dalej”; liczba skrętów pojawia się od trzech różnicy.
+
 Zmiana planu anuluje poprzednią pracę. Kontrola generacji żądania chroni przed nadpisaniem nowej trasy spóźnioną odpowiedzią.
 
 ## 6. Jak ruch wpływa na trasę
@@ -242,11 +244,17 @@ Od iOS 1.1.214 strzałka jedzie dalej po trasie z ostatnią zmierzoną prędkoś
 | Wyjazd o godzinie | `type = 1`, `value = YYYY-MM-DDTHH:mm` | Strefa początku podróży |
 | Przyjazd do godziny | `type = 2`, `value = YYYY-MM-DDTHH:mm` | Strefa celu podróży |
 
-Serwer potrafi odpowiedzieć „brak trasy” (kod 442) dla całej podróży, gdy prowadzi ona przez drogę z ograniczeniem czasowym. Aplikacja ponawia wtedy żądanie z promieniem 50 m wokół punktów, a jeśli kod się powtórzy, trzeci raz bez `date_time`. Taka trasa nie jest sprawdzona pod kątem godzin zakazów; szczegóły trasy pokazują „Ograniczenia zależne od czasu”, jeżeli serwer je oznaczył.
+Serwer potrafi odpowiedzieć „brak trasy” (kod 442) dla całej podróży, gdy prowadzi ona przez drogę z ograniczeniem czasowym. Aplikacja ponawia wtedy żądanie z promieniem 50 m wokół punktów, a jeśli kod się powtórzy, trzeci raz bez `date_time`. Taka trasa nie jest sprawdzona pod kątem godzin zakazów; szczegóły trasy pokazują „ograniczenia czasowe”, jeżeli serwer je oznaczył.
 
 Strefę czasową aplikacja uzyskuje przez odwrotne geokodowanie MapKit. Brak wyniku kończy planowanie komunikatem błędu. Na iOS preferowanie offline lub wykryty brak sieci blokują planowanie na wskazaną godzinę; dostępny pozostaje wyjazd teraz.
 
 Valhalla otrzymuje czas jako część zadania drogowego. Nie oznacza to, że dany serwer ma kompletną prognozę ruchu. W podglądzie podróży na inną godzinę aplikacja nie odświeża bieżącego ruchu TomTom, żeby aktualne korki nie opisywały innej pory podróży. Podczas nawigacji przeliczenia z aktualnej pozycji korzystają domyślnie z wyjazdu teraz.
+
+Od iOS 1.1.224:
+
+- `JourneySchedule` liczy godzinę wyjazdu i dojazdu z czasu trasy. Karta pokazuje „Wyjedź o 13:20” i „U celu 14:05”. Gdy wyjazd wypadałby już w przeszłości, zamiast obiecanej godziny widać „Nie zdążysz na 14:05” i realny czas dojazdu.
+- Termin można wybrać do 14 dni naprzód. Godzina, która minęła, wraca do „Teraz”, żeby trasa nie była liczona na przeszłość.
+- „Przypomnij o wyjeździe” zapisuje podróż z przypomnieniami 15 minut przed wyjazdem i w chwili wyjazdu. [Przypomnienia](PLANNED_TRIPS.md#powtarzanie-i-przypomnienia).
 
 ## 15. Wyznaczanie i przeliczanie trasy bez internetu
 

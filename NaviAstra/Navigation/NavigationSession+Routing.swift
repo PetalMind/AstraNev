@@ -542,6 +542,7 @@ extension NavigationSession {
                         }
                         self.updateProgress()
                         self.updateNavigationCameraState()
+                        if !self.appIsForeground { self.notifier?.closureAvoided(arrival: self.state.estimatedArrival) }
                         if let current = self.state.location, self.state.status == .navigating {
                             self.refreshSpeedLimit(for: current)
                         }
@@ -560,6 +561,7 @@ extension NavigationSession {
                             ? error.localizedDescription : "Spróbuję ponownie za chwilę."
                         self.state.errorMessage = "Nie udało się ominąć zgłoszonego zamknięcia: \(detail)"
                         self.rerouteController.scheduleClosureRetry(closureRequestID, after: 60)
+                        if !self.appIsForeground { self.notifier?.closureNotAvoided(id: closureIncident.id) }
                     }
                 }
             }

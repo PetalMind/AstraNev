@@ -32,6 +32,8 @@ Aplikacja odświeża plany po wejściu na pierwszy plan, okresowo podczas używa
 
 Akcja powiadomienia „Otwórz trasę” otwiera szczegóły właściwego planu, także po uruchomieniu aplikacji z powiadomienia. Rozpoczęcie nawigacji pozostaje świadomą akcją w szczegółach.
 
+Od iOS 1.1.224 przypomnienie ma też akcję „Przypomnij za 10 min”. Jeśli przeliczenie przesunie wyjazd na wcześniej i zaplanowane przypomnienie wypadłoby już w przeszłości, aplikacja powiadamia od razu o wcześniejszym wyjeździe. Dzieje się to tylko wtedy, gdy plan został odświeżony. Przypomnienie ustawione przy planowaniu trasy kończy się samo po rozpoczęciu nawigacji do tego celu.
+
 ## Kalendarz
 
 Opcjonalny wybór wydarzenia prosi o dostęp dopiero po otwarciu widoku kalendarza. Użytkownik wybiera wydarzenie z godziną i lokalizacją z najbliższych 30 dni. Lokalizacja o znanych współrzędnych jest kopiowana; adres tekstowy przechodzi przez wyszukiwarkę miejsc i wymaga wyboru wyniku. Aplikacja nie zapisuje wydarzeń, nie obserwuje zmian kalendarza i nie tworzy planów automatycznie. Plan jest lokalną kopią wybranej intencji.

@@ -53,6 +53,8 @@ struct AppDependencies {
                 $0.kind != .favorite && $0.destination.coordinate.distance(to: destination.coordinate) <= 60
             } == true
         }
+        session.notifier = .shared
+        NavigationNotifier.shared.onOfferAnswer = { [weak session] in session?.answerRouteOffer($0, accepts: $1) }
         session.onCarFix = { parkedCarMonitor.vehicleMoved($0) }
         session.onCarArrival = { parkedCarMonitor.vehicleArrived(at: $0, tripStartedAt: $1) }
         let carAudioObserver = CarAudioDisconnectObserver()

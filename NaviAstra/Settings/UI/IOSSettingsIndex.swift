@@ -54,13 +54,13 @@ struct IOSSettingsIndex<Destination: View>: View {
 }
 
 enum IOSSettingsCategory: String, CaseIterable, Identifiable, Hashable {
-    case routes, guidance, personalization, marker, energy, history, map, offline, traffic, transit, advanced, privacy
+    case routes, guidance, notifications, personalization, marker, energy, history, map, offline, traffic, transit, advanced, privacy
     var id: Self { self }
     static let sections = ["Podróż", "Twoje dane", "Mapa i otoczenie", "Aplikacja"]
 
     var section: String {
         switch self {
-        case .routes, .guidance, .personalization, .marker: "Podróż"
+        case .routes, .guidance, .notifications, .personalization, .marker: "Podróż"
         case .energy, .history: "Twoje dane"
         case .map, .offline, .traffic, .transit: "Mapa i otoczenie"
         case .advanced, .privacy: "Aplikacja"
@@ -71,6 +71,7 @@ enum IOSSettingsCategory: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .routes: "Trasy i pojazd"
         case .guidance: "Głos i ostrzeżenia"
+        case .notifications: "Powiadomienia"
         case .personalization: "Personalizacja tras"
         case .marker: "Twój znacznik"
         case .energy: "Paliwo i koszty jazdy"
@@ -88,6 +89,7 @@ enum IOSSettingsCategory: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .routes: "point.topleft.down.curvedto.point.bottomright.up"
         case .guidance: "speaker.wave.2.fill"
+        case .notifications: "bell.badge.fill"
         case .personalization: "point.3.connected.trianglepath.dotted"
         case .marker: "location.north.circle.fill"
         case .energy: "fuelpump.fill"
@@ -103,7 +105,7 @@ enum IOSSettingsCategory: String, CaseIterable, Identifiable, Hashable {
 
     var tint: Color {
         switch self {
-        case .routes, .guidance, .personalization, .marker: .accentColor
+        case .routes, .guidance, .notifications, .personalization, .marker: .accentColor
         case .energy, .history: .astraSuccess
         case .map, .offline, .transit: .astraLocation
         case .traffic: .astraWarning
@@ -115,6 +117,7 @@ enum IOSSettingsCategory: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .routes: "samochód pieszo rower elektryczny ładowanie bateria unikanie autostrad"
         case .guidance: "dźwięk lektor komunikaty prędkość"
+        case .notifications: "przypomnienia alerty opóźnienie objazd wysiadanie przyjazd ekran blokady"
         case .personalization: "uczenie preferencje skróty zapamiętane drogi"
         case .marker: "model strzałka kolor wielkość"
         case .energy: "tankowanie zużycie ładowanie"

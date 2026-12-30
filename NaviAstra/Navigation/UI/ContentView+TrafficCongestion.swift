@@ -6,7 +6,6 @@ private struct TrafficCongestion: Identifiable {
     var start: Double
     var end: Double
     var colorHex: UInt32
-    var travelTime: Double?
     var delay: Double?
 
     var title: String {
@@ -41,16 +40,13 @@ private struct RouteCongestionSummary {
                 guard b > a else { continue }
                 cursor = b
                 guard !segment.isRoadClosure, colors.contains(segment.colorHex) else { continue }
-                let duration: Double?
                 let delay: Double?
                 if measured, let speed = segment.currentSpeedKph, speed.isFinite, speed > 0,
                    let freeSpeed = segment.freeFlowSpeedKph, freeSpeed.isFinite, freeSpeed > 0 {
                     let measuredTime = (b - a) / (speed / 3.6)
-                    duration = measuredTime
                     delay = max(0, measuredTime - (b - a) / (freeSpeed / 3.6))
                 } else {
                     // A stopped flow or a color alone cannot predict when traffic starts moving.
-                    duration = nil
                     delay = nil
                 }
                 if let last = result.last, a <= last.end + 1 {
@@ -60,11 +56,10 @@ private struct RouteCongestionSummary {
                         segment.colorHex == RouteColorPalette.trafficHeavy {
                         result[index].colorHex = segment.colorHex
                     }
-                    result[index].travelTime = last.travelTime.flatMap { t in duration.map { t + $0 } }
                     result[index].delay = last.delay.flatMap { t in delay.map { t + $0 } }
                 } else {
                     result.append(TrafficCongestion(id: segment.id, start: a, end: b,
-                        colorHex: segment.colorHex, travelTime: duration, delay: delay))
+                        colorHex: segment.colorHex, delay: delay))
                 }
             }
             return result
@@ -142,15 +137,9 @@ extension ContentView {
 
     private func congestionDetails(_ congestion: TrafficCongestion) -> [String] {
         let traveled = navigationStore.state.roadAlertRouteDistance
-        var details = [congestion.start <= traveled + 10 ? "Jesteś na tym odcinku" : "Za \(distance(congestion.start - traveled))",
-                       "Długość odcinka z danymi o spowolnieniu: \(distance(congestion.end - congestion.start))"]
-        if let travelTime = congestion.travelTime, let delay = congestion.delay {
-            details += ["Szacowany przejazd: \(congestionDuration(travelTime))",
-                        "Opóźnienie na odcinku: \(congestionDuration(delay)) względem swobodnego ruchu"]
-        } else {
-            details.append("Czas przejazdu i opóźnienie na odcinku są niedostępne")
-        }
-        return details
+        let position = congestion.start <= traveled + 10 ? "Jesteś na tym odcinku" : "Za \(distance(congestion.start - traveled))"
+        return [position + " · " + distance(congestion.end - congestion.start),
+                congestion.delay.map { "Opóźnienie około \(congestionDuration($0))" }].compactMap { $0 }
     }
 
     var routeTrafficDelaySummary: some View {
@@ -161,7 +150,7 @@ extension ContentView {
                                 symbol: "exclamationmark.triangle.fill", tint: .astraDanger)
                 } else if let delay = summary.routeDelay, delay > 0 {
                     trafficSummaryButton("Ruch wydłuża trasę o około \(congestionDuration(delay))",
-                                         message: summary.partiallyMeasured ? "Na odcinkach z dostępnymi danymi" : nil,
+                                         message: summary.partiallyMeasured ? "Dane obejmują część trasy" : nil,
                                          tint: .astraWarning)
                 } else if !summary.congestion.isEmpty {
                     trafficSummaryButton("Spowolniony ruch na trasie", message: "Zobacz szczegóły", tint: .astraInfo)
@@ -199,8 +188,6 @@ extension ContentView {
                         }
                         .accessibilityElement(children: .combine)
                     }
-                    Text("Czasy są szacunkowe i zmieniają się wraz z ruchem. Czas rozładowania korka jest nieznany.")
-                        .font(.footnote).foregroundStyle(Color.naviTextSecondary)
                 }
                 .astraCard()
             }
@@ -214,22 +201,13 @@ extension ContentView {
                 Label("Zamknięcie na trasie. Czas dojazdu wymaga przeliczenia.", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(Color.astraDanger)
             } else if let delay = summary.routeDelay {
-                Text(delay > 0 ? "Wydłużenie trasy: około \(congestionDuration(delay))"
-                     : "Pomiary nie wskazują dodatkowego opóźnienia względem czasu bazowego.")
+                Text(delay >= 30 ? "Ruch wydłuża trasę o około \(congestionDuration(delay))" : "Bez opóźnień na trasie")
                     .fontWeight(.semibold)
-                Text("Porównanie z bazowym czasem trasy na odcinkach z danymi o ruchu.")
-                    .foregroundStyle(Color.naviTextSecondary)
-                if isNavigating {
-                    Text("Wpływ ruchu jest już uwzględniony w przewidywanym czasie dojazdu.")
-                        .foregroundStyle(Color.naviTextSecondary)
-                }
             } else {
-                Text("Brak wiarygodnego pomiaru wydłużenia trasy.")
-                    .foregroundStyle(Color.naviTextSecondary)
+                Text("Brak pomiaru opóźnienia").foregroundStyle(Color.naviTextSecondary)
             }
             if summary.partiallyMeasured {
-                Text("Dane obejmują część trasy. Opóźnienia na pozostałych odcinkach są nieznane.")
-                    .foregroundStyle(Color.naviTextSecondary)
+                Text("Dane o ruchu obejmują część trasy.").foregroundStyle(Color.naviTextSecondary)
             }
         }
         .font(.subheadline)

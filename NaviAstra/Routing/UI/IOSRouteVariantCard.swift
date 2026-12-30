@@ -1,10 +1,22 @@
 import SwiftUI
 
+/// Godziny wariantu gotowe do pokazania i odczytania.
+struct RouteTimesText {
+    /// Na przykład „Wyjedź o 14:05”. Brak, gdy wyjazd jest teraz.
+    let departure: String?
+    let arrival: String
+    let isLate: Bool
+
+    var spoken: String {
+        [departure, "u celu \(arrival)"].compactMap { $0 }.joined(separator: ", ")
+    }
+}
+
 /// Karta wariantu trasy. Wybór i rozpoczęcie trasy pozostają w magazynie nawigacji.
 struct IOSRouteVariantCard<Details: View, StartAction: View>: View {
     let title: String
     let duration: String
-    let arrival: String
+    let times: RouteTimesText
     let distance: String
     let explanation: String
     let accessibilitySummary: String
@@ -24,18 +36,28 @@ struct IOSRouteVariantCard<Details: View, StartAction: View>: View {
         layout {
             Button(action: onSelect) {
                 VStack(alignment: .leading, spacing: 6) {
-                    AstraBadge(title: title, symbol: isSelected ? "checkmark.circle.fill" : nil)
+                    if isSelected || !title.isEmpty {
+                        AstraBadge(title: title.isEmpty ? "Wybrana" : title,
+                                   symbol: isSelected ? "checkmark.circle.fill" : nil)
+                    }
                     Text(duration)
                         .font(.system(.title, design: .rounded, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(Color.naviTextPrimary)
-                    Text("U celu \(arrival) · \(distance)")
+                    if let departure = times.departure {
+                        Text(departure)
+                            .font(.headline.monospacedDigit())
+                            .foregroundStyle(times.isLate ? Color.astraWarning : Color.accentColor)
+                    }
+                    Text("U celu \(times.arrival) · \(distance)")
                         .font(.subheadline.weight(.medium).monospacedDigit())
                         .foregroundStyle(Color.naviTextSecondary)
                     details
-                    Text(explanation)
-                        .font(.footnote)
-                        .foregroundStyle(Color.naviTextSecondary)
+                    if !explanation.isEmpty {
+                        Text(explanation)
+                            .font(.footnote)
+                            .foregroundStyle(Color.naviTextSecondary)
+                    }
                 }
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
@@ -44,7 +66,7 @@ struct IOSRouteVariantCard<Details: View, StartAction: View>: View {
             }
             .buttonStyle(.astraPress)
             .accessibilityLabel(accessibilitySummary)
-            .accessibilityHint("\(title). \(explanation) Wybierz ten wariant trasy.")
+            .accessibilityHint([title, explanation, "Wybierz ten wariant trasy."].filter { !$0.isEmpty }.joined(separator: ". "))
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             startAction
         }

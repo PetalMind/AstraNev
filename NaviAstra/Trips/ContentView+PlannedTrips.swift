@@ -21,10 +21,78 @@ extension ContentView {
     }
 
     var planTripButton: some View {
-        Button("Zaplanuj na później", systemImage: "calendar.badge.plus") {
+        Button {
             beginIOSPlanning(seed: tripDraft, returnToLibrary: false)
+        } label: {
+            AstraRow("Zaplanuj na później", subtitle: "Z przypomnieniem o wyjeździe", symbol: "calendar.badge.plus")
         }
+        .buttonStyle(.astraPress)
         .disabled(navigationStore.state.routePlan == nil || isNavigating)
+    }
+
+    /// Godziny wariantu dla wybranego czasu podróży. Komunikacja ma je z rozkładu.
+    func journeySchedule(for route: NavigationRoute, now: Date = Date()) -> JourneySchedule {
+        let state = navigationStore.state
+        if let journey = route.journey {
+            return JourneySchedule(departure: journey.departure, arrival: journey.arrival,
+                                   missesTarget: state.journeyTimeMode == .arriveBy
+                                       && journey.arrival > state.journeyTargetTime.addingTimeInterval(60))
+        }
+        return JourneySchedule(mode: state.journeyTimeMode, target: state.journeyTargetTime,
+                               travelTime: route.previewTravelTime(at: now), now: now)
+    }
+
+    /// Plan zapisany przyciskiem „Przypomnij o wyjeździe” dla tej samej trasy i godziny.
+    private var departureReminder: PlannedTrip? {
+        let state = navigationStore.state
+        guard state.journeyTimeMode != .now, let destination = state.destination else { return nil }
+        let timing: PlannedTrip.Timing = state.journeyTimeMode == .arriveBy ? .arrival : .departure
+        return tripPlanning.trips.first {
+            $0.isQuickReminder && $0.timing == timing && $0.targetDate == state.journeyTargetTime
+                && $0.transportMode == state.transportMode && $0.destination.coordinate == destination.coordinate
+        }
+    }
+
+    @ViewBuilder var departureReminderControl: some View {
+        let state = navigationStore.state
+        if let reminder = departureReminder {
+            Button { tripPlanning.delete(reminder.id) } label: {
+                AstraRow(tripPlanning.remindersDenied ? "Plan zapisany bez powiadomień" : "Przypomnimy o wyjeździe",
+                         subtitle: tripPlanning.remindersDenied ? "Włącz powiadomienia w ustawieniach telefonu"
+                             : reminder.reminderSummary ?? "Godzinę ustalimy po przeliczeniu trasy",
+                         symbol: tripPlanning.remindersDenied ? "bell.slash.fill" : "bell.badge.fill",
+                         tint: tripPlanning.remindersDenied ? .astraWarning : .astraSuccess, filledIcon: true) {
+                    Text("Usuń").font(.subheadline.weight(.semibold)).foregroundStyle(Color.astraDanger)
+                }
+            }
+            .buttonStyle(.astraPress)
+            .accessibilityHint("Usuwa przypomnienie i zapisany plan tej podróży")
+        } else if state.journeyTimeMode != .now, let route = state.route,
+                  journeySchedule(for: route).departure > Date().addingTimeInterval(60),
+                  state.transportMode != .transit || state.waypoints.isEmpty {
+            Button { saveDepartureReminder(for: route) } label: {
+                AstraRow("Przypomnij o wyjeździe", subtitle: "15 minut wcześniej i w chwili wyjazdu",
+                         symbol: "bell.fill")
+            }
+            .buttonStyle(.astraPress)
+            .disabled(state.routePlan == nil)
+        } else {
+            planTripButton
+        }
+    }
+
+    private func saveDepartureReminder(for route: NavigationRoute) {
+        guard var trip = tripDraft else { return }
+        // Godzina przyjazdu została wybrana świadomie, więc nie dodajemy do niej zapasu.
+        trip.bufferMinutes = 0
+        trip.targetDate = navigationStore.state.journeyTargetTime
+        trip.estimate = trip.makeEstimate(for: trip.targetDate, route: route, travelSeconds: route.previewTravelTime,
+                                          currentTraffic: false, matched: true)
+        guard tripPlanning.save(trip) else {
+            navigationStore.state.errorMessage = tripPlanning.errorMessage
+            return
+        }
+        Task { await tripPlanning.enableReminders() }
     }
 
     @ViewBuilder var planTripSheet: some View {

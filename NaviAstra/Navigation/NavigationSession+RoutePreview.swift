@@ -27,6 +27,7 @@ extension NavigationSession {
         guard tripSession != nil else { return }
         arrivalDetector.reset()
         liveActivity.end()
+        notifier?.clear()
         state.arrivalLocation = nil
         finishTrip(arrived: false, reason: .replaced)
         rerouteController.stop()
@@ -52,6 +53,12 @@ extension NavigationSession {
                self.transitPlanningCancellationToken === transitCancellationToken {
                 self.transitPlanningCancellationToken = nil
             }
+        }
+        // Godzina, która minęła, dawałaby trasę i czas przyjazdu z przeszłości.
+        // Zapisany plan pilnuje własnych terminów.
+        if !plannedTripCalculation, state.journeyTimeMode.isExpired(target: state.journeyTargetTime, at: Date()) {
+            state.journeyTimeMode = .now
+            state.journeyTargetTime = Date()
         }
         let requestedJourneyTimeMode = state.journeyTimeMode
         let requestedJourneyTime = state.journeyTargetTime

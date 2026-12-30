@@ -49,6 +49,7 @@ extension ContentView {
         case .guidance: navigationStore.state.voiceEnabled
             ? "Głos włączony · \(navigationStore.state.voicePreferences.verbosity.title)"
             : "Komunikaty głosowe wyłączone"
+        case .notifications: "Zmiany trasy, opóźnienia i dojazd"
         case .personalization: "Twoje trasy, skróty i preferowane drogi"
         case .marker: mapStore.transportPositionIconsEnabled ? "Modele i kolory" : "Klasyczna strzałka"
         case .energy: energyStore.selectedVehicle?.name ?? "Pojazdy, tankowania i ładowania"
@@ -67,6 +68,7 @@ extension ContentView {
         switch category {
         case .routes: settingsRoutePage
         case .guidance: settingsGuidancePage
+        case .notifications: NotificationSettingsView()
         case .personalization: DrivingPersonalizationView(endpoint: URL(string: serverAddress))
         case .marker: NavigationMarkerSettingsView(store: mapStore)
         case .energy:

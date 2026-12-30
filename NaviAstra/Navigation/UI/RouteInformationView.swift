@@ -4,11 +4,22 @@ import OSLog
 
 struct RouteInformationView: View {
     private static let logger = Logger(subsystem: "NaviAstra", category: "RouteInformation")
+    /// Cechy z danych tras i ich nazwy dla kierowcy.
+    private struct RoadFeature {
+        let source: String
+        let title: String
+    }
+    private static let roadFeatures = [
+        RoadFeature(source: "Zamknięcie zgłoszone przez serwer", title: "Zamknięty odcinek"),
+        RoadFeature(source: "Opłaty", title: "Odcinki płatne"),
+        RoadFeature(source: "Nawierzchnia nieutwardzona lub nierówna", title: "Nierówna nawierzchnia"),
+        RoadFeature(source: "Tunel", title: "Tunele"),
+        RoadFeature(source: "Most", title: "Mosty")
+    ]
     let route: NavigationRoute
     @State private var expanded = false
     @State private var showsRoads = false
     @State private var showsElevation = false
-    @State private var showsSections = false
     @State private var details: DetailedRouteInformation?
     @State private var loading = false
     @State private var failure: String?
@@ -35,11 +46,12 @@ struct RouteInformationView: View {
 
     private func summary(_ information: RouteInformation) -> some View {
         VStack(alignment: .leading, spacing: 9) {
-            row("Odcinki płatne", flag(information.toll))
-            row("Autostrady", flag(information.highway))
-            row("Promy", flag(information.ferry))
-            row("Ograniczenia zależne od czasu", flag(information.timeRestrictions))
-            if !information.countries.isEmpty { row("Kraje", information.countries.joined(separator: " · ")) }
+            // Brak wpisu nie dowodzi, że czegoś na trasie nie ma, więc pokazujemy tylko to, co wykryto.
+            let present = [(information.toll, "odcinki płatne"), (information.highway, "autostrady"),
+                           (information.ferry, "prom"), (information.timeRestrictions, "ograniczenia czasowe")]
+                .filter { $0.0 == true }.map { $0.1 }
+            if !present.isEmpty { row("Na trasie", present.joined(separator: ", ")) }
+            if information.countries.count > 1 { row("Kraje", information.countries.joined(separator: " · ")) }
             if let side = information.destinationSide, side == "left" || side == "right" {
                 row("Cel po stronie", side == "left" ? "Lewej" : "Prawej")
             }
@@ -64,46 +76,22 @@ struct RouteInformationView: View {
                     AstraActionButton("Ponów pobieranie", symbol: "arrow.clockwise", kind: .secondary) { retry += 1 }
                 }
             }
-            if !details.countries.isEmpty { row("Kraje odcinków", details.countries.joined(separator: " · ")) }
-            if !details.regions.isEmpty { row("Regiony", details.regions.joined(separator: " · ")) }
             if !details.sections.isEmpty {
                 AstraRowDivider(inset: 0)
-                AstraDisclosure(title: "Nawierzchnia, drogi i limity", symbol: "road.lanes.curved.right",
+                AstraDisclosure(title: "Nawierzchnia i limity", symbol: "road.lanes.curved.right",
                                 isExpanded: $showsRoads) {
                     VStack(alignment: .leading, spacing: 14) {
-                        ForEach(["Nawierzchnia", "Klasa drogi", "Rodzaj odcinka", "Limit prędkości", "Liczba pasów", "Chodnik", "Pas rowerowy", "Trudność szlaku"], id: \.self) { title in
+                        ForEach(["Nawierzchnia", "Limit prędkości", "Chodnik", "Pas rowerowy", "Trudność szlaku"], id: \.self) { title in
                             distribution(title, sections: details.sections)
                         }
-                        ForEach(["Tunel", "Most", "Opłaty", "Nawierzchnia nieutwardzona lub nierówna"], id: \.self) { title in
-                            let length = details.sections.filter { section in section.attributes.contains { $0.title == title && $0.value == "Tak" } }.reduce(0) { $0 + $1.lengthMeters }
-                            if length > 0 { row(title, PolishRegionalFormat.distance(length)) }
+                        ForEach(Self.roadFeatures, id: \.source) { feature in
+                            let length = details.sections.filter { section in section.attributes.contains { $0.title == feature.source && $0.value == "Tak" } }.reduce(0) { $0 + $1.lengthMeters }
+                            if length > 0 { row(feature.title, PolishRegionalFormat.distance(length)) }
                         }
                     }
                 }
                 AstraRowDivider(inset: 0)
                 elevation(details)
-                AstraRowDivider(inset: 0)
-                AstraDisclosure(title: "Odcinki drogi", subtitle: "\(details.sections.count)",
-                                symbol: "point.topleft.down.to.point.bottomright.curvepath", isExpanded: $showsSections) {
-                    LazyVStack(alignment: .leading, spacing: 12) {
-                        ForEach(details.sections) { section in
-                            DisclosureGroup {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    row("Długość", PolishRegionalFormat.distance(section.lengthMeters))
-                                    ForEach(roadInformationItems(section.attributes)) { item in row(item.title, item.value) }
-                                }.padding(.top, 6)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(section.names.isEmpty ? "Droga bez nazwy" : section.names.joined(separator: " · "))
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Color.naviTextPrimary)
-                                    AstraFootnote("Od \(PolishRegionalFormat.distance(section.startMeters)) · \(PolishRegionalFormat.distance(section.lengthMeters))")
-                                }
-                                .multilineTextAlignment(.leading)
-                            }
-                        }
-                    }
-                }
             }
         }
     }
@@ -155,21 +143,24 @@ struct RouteInformationView: View {
         }
     }
 
+    @ViewBuilder
     private func distribution(_ title: String, sections: [RouteRoadSection]) -> some View {
         let groups = Dictionary(grouping: sections) { section in
             section.attributes.first { $0.title == title }?.value ?? "Brak danych"
         }.mapValues { $0.reduce(0) { $0 + $1.lengthMeters } }
         let total = max(1, groups.values.reduce(0, +))
-        return VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.subheadline.weight(.semibold))
-            ForEach(groups.keys.sorted { (groups[$0] ?? 0) > (groups[$1] ?? 0) }, id: \.self) { value in
-                let length = groups[value] ?? 0
-                VStack(spacing: 4) {
-                    row(value, PolishRegionalFormat.distance(length))
-                    Gauge(value: length, in: 0...total) { EmptyView() }
-                        .gaugeStyle(.accessoryLinearCapacity)
-                        .tint(value == "Brak danych" ? Color.naviTextInactive : Color.accentColor)
-                        .accessibilityHidden(true)
+        if groups.keys.contains(where: { $0 != "Brak danych" }) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title).font(.subheadline.weight(.semibold))
+                ForEach(groups.keys.sorted { (groups[$0] ?? 0) > (groups[$1] ?? 0) }, id: \.self) { value in
+                    let length = groups[value] ?? 0
+                    VStack(spacing: 4) {
+                        row(value, PolishRegionalFormat.distance(length))
+                        Gauge(value: length, in: 0...total) { EmptyView() }
+                            .gaugeStyle(.accessoryLinearCapacity)
+                            .tint(value == "Brak danych" ? Color.naviTextInactive : Color.accentColor)
+                            .accessibilityHidden(true)
+                    }
                 }
             }
         }
@@ -177,28 +168,6 @@ struct RouteInformationView: View {
 
     private func row(_ title: String, _ value: String) -> some View {
         AstraValueRow(title, value)
-    }
-
-    private func roadInformationItems(_ attributes: [RouteInformationItem]) -> [RouteInformationItem] {
-        // Provider identifiers, model measurements and graph details stay in the data model.
-        let visibleTitles: Set<String> = [
-            "Nawierzchnia", "Klasa drogi", "Rodzaj odcinka", "Limit prędkości", "Liczba pasów",
-            "Chodnik", "Pas rowerowy", "Sieć rowerowa", "Trudność szlaku", "Opłaty",
-            "Nawierzchnia nieutwardzona lub nierówna", "Tunel", "Most", "Rondo", "Pobocze",
-            "Przekroczenie granicy", "Sygnalizacja świetlna", "Trasa dla ciężarówek", "Strona ruchu",
-            "Średnia wysokość", "Maksymalny podjazd", "Maksymalny zjazd", "Pas HOV",
-            "Numery zjazdów", "Drogi na zjeździe", "Kierunki na drogowskazie", "Nazwa węzła"
-        ]
-        return attributes.compactMap { item in
-            if item.title == "Zamknięcie zgłoszone przez serwer" {
-                return RouteInformationItem(title: "Zamknięty odcinek", value: item.value)
-            }
-            return visibleTitles.contains(item.title) ? item : nil
-        }
-    }
-
-    private func flag(_ value: Bool?) -> String {
-        value.map { $0 ? "Występują" : "Nie wykryto w danych" } ?? "Brak danych"
     }
 
     @MainActor private func load(_ source: RouteInformationSource?) async {

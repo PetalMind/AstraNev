@@ -34,6 +34,8 @@ final class NavigationSession {
     var appIsForeground = true
     private var leftForegroundAt: Date?
     var arrivalDetector = ArrivalDetector()
+    /// Ma go tylko sesja prowadząca. Obliczenia planów nie wysyłają powiadomień.
+    var notifier: NavigationNotifier?
     let liveActivity = NavigationLiveActivityManager()
     private var didStartLocation = false
     var navigationTransitionTask: Task<Void, Never>?
@@ -240,6 +242,7 @@ final class NavigationSession {
         }
         refreshEnergyPolicy()
         if isForeground {
+            notifier?.clear()
             onHistoryMaintenance?()
             if state.status == .navigating || state.status == .rerouting {
                 if let leftForegroundAt, Date().timeIntervalSince(leftForegroundAt) > NavigationPuckEngine.hiddenInterval {
@@ -275,6 +278,7 @@ final class NavigationSession {
                     self.checkGPS()
                     self.checkpointTrip()
                     self.updateLiveActivity()
+                    self.updateNavigationNotifications()
                     self.refreshTraffic()
                     if self.appIsForeground, self.state.transportMode == .walking {
                         self.updateCameraIntent()
@@ -538,6 +542,7 @@ final class NavigationSession {
         destinationAdvice.parkingCardShownFor = nil
         refreshDestinationAdvice()
         updateLiveActivity()
+        notifier?.begin()
         recordRouteQuality()
         checkpointTrip(force: true)
     }
@@ -545,6 +550,10 @@ final class NavigationSession {
         guard state.status != .idle else { return }
         arrivalDetector.reset()
         liveActivity.end()
+        notifier?.clear()
+        // Godzina dotyczyła zamykanej trasy. Następny cel ma być liczony na teraz.
+        state.journeyTimeMode = .now
+        state.journeyTargetTime = Date()
         state.arrivalLocation = nil
         finishTrip(arrived: state.status == .arrived)
         rerouteController.stop()

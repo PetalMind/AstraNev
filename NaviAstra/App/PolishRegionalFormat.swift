@@ -17,6 +17,16 @@ nonisolated enum PolishRegionalFormat {
         dateTime(date, dateStyle: .omitted, timeZone: timeZone)
     }
 
+    /// Dzisiaj sama godzina, w innym dniu także data: „14:05” albo „czw., 31.12, 14:05”.
+    static func dayTime(_ date: Date, now: Date = Date(), timeZone: TimeZone = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        guard !calendar.isDate(date, inSameDayAs: now) else { return time(date, timeZone: timeZone) }
+        var style = Date.FormatStyle(locale: locale).weekday(.abbreviated).day().month(.abbreviated)
+        style.timeZone = timeZone
+        return date.formatted(style) + ", " + time(date, timeZone: timeZone)
+    }
+
     /// Jedna zasada dla mapy, trasy i miejsc: do 100 m co metr, dalej co 10 m, od kilometra „1,2 km”.
     static func distance(_ meters: Double) -> String {
         guard meters.isFinite, meters >= 0 else { return "Odległość niedostępna" }

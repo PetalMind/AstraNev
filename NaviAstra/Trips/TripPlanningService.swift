@@ -9,6 +9,7 @@ final class TripPlanningService {
     private(set) var refreshingIDs: Set<UUID> = []
     var errorMessage: String?
     var reminderMessage: String?
+    private(set) var remindersDenied = false
     var requestedTripID: UUID?
     private let fileURL: URL
     private let routingDependencies: NavigationSessionDependencies?
@@ -69,7 +70,18 @@ final class TripPlanningService {
         guard var trip = trips.first(where: { $0.id == id }) else { return }
         trip.completedOccurrence = occurrence
         trip.estimate = nil
+        scheduler.cancelSnooze(of: id)
         if save(trip) { Task { await refreshUpcoming(force: true) } }
+    }
+
+    /// Kierowca już jedzie do tego miejsca, więc przypomnienie o wyjeździe nie jest potrzebne.
+    func completeReminder(for destination: Destination, now: Date = Date()) {
+        guard let trip = trips.first(where: { trip in
+            trip.isQuickReminder && trip.destination.coordinate == destination.coordinate
+                && trip.occurrences(after: now).first.flatMap { trip.departure(for: $0) }
+                    .map { abs($0.timeIntervalSince(now)) <= 7_200 } == true
+        }), let occurrence = trip.occurrences(after: now).first else { return }
+        complete(trip.id, occurrence: occurrence)
     }
 
     private func persist(_ updated: [PlannedTrip]) -> Bool {
@@ -125,7 +137,12 @@ final class TripPlanningService {
         catch { updated.refreshError = "Nie udało się odświeżyć trasy: \(error.localizedDescription)" }
         // A route response must not resurrect a deleted or edited plan.
         guard trips.first(where: { $0.id == id }) == original else { return }
-        if save(updated) { await reschedule() }
+        guard save(updated) else { return }
+        await reschedule()
+        if let estimate = updated.estimate, updated.refreshError == nil,
+           original.skipsReminder(from: original.departure(for: occurrence), to: estimate.departure, now: Date()) {
+            await scheduler.announceEarlierDeparture(of: updated, estimate: estimate)
+        }
     }
 
     func calculate(_ trip: PlannedTrip, occurrence: Date, now: Bool = false) async throws -> (NavigationRoute, Bool) {
@@ -262,6 +279,8 @@ final class TripPlanningService {
             scheduleAgain = false
             do { reminderMessage = try await scheduler.replace(trips: trips) }
             catch { reminderMessage = "Nie udało się ustawić przypomnień: \(error.localizedDescription)" }
+            remindersDenied = await UNUserNotificationCenter.current().notificationSettings()
+                .authorizationStatus == .denied
         } while scheduleAgain && !Task.isCancelled
     }
 }
@@ -277,30 +296,86 @@ final class TripNotificationDelegate: NSObject, UNUserNotificationCenterDelegate
     func install() {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
-        center.setNotificationCategories([UNNotificationCategory(identifier: "planned-trip", actions: [
-            UNNotificationAction(identifier: "open-trip", title: "Otwórz trasę", options: [.foreground])
-        ], intentIdentifiers: [])])
+        center.setNotificationCategories([
+            UNNotificationCategory(identifier: TripReminderScheduler.category, actions: [
+                UNNotificationAction(identifier: "open-trip", title: "Otwórz trasę", options: [.foreground]),
+                UNNotificationAction(identifier: TripReminderScheduler.snoozeAction, title: "Przypomnij za 10 min")
+            ], intentIdentifiers: []),
+            NavigationNotifier.offerCategory
+        ])
     }
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner, .sound])
+        // Na ekranie jazdy to samo pokazuje już karta nawigacji.
+        completionHandler(notification.request.identifier.hasPrefix(NavigationNotifier.prefix) ? [] : [.banner, .sound])
     }
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
-        let info = response.notification.request.content.userInfo
+        let request = response.notification.request
+        let action = response.actionIdentifier
+        let info = request.content.userInfo
+        guard action != UNNotificationDismissActionIdentifier else { completionHandler(); return }
+        if action == TripReminderScheduler.snoozeAction {
+            TripReminderScheduler.snooze(request, in: center) { completionHandler() }
+            return
+        }
+        let offerID = (info[NavigationNotifier.offerIDKey] as? String).flatMap { UUID(uuidString: $0) }
         let tripID = (info["tripID"] as? String).flatMap { UUID(uuidString: $0) }
-        guard response.actionIdentifier != UNNotificationDismissActionIdentifier,
-              tripID != nil || info[ParkedCarReminder.carIDKey] != nil else { completionHandler(); return }
+        let opensParkedCar = info[ParkedCarReminder.carIDKey] != nil
         Task { @MainActor in
-            if let tripID { TripPlanningService.shared.requestedTripID = tripID }
-            else { ParkedCarReminder.shared.opensCard = true }
+            if let offerID {
+                NavigationNotifier.shared.answer(action, offerID: offerID)
+            } else if let tripID {
+                TripPlanningService.shared.requestedTripID = tripID
+            } else if opensParkedCar {
+                ParkedCarReminder.shared.opensCard = true
+            }
             completionHandler()
         }
     }
 }
 
 @MainActor struct TripReminderScheduler {
+    nonisolated static let category = "planned-trip"
+    nonisolated static let snoozeAction = "snooze-trip"
+    nonisolated private static let snoozePrefix = "naviastra.trip-snooze."
+    nonisolated private static let changePrefix = "naviastra.trip-change."
     private let prefix = "naviastra.trip."
+
+    /// Odłożenie powtarza to samo powiadomienie. Usunięcie planu usuwa także jego odłożone przypomnienie.
+    nonisolated static func snooze(_ request: UNNotificationRequest, in center: UNUserNotificationCenter,
+                                   completion: @escaping @Sendable () -> Void) {
+        let trip = request.content.userInfo["tripID"] as? String ?? request.identifier
+        center.add(UNNotificationRequest(identifier: snoozePrefix + trip, content: request.content,
+            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 600, repeats: false))) { _ in completion() }
+    }
+
+    func cancelSnooze(of tripID: UUID) {
+        UNUserNotificationCenter.current()
+            .removePendingNotificationRequests(withIdentifiers: [Self.snoozePrefix + tripID.uuidString])
+    }
+
+    /// Dłuższa trasa przesunęła wyjazd przed zaplanowane przypomnienie.
+    func announceEarlierDeparture(of trip: PlannedTrip, estimate: PlannedTrip.Estimate, now: Date = Date()) async {
+        let zone = trip.calendar.timeZone
+        let content = UNMutableNotificationContent()
+        let travel = TravelDurationFormatter.string(minutes: Int(ceil(estimate.travelSeconds / 60)))
+        if estimate.departure <= now {
+            content.title = "Wyjedź teraz · \(trip.displayTitle)"
+            content.body = trip.transportMode == .transit
+                ? "Połączenie na czas już odjeżdża. Sprawdź aktualne odjazdy."
+                : "Trasa zajmuje teraz \(travel). U celu około \(PolishRegionalFormat.time(now.addingTimeInterval(estimate.travelSeconds + Double(trip.stopMinutes) * 60), timeZone: zone))."
+        } else {
+            content.title = "Wyjedź wcześniej, o \(PolishRegionalFormat.time(estimate.departure, timeZone: zone)) · \(trip.displayTitle)"
+            content.body = "Trasa zajmuje teraz \(travel)."
+        }
+        content.sound = .default
+        content.categoryIdentifier = Self.category
+        content.userInfo = ["tripID": trip.id.uuidString]
+        try? await UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: Self.changePrefix + trip.id.uuidString, content: content, trigger: nil))
+    }
+
     func replace(trips: [PlannedTrip]) async throws -> String? {
         let center = UNUserNotificationCenter.current()
         let pending = await center.pendingNotificationRequests()
@@ -308,9 +383,12 @@ final class TripNotificationDelegate: NSObject, UNUserNotificationCenterDelegate
         let own = pending.filter { $0.identifier.hasPrefix(prefix) }.map(\.identifier)
         let delivered = await center.deliveredNotifications()
         let validIDs = Set(trips.map { $0.id.uuidString })
-        center.removeDeliveredNotifications(withIdentifiers: delivered.filter {
-            $0.request.identifier.hasPrefix(prefix) && !validIDs.contains($0.request.content.userInfo["tripID"] as? String ?? "")
-        }.map { $0.request.identifier })
+        func isStale(_ request: UNNotificationRequest) -> Bool {
+            [prefix, Self.snoozePrefix, Self.changePrefix].contains { request.identifier.hasPrefix($0) }
+                && !validIDs.contains(request.content.userInfo["tripID"] as? String ?? "")
+        }
+        center.removeDeliveredNotifications(withIdentifiers: delivered.map(\.request).filter(isStale).map(\.identifier))
+        center.removePendingNotificationRequests(withIdentifiers: pending.filter(isStale).map(\.identifier))
         guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else {
             center.removePendingNotificationRequests(withIdentifiers: own)
             return trips.contains(where: { !$0.reminderMinutes.isEmpty }) ? "Powiadomienia są wyłączone. Plan pozostaje zapisany." : nil
@@ -337,13 +415,14 @@ final class TripNotificationDelegate: NSObject, UNUserNotificationCenterDelegate
                     guard date > now else { continue }
                     let content = UNMutableNotificationContent()
                     content.title = minutes == 0 ? "Czas wyjechać · \(trip.displayTitle)" : "Podróż · \(trip.displayTitle)"
-                    content.body = "\(trip.origin.name) → \(trip.destination.name). Wyjazd około \(PolishRegionalFormat.time(departure, timeZone: trip.calendar.timeZone))."
+                    let place = trip.displayTitle == trip.destination.name ? "" : "\(trip.destination.name). "
+                    content.body = place + "Wyjazd około \(PolishRegionalFormat.time(departure, timeZone: trip.calendar.timeZone))."
                     if let estimate = trip.estimate {
-                        content.body += " Czas trasy: \(TravelDurationFormatter.string(minutes: Int(ceil(estimate.travelSeconds / 60)))). Obliczono \(PolishRegionalFormat.dateTime(estimate.updatedAt, timeZone: trip.calendar.timeZone))."
+                        content.body += " Czas trasy: \(TravelDurationFormatter.string(minutes: Int(ceil(estimate.travelSeconds / 60))))."
                     }
-                    if trip.refreshError != nil { content.body += " Odświeżenie trasy niedostępne." }
+                    if trip.refreshError != nil { content.body += " Czas może być nieaktualny." }
                     content.sound = .default
-                    content.categoryIdentifier = "planned-trip"
+                    content.categoryIdentifier = Self.category
                     content.userInfo = ["tripID": trip.id.uuidString]
                     let trigger = UNCalendarNotificationTrigger(dateMatching: trip.calendar.dateComponents(
                         [.timeZone, .year, .month, .day, .hour, .minute, .second], from: date), repeats: false)

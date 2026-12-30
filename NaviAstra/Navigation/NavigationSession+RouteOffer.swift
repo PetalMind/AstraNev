@@ -205,6 +205,7 @@ extension NavigationSession {
         if !requestedByDriver, state.voiceEnabled, let estimate = routeChoices.estimates[routeID] {
             voice.announceFasterRoute(savedSeconds: -estimate.seconds, routeID: routeID)
         }
+        if !requestedByDriver, !appIsForeground { notifier?.offer(offer) }
         routeChoices.expiryTask?.cancel()
         routeChoices.expiryTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(duration))
@@ -222,7 +223,10 @@ extension NavigationSession {
     func withdrawRouteOffer() {
         routeChoices.expiryTask?.cancel()
         routeChoices.expiryTask = nil
-        if state.routeOffer != nil { state.routeOffer = nil }
+        if state.routeOffer != nil {
+            state.routeOffer = nil
+            notifier?.withdrawOffer()
+        }
     }
 
     private func quietRouteOffers(savings: Double) {

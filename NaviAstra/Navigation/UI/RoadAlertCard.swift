@@ -70,3 +70,37 @@ struct RoadAlertCard: View {
         }
     }
 }
+
+/// Wypadek lub zamknięcie na trasie, w układzie karty ostrzeżenia.
+struct RouteHazardCard: View {
+    let incident: TrafficIncident
+    let distanceText: String
+
+    private var category: TrafficIncidentCategory { incident.isRoadClosure ? .roadClosed : .accident }
+
+    private var title: String {
+        guard let delay = incident.routingDelaySeconds, delay >= 60 else { return category.mapLabel }
+        return category.mapLabel + " · +\(TravelDurationFormatter.string(minutes: Int((Double(delay) / 60).rounded())))"
+    }
+
+    var body: some View {
+        HStack(spacing: 13) {
+            AstraIconTile(symbol: category.mapSymbolName, tint: .astraDanger, size: 42, filled: true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(distanceText)
+                    .font(.system(.title3, design: .rounded, weight: .bold))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
+            }
+            .foregroundStyle(Color.naviTextPrimary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(12)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title), za \(distanceText)")
+    }
+}

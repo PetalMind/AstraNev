@@ -95,6 +95,31 @@ struct PlannedTrip: Identifiable, Codable, Equatable {
         return occurrence.addingTimeInterval(-estimate.travelSeconds - Double(bufferMinutes + stopMinutes) * 60)
     }
 
+    /// Jednorazowy plan bez nazwy i zapasu, zapisany z podglądu trasy.
+    var isQuickReminder: Bool {
+        repeatRule == .never && bufferMinutes == 0 && title.isEmpty && !reminderMinutes.isEmpty
+    }
+
+    /// Godziny powiadomień, na przykład „13:45 i 14:00”.
+    var reminderSummary: String? {
+        guard let departure = departure(for: targetDate) else { return nil }
+        let dates = reminderMinutes.sorted(by: >).map { departure.addingTimeInterval(-Double($0) * 60) }
+            .filter { $0 > Date() }
+        guard let first = dates.first else { return nil }
+        let times = [PolishRegionalFormat.dayTime(first, timeZone: calendar.timeZone)]
+            + dates.dropFirst().map { PolishRegionalFormat.time($0, timeZone: calendar.timeZone) }
+        return times.joined(separator: " i ")
+    }
+
+    /// Przeliczenie mogło przesunąć wyjazd tak, że przypomnienie wypadło w przeszłości i nigdy by nie nadeszło.
+    func skipsReminder(from previous: Date?, to departure: Date, now: Date) -> Bool {
+        guard let previous, departure < previous else { return false }
+        return reminderMinutes.contains { minutes in
+            let lead = Double(minutes) * 60
+            return previous.addingTimeInterval(-lead) > now && departure.addingTimeInterval(-lead) <= now
+        }
+    }
+
     func makeEstimate(for occurrence: Date, route: NavigationRoute, travelSeconds: TimeInterval,
                       currentTraffic: Bool, matched: Bool, trafficNote: String? = nil,
                       updatedAt: Date = Date()) -> Estimate {

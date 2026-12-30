@@ -2,6 +2,10 @@
 
 Natywna aplikacja nawigacyjna dla iOS w SwiftUI. Mapa używa MapLibre Native i kafli OpenFreeMap.
 
+W iOS 1.1.224 (226) nawigacja wysyła powiadomienia, gdy aplikacja jest w tle: o szybszej trasie z odpowiedzią od razu, wypadku, zamknięciu, opóźnieniu, wysiadaniu i dojeździe. Każdy rodzaj można wyłączyć. [Powiadomienia](docs/NOTIFICATIONS.md).
+
+W tej samej wersji planowanie pokazuje godzinę wyjazdu i uprzedza, gdy nie zdążysz na wybraną godzinę. Warianty są widoczne obok siebie, a termin można wybrać do 14 dni naprzód i od razu ustawić przypomnienie o wyjeździe. Podczas jazdy odległość do manewru jest większa, a wypadek lub zamknięcie do 5 km przed autem ma własną kartę. Z ekranów zniknęły powtórki i wiersze bez danych. [Godzina wyjazdu lub przyjazdu](docs/CAR_ROUTING.md#14-planowanie-na-godzinę-wyjazdu-lub-przyjazdu).
+
 W iOS 1.1.223 (225) głos odmienia ograniczenia prędkości po polsku, na przykład „Ograniczenie do sześćdziesięciu”. Dotyczy to przypomnienia o prędkości, fotoradarów, odcinkowych pomiarów i znaków. [Komunikaty głosowe](docs/AUDIO.md).
 
 W iOS 1.1.222 (224) różnicę czasu alternatywnej trasy widać podczas jazdy już przed rozjazdem. Etykieta, na przykład „ok. 3 min dłużej”, stoi na początku tej drogi i przesuwa się tak, żeby zostać na ekranie. Wcześniej stała 250 m dalej, więc w mieście pokazywała się za późno. [Alternatywne trasy](docs/CAR_ROUTING.md#wybór-szybszego-wariantu-podczas-jazdy).

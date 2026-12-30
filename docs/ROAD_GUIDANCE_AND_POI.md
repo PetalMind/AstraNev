@@ -48,6 +48,8 @@ W przeglądaniu mapy wszystkie te znaki nadal są dostępne w „Szczegółach d
 
 Karta ostrzeżenia (`RoadAlertCard`) ma układ karty manewru: znak, odległość, nazwa. Przy pomiarze prędkości obok stoi limit. Pasek na dole wypełnia się w miarę zbliżania. Karty nie trzeba rozwijać.
 
+Od iOS 1.1.224 wypadek lub zamknięcie do 5 km przed autem ma własną kartę `RouteHazardCard` z odległością. Dane pochodzą z utrudnień na trasie, więc karta pojawia się tylko wtedy, gdy ruch drogowy jest dostępny.
+
 Podstawa decyzji, sprawdzona 24 grudnia 2026 w wynikach wyszukiwania, bez otwarcia pełnych stron:
 
 | Nawigacja | Znaki i ostrzeżenia |

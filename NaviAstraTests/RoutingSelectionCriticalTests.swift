@@ -612,7 +612,7 @@ struct RoutingSelectionCriticalTests {
         let fresh = RouteVariantDescriptions.describe([congested, alternative], mode: .car, at: now)
         #expect(fresh[alternative.id]?.traits.contains(.fastest) == true)
         #expect(fresh[congested.id]?.traits.contains(.fastest) == false)
-        #expect(fresh[congested.id]?.explanation.contains("dłużej o") == true)
+        #expect(fresh[congested.id]?.explanation.contains("dłużej") == true)
         let expired = RouteVariantDescriptions.describe([congested, alternative], mode: .car,
             at: now.addingTimeInterval(121))
         #expect(expired[congested.id]?.traits.contains(.fastest) == true)
@@ -713,9 +713,8 @@ struct RoutingSelectionCriticalTests {
         #expect(descriptions[fast.id]?.traits.contains(.comfortable) == true)
         #expect(descriptions[slow.id]?.traits.contains(.comfortable) == false)
         let explanation = try #require(descriptions[slow.id]?.explanation)
-        #expect(explanation.contains("dłużej o"))
-        #expect(explanation.contains("dalej o 5 km"))
-        #expect(explanation.contains("manewry kierunkowe: 0 zamiast 1"))
+        #expect(explanation == "5 min dłużej · 5 km dalej")
+        #expect(descriptions[fast.id]?.explanation == "")
     }
 
     @Test func preferencesSurvivePersistenceAndRankingPreservesActualETA() throws {
